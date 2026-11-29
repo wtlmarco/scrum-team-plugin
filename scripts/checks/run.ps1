@@ -79,6 +79,7 @@ $script:RunNames = $null; $script:RunNews = ''
 function Get-RunLabel([string]$Id) { if ($null -eq $script:RunNames) { $script:RunNames = Get-PlainNames $Root $n }; return (Get-PlainLabel $script:RunNames $Id) }
 function Get-RunStory([string]$Story) {
     if ($Story -eq $script:GateStory) { return 'os ajustes pedidos na revisão final' }
+    if (Test-NoStoryGroup $Story) { return 'os itens sem História do sprint' }   # v3.67.2
     $t0 = @($tasks | Where-Object { $_.Story -eq $Story }) | Select-Object -First 1
     if (-not $t0) { return $Story }
     if ($null -eq $script:RunNames) { $script:RunNames = Get-PlainNames $Root $n }
@@ -1971,10 +1972,13 @@ try {
             foreach ($t in @($h.Group | Where-Object { $_.Mark -eq $todoMk })) { $mo = Set-Mark $t.Id 'plan' 'Arquiteto · preparo (run.ps1 next)'; if ($mo) { Out "  $mo" } }
         }
         if ($missScn.Count) {
-            Out "PRÓXIMA AÇÃO: preparo da construção — cenários executáveis da História $($h.Name) (QA)"
+            $hLab = if (Test-NoStoryGroup $h.Name) { 'dos itens sem História' } else { "da História $($h.Name)" }   # v3.67.2
+            $scnName = if (Test-NoStoryGroup $h.Name) { "S$n-itens-sem-historia" } else { $h.Name }
+            $critTxt = if (Test-NoStoryGroup $h.Name) { "a partir da coluna 'Critério de pronto' de cada Task da seção '## Itens sem História' de .team-project/sprints/$n/sprint-backlog.md (não há História nem critérios de aceite)" } else { "a partir dos critérios de aceite da $($h.Name) e das fichas SC-nnn" }
+            Out "PRÓXIMA AÇÃO: preparo da construção — cenários executáveis $hLab (QA)"
             Say "Preparando $(Get-RunStory $h.Name): a qualidade está escrevendo os testes do app antes da construção."
             Out "  $(Get-AgentLine 'quality-assurance')"
-            Out "  prompt: `"Escreva os cenários executáveis $($missScn -join ', ') em .team-project/quality-assurance/scenarios/$($h.Name).scn, na linguagem do accept.ps1 (cabeçalho do script), a partir dos critérios de aceite da $($h.Name) e das fichas SC-nnn. Use só os identificadores de teste do contrato; cada cenário com ao menos um assert-*. Cenário cujos identificadores nascem numa Task deste sprint: declare no .scn a linha '# aguarda <T-ID>: SC-…' em vez de escrevê-lo (o next o pede depois que ela fechar). Cenário que não se prova na tela (serviço, render, processo, gate, ação irreversível): aponte na volta como '(teste)' — a sessão marca na coluna Cenários e registra no run-log, sem formulário. Identificador que falta e nenhuma Task do sprint cria: 🔺 GAP. Confira com accept.ps1 -ParseOnly; não rode o app. Volte em até 15 linhas.`""
+            Out "  prompt: `"Escreva os cenários executáveis $($missScn -join ', ') em .team-project/quality-assurance/scenarios/$scnName.scn, na linguagem do accept.ps1 (cabeçalho do script), $critTxt. Use só os identificadores de teste do contrato; cada cenário com ao menos um assert-*. Cenário cujos identificadores nascem numa Task deste sprint: declare no .scn a linha '# aguarda <T-ID>: SC-…' em vez de escrevê-lo (o next o pede depois que ela fechar). Cenário que não se prova na tela (serviço, render, processo, gate, ação irreversível): aponte na volta como '(teste)' — a sessão marca na coluna Cenários e registra no run-log, sem formulário. Identificador que falta e nenhuma Task do sprint cria: 🔺 GAP. Confira com accept.ps1 -ParseOnly; não rode o app. Volte em até 15 linhas.`""
             Out "  depois: run.ps1 next"
             exit 0
         }
@@ -2037,7 +2041,7 @@ try {
             # v3.53.6 (item 1): Task que nasceu da divisão de um plano grande — a ficha aponta o plano de origem em **Base:**.
             $bm0 = [regex]::Match($pick.F.Body, '\*\*Base:\*\*\s*`([^`]+)`')
             if ($bm0.Success) { $depTxt += ". A ficha tem **Base:** ``$($bm0.Groups[1].Value)`` — o plano da Task dividida: reaproveite os blocos e passos que ela cita (abra só esse trecho, com offset e limit); o que muda é o recorte, não as decisões" }
-            Out "PRÓXIMA AÇÃO: preparo da construção — plano da $($t.Id) (História $($h.Name)) pela ficha, um Arquiteto por Task (regra 25)"
+            Out "PRÓXIMA AÇÃO: preparo da construção — plano da $($t.Id) ($(if (Test-NoStoryGroup $h.Name) { 'item sem História' } else { "História $($h.Name)" })) pela ficha, um Arquiteto por Task (regra 25)"
             Say "Planejando $(Get-RunLabel $t.Id): o arquiteto está escrevendo o passo a passo da construção."
             Out "  $(Get-AgentLine 'architect')"
             # v3.60.0: com o guia e os trechos no recorte, a abertura é a ficha e o context.md numa chamada, e o que faltar vem
@@ -2048,7 +2052,7 @@ try {
             exit 0
         }
         if ($noPlan.Count) {
-            Out "PRÓXIMA AÇÃO: preparo da construção — planos da História $($h.Name) numa instância do Arquiteto (regra 25)"
+            Out "PRÓXIMA AÇÃO: preparo da construção — planos $(if (Test-NoStoryGroup $h.Name) { 'dos itens sem História' } else { "da História $($h.Name)" }) numa instância do Arquiteto (regra 25)"
             Say "Planejando $(Get-RunStory $h.Name): o arquiteto está escrevendo o passo a passo da construção."
             Out "  $(Get-AgentLine 'architect')"
             Out "  prompt: `"Escreva os Planos de Implementação de $(($noPlan | ForEach-Object { $_.Id }) -join ', ') (História $($h.Name)) em .team-project/sprints/$n/plan/<T-ID>-<slug>.md, no template enxuto (regras 22 a 25: cite em vez de copiar, sem cortar por tamanho, **Cenários:** com os da Task, **Risco:**, **Layout novo:**). Leia o SDD, os standards citados e o código uma vez para todas. Rode plan.ps1 em cada plano e corrija até passar — menos o 'tamanho' (acima de $($script:PlanMaxKb) KB): esse plano fica como está e a Task se divide no run.ps1 next; atualize a coluna Plano do quadro pela sessão. Volte em até 15 linhas.`""

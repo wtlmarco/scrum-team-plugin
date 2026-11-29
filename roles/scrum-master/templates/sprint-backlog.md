@@ -54,6 +54,16 @@ Legenda de estado: ⬜ a fazer · 🟦 plano · 🟨 construção · 🟪 QA · 
 
 ---
 
+## Itens sem História
+
+> *Só existe se a Planning puxou item sem História* (v3.67.2 · R20): correção da trilha `fix` promovida ao sprint, pendência de qualidade, arrumação técnica. **A origem é a linha do Product Backlog** (coluna Origem). Constrói, se prova e passa pelo portão do QA como as outras Tasks e entra no quadro e no burndown; **não entra no aceite por História** da Review, que a lista com o veredito do portão.
+
+| ID | Task | Est. | Trilha | Dono | Depende de | Plano | Evidência | Cenários | Critério de pronto | Para o stakeholder | Origem |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| ⬜ T-<nnn> | <o que é feito, em uma linha> | <n> | plena | dev | <IDs ou —> | [`plan/T-<nnn>-<slug>.md`](plan/) | [`delivery/T-<nnn>.md`](delivery/) | <SC-nnn \| nenhum aplicável — motivo> | <como se prova que ficou pronto — é dele que o QA escreve o cenário, sem História> | <o que a pessoa reconhece no app> | <linha do Product Backlog — ex.: 19h (F-010)> |
+
+---
+
 ## Correção do portão — sprint <n>
 
 > *Só existe se o portão do QA deu ⚠️/❌ sem a decisão do PO* (v3.52.2 · [`../process/sprint-run.md`](../process/sprint-run.md) §Validação do sprint). **A sessão grava a linha** quando o `run.ps1 next` manda abrir a correção; o plano é do Arquiteto e o executor de Task a constrói. O ✅ das Tasks originais **não muda** (R25).
@@ -75,8 +85,8 @@ Legenda de estado: ⬜ a fazer · 🟦 plano · 🟨 construção · 🟪 QA · 
 ## Como preencher
 
 - **ID** — segue a convenção do projeto (`.team-project/scrum-master/context.md`): `T-nnn` para Task, `H-nnn` para História; Task nascida de GAP reusa o ID do GAP; quebra usa sufixo (`T-012a`).
-- **Toda Task fica sob a História a que pertence.** Task sem História é violação de R20 e não entra no quadro. **Task habilitadora** (scaffold, ambiente, base comum): fica sob a primeira História que depende dela; as das outras Histórias a citam em "Depende de". Não há seção `## Habilitadora` (decisão do stakeholder, 23/10/2026).
-- **Tabelas auxiliares** (rastreabilidade Task ↔ História, trilha por Task) podem vir depois da última História, sob um título `## ` próprio: os scripts (`run.ps1`, `kanban.ps1`, `close.ps1`, G20) leem como Task só as linhas das tabelas sob `## História H-…` e sob `## Correção do portão — sprint <n>` (v3.51.4; a seção de correção na v3.52.2 — antes elas viravam Tasks-fantasma da última História).
+- **Toda Task fica sob a História a que pertence, ou em `## Itens sem História`** (v3.67.2, R20). O item sem História (correção promovida, pendência de qualidade) cita a linha do Product Backlog na coluna Origem. **Task habilitadora** (scaffold, ambiente, base comum): fica sob a primeira História que depende dela; as das outras Histórias a citam em "Depende de". Não há seção `## Habilitadora` (decisão do stakeholder, 23/10/2026).
+- **Tabelas auxiliares** (rastreabilidade Task ↔ História, trilha por Task) podem vir depois da última História, sob um título `## ` próprio: os scripts (`run.ps1`, `kanban.ps1`, `close.ps1`, G20) leem como Task as linhas das tabelas sob `## História H-…`, `## Itens sem História` e `## Correção do portão — sprint <n>`. **Seção com outro título cuja tabela tem o formato do quadro** (1ª coluna ID e as colunas Task e Plano) **também é lida, como itens sem História** (v3.67.2: no garden, 14 Tasks em `## Itens de correção…` e `## Gaps de qualidade…` ficaram fora de todo script). A tabela auxiliar, sem as colunas Task e Plano, segue de fora (v3.51.4).
 - **Correção do portão** (v3.52.2) — ID `Q-S<n>` (mais de uma: `Q-S<n>b`, `Q-S<n>c`), gravada pela sessão quando o portão do QA dá ⚠️/❌ sem a decisão do PO; mesma tabela das Histórias; não é entrada fora da Planning (não cresce o escopo). Sem a seção, a correção que toca código de Task ✅ fica sem registro (R24) — achado contra a orquestração.
 - **A linha "Sprint corrente"** de `.team-project/README.md` §2 segue o modelo (`| **Sprint corrente** | **<n>** — …`); desde a v3.51.4 os scripts aceitam também o número sem negrito ou depois de "sprint" (`| **Sprint corrente** | sprint **2** …`).
 - **As colunas Plano, Evidência e Cenários são ponteiros, não conteúdo.** O plano é do Arquiteto (`plan/`), a evidência é do QA (`evidence/`), e este quadro é o que **relaciona** História ↔ Task ↔ plano ↔ evidência ([`../process/artifact-ownership.md` §1e](../process/artifact-ownership.md)). Ponteiro que não resolve é achado de processo.

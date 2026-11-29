@@ -204,12 +204,12 @@ function Set-Section([string]$Text, [string]$Heading, [string]$New, [string]$Bef
 # (Mermaid xychart: renderiza no GitHub e nos editores com Mermaid; no terminal fica o texto) e a mesma conta em tabela, que é
 # a leitura em qualquer lugar e a versão acessível. Duas linhas: o real em azul (#2a78d6, a 1ª cor da paleta validada) e o
 # ideal em cinza neutro (referência, não categoria); o xychart não tem legenda — ela vai em texto acima. Sem prazo, só o real.
-function Format-Burndown($Sc, [string]$Nl) {
+function Format-Burndown($Sc, [string]$Nl, [string]$S = '') {
     $o = @('## Burndown', '*(Quanto falta do trabalho estimado, dia a dia, contra o ritmo ideal até o prazo. Regravado a cada mudança de etapa e a cada rodada do time — não editar à mão. A Série, ponto a ponto, fica no `consumption.md`.)*', '')
     if (-not $Sc) { return (($o + 'Sem dados ainda: a Série do sprint não tem a linha de abertura.' + '') -join $Nl) + $Nl }
     $pt = [Globalization.CultureInfo]::GetCultureInfo('pt-BR'); $inv = [Globalization.CultureInfo]::InvariantCulture
     $n = { param($x) ([double]$x).ToString('0.##', $pt) }
-    $o += "- **Prazo:** $(Get-PlainDeadlineLine $Sc)"
+    $o += "- **Prazo:** $(Get-PlainDeadlineLine $Sc $(if ($S) { @(Get-SprintPhases $S) } else { $null }))"   # v3.67.2
     $one = @{ dias = 'dia estimado'; pontos = 'ponto'; unidades = 'unidade estimada' }[$Sc.Unit]
     if ($null -ne $Sc.PaceH) { $o += "- **Ritmo medido:** $(& $n $Sc.Done) $($Sc.Unit) estimados prontos em $(Format-PlainHours $Sc.ElapsedH) de relógio desde a abertura — $(Format-PlainHours $Sc.PaceH) por $one. Faltam $(& $n $Sc.Remaining) ($(Format-PlainHours ($Sc.Remaining * $Sc.PaceH)))." }
     else { $o += "- **Ritmo medido:** nenhuma parte pronta ainda — a previsão aparece quando a primeira fechar. Faltam $(& $n $Sc.Remaining) $($Sc.Unit) estimados." }
@@ -260,6 +260,14 @@ function Format-PlainBoard($Items, [string]$Nl) {
     return $o -join $Nl
 }
 
+# v3.67.2 (note.md item 31 b): as etapas do sprint depois das Tasks, no quadro desde a Planning (Get-SprintPhases, lib.ps1).
+function Format-PhasesSection([string]$S, [string]$Nl) {
+    $mk = @{ todo = $todo; doing = $E.Build; done = $E.Done }
+    $o = @('## Depois das Tasks', '*(As etapas do sprint depois que todas as partes ficam prontas: a revisão final, a atualização dos documentos e a apresentação. O sprint só está pronto com as três. Regravado a cada mudança de etapa e a cada rodada do time — não editar à mão.)*', '')
+    foreach ($p in @(Get-SprintPhases $S)) { $o += "- $($mk[$p.State]) $($p.Name)$(if ($p.Detail) { " — $($p.Detail)" })" }
+    return ($o -join $Nl) + $Nl + $Nl
+}
+
 # v3.59.0: a ordem do kanban.md para quem acompanha — primeiro o que se lê (Resumo, Agora, Kanban, Controle, Fechamento),
 # depois o registro técnico, sob "## Detalhe técnico" (Linha de base, Série, Registro de transições, Rodadas). Só move
 # seções inteiras, sem mudar o conteúdo; seção que o script não conhece fica entre as duas partes, na ordem em que estava.
@@ -273,7 +281,7 @@ function Set-KanbanOrder([string]$Text, [string]$Nl) {
         $end = if ($i + 1 -lt $hs.Count) { $hs[$i + 1].Index } else { $Text.Length }
         $secs += [pscustomobject]@{ Name = $hs[$i].Groups[1].Value; Body = $Text.Substring($hs[$i].Index, $end - $hs[$i].Index).TrimEnd() + $Nl + $Nl }
     }
-    $front = @('^Resumo$', '^Agora$', '^Kanban$', '^Burndown$', '^Valida[çc][ãa]o do sprint$', '^Controle', '^Fechamento')   # v3.60.0: Burndown · v3.63.0: Validação do sprint
+    $front = @('^Resumo$', '^Agora$', '^Kanban$', '^Depois das Tasks$', '^Burndown$', '^Valida[çc][ãa]o do sprint$', '^Controle', '^Fechamento')   # v3.60.0: Burndown · v3.63.0: Validação do sprint · v3.67.2: Depois das Tasks
     $back = @('^Detalhe t[ée]cnico', '^Linha de base', '^S[ée]rie', '^Registro de transi', '^Rodadas')
     $pick = { param($res) foreach ($re in $res) { foreach ($s in $secs) { if ($s.Name -match $re) { $s } } } }
     $f = @(& $pick $front); $b = @(& $pick $back)
@@ -412,7 +420,8 @@ try {
             }
             if ($text -match '(?m)^##\s+Kanban\s*$') {
                 $text = Set-Section $text 'Kanban' ("## Kanban$nl*(Onde está cada parte do sprint e, nas abertas, quanto falta e quando termina, pelo ritmo medido no sprint. Regravado a cada mudança de etapa e a cada rodada do time — não editar à mão.)*$nl$nl" + (Format-PlainBoard $tasks $nl) + "$nl$nl") 'Linha de base'
-                $text = Set-Section $text 'Burndown' (Format-Burndown $sc $nl) 'Controle'
+                $text = Set-Section $text 'Depois das Tasks' (Format-PhasesSection $S $nl) 'Burndown'   # v3.67.2
+                $text = Set-Section $text 'Burndown' (Format-Burndown $sc $nl $S) 'Controle'
                 $gsec = Format-GateSection $S $n $nl; if ($gsec) { $text = Set-Section $text 'Validação do sprint' $gsec 'Controle' }   # v3.63.0
             }
             $text = Set-Section $text 'Rodadas' ((Format-Rounds $rounds $nl (Get-MarkHistory $recText) -NoList:$hasCons) + $(if (-not $hasCons) { Format-CommandWait $tp $n $nl } else { '' })) 'Linha de base'

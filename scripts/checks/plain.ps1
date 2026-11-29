@@ -227,11 +227,14 @@ function Format-PlainDeadline($Sc) {
     }
 }
 # A linha "Prazo" do Resumo e do /team-status: o farol, a previsão de término e de onde vem o prazo.
-function Get-PlainDeadlineLine($Sc) {
+# v3.67.2 (note.md item 31 b): $Phases (Get-SprintPhases) — com as partes prontas, "Tudo pronto" só com a revisão final, a
+# atualização dos documentos e a apresentação feitas; antes, diz o que falta (no garden S7, "Tudo pronto" antes de 6 rodadas).
+function Get-PlainDeadlineLine($Sc, $Phases = $null) {
     if (-not $Sc) { return $null }
     $f = $script:PlainFarol[$Sc.State]
+    $phOpen = @($Phases | Where-Object { $_ -and $_.State -ne 'done' })
     switch ($Sc.State) {
-        'pronto' { return $f }
+        'pronto' { if ($phOpen.Count) { return "$([char]::ConvertFromUtf32(0x1F7E8)) Partes prontas — falta $(($phOpen | ForEach-Object { $_.Name }) -join '; ')." }; return $f }
         'sem ritmo' { return "$f — nenhuma parte pronta ainda para medir o ritmo; $(Format-PlainDeadline $Sc)." }
         'sem prazo' { return "$f — $(if ($Sc.Projected) { "previsão de término $(Format-PlainDate $Sc.Projected)" } else { 'sem ritmo medido ainda' }). Para ter o farol, ponha a data de fim na Janela (Linha de base) ou a duração do sprint no README." }
         default {
@@ -262,11 +265,16 @@ function Get-PlainSummary([string]$Root, [string]$Sprint, [switch]$Live, [switch
     $pct = if ($estT -gt 0) { " (cerca de $([int][Math]::Round(100 * $estD / $estT))% do trabalho estimado)" } else { '' }
     $o += @{ K = 'Andamento'; V = "$($done.Count) de $($tasks.Count) partes prontas$pct$(if ($closed) { ' — sprint encerrado' })" }
     # v3.60.0: o farol do prazo, logo depois do andamento.
-    if (-not $closed -and $tasks.Count) { $dl = Get-PlainDeadlineLine (Get-SprintSchedule $Root $S); if ($dl) { $o += @{ K = 'Prazo'; V = $dl } } }
+    # v3.67.2: as etapas depois das Tasks (revisão final, documentos, apresentação) contam no Prazo, no Em andamento e no A seguir.
+    $phases = @(Get-SprintPhases $S); $phOpen = @($phases | Where-Object { $_.State -ne 'done' })
+    if (-not $closed -and $tasks.Count) { $dl = Get-PlainDeadlineLine (Get-SprintSchedule $Root $S) $phases; if ($dl) { $o += @{ K = 'Prazo'; V = $dl } } }
     $moving = @($tasks | Where-Object { $_.Mark -eq $script:PlainBuild -or $_.Mark -eq $script:PlainQA })
     $open = @($tasks | Where-Object { $_.Mark -ne $script:PlainDone })
     if ($moving.Count) { $o += @{ K = 'Em andamento'; V = (($moving | ForEach-Object { "$(& $lab $_.Id) — $(Get-PlainStage $_.Mark)" }) -join '; ') } }
-    elseif ($tasks.Count -and -not $open.Count) { $o += @{ K = 'Em andamento'; V = 'todas as partes estão prontas.' } }
+    elseif ($tasks.Count -and -not $open.Count) {
+        $phNow = @($phOpen | Where-Object { $_.State -eq 'doing' }) + @($phOpen) | Select-Object -First 1
+        $o += @{ K = 'Em andamento'; V = $(if ($closed -or -not $phNow) { 'todas as partes estão prontas.' } else { "todas as partes estão prontas; agora, $($phNow.Name)$(if ($phNow.Detail) { " — $($phNow.Detail)" })." }) }
+    }
     else {
         $ld = Get-PlainLastDone $S
         $o += @{ K = 'Em andamento'; V = 'nenhuma parte em construção neste momento' + $(if ($ld) { "; a última pronta foi $(& $lab $ld.Id) $(Format-PlainWhen $ld.When)." } else { '.' }) }
@@ -294,7 +302,7 @@ function Get-PlainSummary([string]$Root, [string]$Sprint, [switch]$Live, [switch
     if (-not $closed) {
         $nextT = @($open | Where-Object { $_.Mark -eq $script:PlainPlan -or $_.Mark -eq $script:PlainTodo -or -not $_.Mark } | Select-Object -First 2)
         if ($nextT.Count) { $o += @{ K = 'A seguir'; V = (($nextT | ForEach-Object { & $lab $_.Id }) -join '; depois, ') } }
-        elseif ($tasks.Count -and -not $open.Count) { $o += @{ K = 'A seguir'; V = 'a revisão final do sprint (todos os testes do app) e, depois, a apresentação do que foi feito (Review).' } }
+        elseif ($tasks.Count -and -not $open.Count -and $phOpen.Count) { $o += @{ K = 'A seguir'; V = (($phOpen | ForEach-Object { $_.Name }) -join '; depois, ') + '.' } }
     }
     return $o
 }
