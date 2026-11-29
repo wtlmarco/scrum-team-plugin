@@ -25,7 +25,7 @@ Roda **depois da Sprint Review**, com o resultado dela à vista, e encerra o spr
 | História > 3× a unidade sem dimensionamento formal nem justificativa | <n> | qualquer | R13 |
 | Projeto planejado sem registro de onboarding | <n> | qualquer | R14 |
 | Requisito do SDD sem `brainstorm` nem `/po analyze`; `03`/`04`/`05` antes do portão ①; História antes do portão ② | <n> | qualquer | R15 |
-| Task sem História de origem, ou Task em construção antes da data do pacote de abertura aprovado | <n> | qualquer | R20 |
+| Task sem História de origem (fora de `## Itens sem História`), ou Task em construção antes da data do pacote de abertura aprovado | <n> | qualquer | R20 |
 | Detalhamento de História com decisão técnica (arquivo, classe, endpoint, dados) | <n> | qualquer | R20 |
 | História aceita fora da Sprint Review, ou aceite mirando uma Task | <n> | qualquer | R21 |
 | Plano/veredito de engenharia sem citar a seção de `${CLAUDE_PLUGIN_ROOT}/standards/` aplicável | <n> | recorrente | R16 |

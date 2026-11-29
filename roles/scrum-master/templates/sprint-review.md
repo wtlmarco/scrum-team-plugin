@@ -41,6 +41,13 @@ O aceite detalhado de cada História — critério a critério, com a Task e a e
 |---|---|---|---|---|
 | H-<nnn> | <n-1> | <data> | <o motivo da linha **Estado:**> | `sprints/<n-1>/validation.md` |
 
+### Itens sem História
+> *Só quando o quadro tem a seção `## Itens sem História`* (v3.67.2 · R20). Não há pergunta de aceite: o item passou pelo portão do QA, e a tabela mostra o que entrou.
+
+| Item | O que é (Para o stakeholder) | Origem no Product Backlog | Estado no quadro | Veredito do portão |
+|---|---|---|---|---|
+| T-<nnn> | <o nome da parte> | <linha — ex.: 19h (F-010)> | ✅ · ⬜ (volta ao Product Backlog) | `validation.md` <✅ · ⚠️ aceito com dívida> |
+
 ### História não terminada no sprint
 | História | O que ficou pronto | O que falta | Destino |
 |---|---|---|---|

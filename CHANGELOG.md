@@ -13,6 +13,29 @@
 
 ---
 
+## v3.67.2 — 2026-11-29
+**Branch:** `fix/v3.67.2` empilhada sobre `fix/v3.67.1` (`2fef40b`) · **Origem:** `note.md` item 31 (`/review` de 29/11) · **Processo:** addendum v3.67.2 (R20)
+
+No sprint 7 do garden, a Planning pôs 14 Tasks (T-103..T-116, 7,25 dos 13,5 dias) em `## Itens de correção F-010 e F-011` e `## Gaps de qualidade do sprint 7`. Os scripts só liam `## História H-…`, `## Habilitadora` e `## Correção do portão`: o quadro disse "8 de 8 partes prontas" e "✅ Tudo pronto", o burndown contou 4 dias, e o `next` nunca ofereceu as 14. Elas só apareceram no portão, como o achado S7-F1. O quadro também não mostrava as etapas depois das Tasks: a revisão final teve 6 rodadas e uma correção depois do "Tudo pronto".
+
+**(a) Itens sem História — mudança da R20 (decisão do stakeholder, 29/11).**
+- A seção `## Itens sem História` do Sprint Backlog guarda a correção promovida, a pendência de qualidade e a arrumação técnica sem História, com a linha de origem do Product Backlog (coluna Origem). Ela se planeja, se constrói, se prova e passa pelo portão como as outras Tasks e conta no quadro e no burndown; não tem cópia congelada nem aceite por História (a Review a lista com o veredito do portão).
+- `lib.ps1`: `Get-BoardGroup` reconhece a seção; outra seção cuja tabela tem o formato do quadro (1ª coluna ID e as colunas Task e Plano) é lida como itens sem História (`Resolve-BoardGroup`). A tabela de rastreabilidade, sem essas colunas, segue de fora (v3.51.4). O mesmo leitor no `close.ps1` (linha da Task e irmãs) e no `consumption.ps1`.
+- `close.ps1` R20: item sem História ok, com a ordem pacote × construção conferida.
+- `run.ps1`: o preparo dos itens sem História escreve o `.scn` `S<n>-itens-sem-historia.scn` a partir da coluna Critério de pronto; os textos dizem "itens sem História".
+- Documentos: R20 (`working-rules.md` e índice), `workflow.md`, `workflow-sprint.md` (Planning passo 4 e Review), `artifact-ownership.md`, templates `sprint-backlog.md` (seção nova), `sprint-review.md` (tabela dos itens) e `retrospective.md`.
+
+**(b) As etapas depois das Tasks no quadro, desde a Planning.**
+- `lib.ps1` `Get-SprintPhases`: revisão final (✅ com ✅, ou ⚠️ com a linha **Decisão do PO:**), atualização dos documentos (✅ com o `docs-consolidation.md` feito) e apresentação (✅ com o sprint fechado ou a Review adiada).
+- `kanban.ps1`: seção `## Depois das Tasks` logo depois do Kanban, regravada a cada rodada; modelo em `templates/kanban.md`.
+- `plain.ps1` (Resumo, `/team-status`, Burndown): com as partes prontas e alguma etapa aberta, o Prazo diz "🟨 Partes prontas — falta …", o Em andamento diz a etapa da vez e o A seguir lista as que faltam; "✅ Tudo pronto" só com as três.
+
+**Testes:** 6 casos novos (`v3.67.2: …`) em `run-check-tests.ps1`.
+
+**Para o garden (sprint 8):** a Planning põe F-010, F-011 e os gaps em `## Itens sem História`; o quadro do S7, já fechado, não muda.
+
+---
+
 ## v3.67.1 — 2026-11-29
 **Branch:** `fix/v3.67.1` a partir de `develop` (`60338e1`) · **Origem:** `note.md` item 32 (`/review` de 29/11) · **Processo:** addendum v3.67.1
 

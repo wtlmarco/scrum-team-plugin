@@ -1445,6 +1445,33 @@ $r = Invoke-Check 'kanban.ps1' @('-Root', $p)
 Check 'kanban: só as Tasks do quadro (3), sem as linhas da rastreabilidade nem a retirada; "sprint **1**" aceito' $r 0 @('· 3 Task\(s\)')
 $r = Invoke-Check 'close.ps1' @('-Task', 'T-050', '-Root', $p)
 Check 'C1 Task sob ## Habilitadora: não herda a História de cima; R20 falhou (Task sem História)' $r 1 @('\| R20 \| falhou.*Habilitadora.*R20')
+# v3.67.2 (note.md item 31; garden S7: 14 Tasks em "## Itens de correção…" e "## Gaps de qualidade…" fora de todo script):
+# "## Itens sem História" e a seção fora do modelo com a tabela do quadro (ID, Task, Plano) entram como itens sem História; a
+# rastreabilidade (sem Task nem Plano) segue de fora. O quadro mostra as etapas depois das Tasks desde a abertura.
+$p672 = Join-Path $tmp 'v3672-itens'; New-Project $p672
+$sb672 = Join-Path $p672 '.team-project/sprints/1/sprint-backlog.md'
+$row672 = { param($id, $t) "| $($e.todo) $id | $t | 1 | dev | — | ``plan/`` | — | nenhum aplicável — aparência | ok |" }
+$hd672 = "| ID | Task | Est. | Dono | Depende de | Plano | Evidência | Cenários | Critério de pronto |`n|---|---|---|---|---|---|---|---|---|"
+Edit-File $sb672 '## Entradas fora da Planning' ("## Itens sem História — correções promovidas`n`n$hd672`n$(& $row672 'T-060' 'Botão no padrão')`n`n## Gaps de qualidade do sprint 1`n`n$hd672`n$(& $row672 'T-061' 'Texto do alerta')`n`n## Rastreabilidade Task ↔ História`n`n| ID | História | Trilha |`n|---|---|---|`n| T-062 | H-014 | plena |`n`n## Entradas fora da Planning")
+Put $p672 '.team-project/sprints/1/kanban.md' ("# Kanban — Sprint 1`n`n## Kanban`n`n| x |`n|---|`n`n" + [System.IO.File]::ReadAllText((Join-Path $p672 '.team-project/sprints/1/burndown.md'), $utf8).Replace('# Burndown — Sprint 1', ''))
+Remove-Item -LiteralPath (Join-Path $p672 '.team-project/sprints/1/burndown.md') -Force
+$S672 = Join-Path $p672 '.team-project/sprints/1'
+$st672 = & $lib63 "(@(Get-SprintTasks '$S672') | ForEach-Object { `$_.Id + '=' + `$_.Story }) -join ','"
+$r = Invoke-Check 'kanban.ps1' @('-Root', $p672)
+$kb672 = { [System.IO.File]::ReadAllText((Join-Path $S672 'kanban.md'), $utf8) }
+Check 'v3.67.2: "## Itens sem História" e a seção fora do modelo com a tabela do quadro entram; a rastreabilidade não; o quadro abre com as etapas depois das Tasks' @{ Code = $r.Code; Out = "$($r.Out)`nST=$st672`n$(& $kb672)" } 0 @('ST=.*T-060=itens sem história', 'ST=.*T-061=itens sem história', '^(?![\s\S]*T-062=)', '(?ms)^## Kanban.*^## Depois das Tasks.*^## Burndown', "(?m)^- $($e.todo) revisão final", "(?m)^- $($e.todo) atualização dos documentos", "(?m)^- $($e.todo) apresentação")
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-061', '-Root', $p672)
+Check 'v3.67.2: C1 da Task na seção fora do modelo (itens sem História): R20 ok, sem cópia congelada nem aceite por História' $r 1 @('\| R20 \| ok.*item sem História')
+$warn672 = [string][char]0x26A0
+Put $p672 '.team-project/sprints/1/validation.md' "# V`n**Veredito:** $warn672 aprovado com ressalva`n"
+$null = Invoke-Check 'kanban.ps1' @('-Root', $p672)
+Check 'v3.67.2: ⚠️ sem a Decisão do PO → revisão final em andamento, à espera da decisão' @{ Code = 0; Out = (& $kb672) } 0 @('(?m)^- 🟨 revisão final .*rodada 1, ressalva à espera da decisão do dono do produto')
+Put $p672 '.team-project/sprints/1/validation.md' "# V`n**Veredito:** $warn672 aprovado com ressalva`n`n**Decisão do PO:** aceito com dívida — T-061 no Product Backlog`n"
+Put $p672 '.team-project/sprints/1/docs-consolidation.md' "**Estado:** feita`n`n# Sprint 1 — consolidação`n"
+$null = Invoke-Check 'kanban.ps1' @('-Root', $p672)
+Check 'v3.67.2: ⚠️ com a Decisão do PO e a consolidação feita → as duas etapas ✅; a apresentação segue a fazer' @{ Code = 0; Out = (& $kb672) } 0 @("(?m)^- $($e.ok) revisão final .*aprovada com ressalva aceita", "(?m)^- $($e.ok) atualização dos documentos", "(?m)^- $($e.todo) apresentação")
+$dl672 = & $lib63 ". '$(Join-Path $checks 'plain.ps1')'; 'A=' + (Get-PlainDeadlineLine ([pscustomobject]@{ State = 'pronto' }) @(Get-SprintPhases '$S672')); 'B=' + (Get-PlainDeadlineLine ([pscustomobject]@{ State = 'pronto' }))"
+Check 'v3.67.2: partes prontas com a apresentação por fazer → o Prazo diz o que falta, não "Tudo pronto"; sem as etapas, como antes' @{ Code = 0; Out = $dl672 } 0 @('A=🟨 Partes prontas — falta apresentação do que foi feito \(Review\)\.', 'B=✅ Tudo pronto')
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 Check 'run next: plano da História H-014 lista só T-041a, sem IDs repetidos (garden 13)' $r 0 @('Implementação de T-041a \(História H-014\)')
 
@@ -3296,7 +3323,7 @@ $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 $news2 = $r.Out
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 Check 'v3.59.0: next — PARA O STAKEHOLDER: em toda ação; o que parou desde o next anterior abre a fala, uma vez, em frase simples' @{ Code = 0; Out = "N1=[$news1]`nN2=[$news2]`nN3=[$($r.Out)]" } 0 @('N1=\[[\s\S]*PARA O STAKEHOLDER: (?!Pronto|Parou)', 'N2=\[[\s\S]*PARA O STAKEHOLDER: Parou: Exportar o resultado da análise — parte 1 de 2 \(T-041\) — o teste no app não encontra a tela por onde começa; precisa de uma decisão\. ', 'N3=\[(?![^\]]*Parou:)[\s\S]*PARA O STAKEHOLDER: ')
-Check 'v3.59.0: kanban.md — Resumo no topo, quadro, depois o Detalhe técnico; v3.60.0: o Burndown depois do quadro, a Série e o Registro no consumption.md; regravar não duplica nem muda o Registro' @{ Code = 0; Out = "HEADS=$heads`nREG=$($reg1 -eq $reg2 -and $reg1.Length -gt 0)`n$kb2" } 0 @('(?m)^HEADS=Resumo > Kanban > Burndown > Detalhe técnico > Rodadas\r?$', 'REG=True', '- \*\*Andamento:\*\* 0 de 2 partes prontas \(cerca de 0% do trabalho estimado\)', '- \*\*Parado:\*\* Exportar o resultado da análise — parte 1 de 2 \(T-041\) — falta testar no app rodando', '- \*\*A seguir:\*\* Exportar o resultado da análise — parte 2 de 2 \(T-041a\)')
+Check 'v3.59.0: kanban.md — Resumo no topo, quadro, depois o Detalhe técnico; v3.60.0: o Burndown depois do quadro, a Série e o Registro no consumption.md; regravar não duplica nem muda o Registro' @{ Code = 0; Out = "HEADS=$heads`nREG=$($reg1 -eq $reg2 -and $reg1.Length -gt 0)`n$kb2" } 0 @('(?m)^HEADS=Resumo > Kanban > Depois das Tasks > Burndown > Detalhe técnico > Rodadas\r?$', 'REG=True', '- \*\*Andamento:\*\* 0 de 2 partes prontas \(cerca de 0% do trabalho estimado\)', '- \*\*Parado:\*\* Exportar o resultado da análise — parte 1 de 2 \(T-041\) — falta testar no app rodando', '- \*\*A seguir:\*\* Exportar o resultado da análise — parte 2 de 2 \(T-041a\)')
 
 # v3.54.2 (item 3): espera de um accept que só falha — o next mostra o avanço (progress.json do mesmo processo) e, sem nenhum
 # cenário passando em 15 min, SEM AVANÇO (a captura de falha contava como sinal de vida: T-063, 50 min esperando).

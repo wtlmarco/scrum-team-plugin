@@ -42,11 +42,14 @@ try {
     # depois da última História não são o quadro); "## Habilitadora …" é o grupo das Tasks sem História.
     $taskRow = $null; $taskTable = $null; $story = $null; $curStory = $null
     # v3.52.2 (C5): "## Correção do portão — sprint <n>" é o grupo das Tasks Q-S<n> (Get-BoardGroup, lib.ps1).
+    # v3.67.2: a outra seção ('?') só vale pela tabela no formato do quadro (Resolve-BoardGroup) — vira 'itens sem história'.
+    $curSec = $null
     foreach ($line in ($board -split "`r?`n")) {
-        if ($line -match '^##\s') { $curStory = Get-BoardGroup $line }
+        if ($line -match '^##\s') { $curSec = Get-BoardGroup $line; $curStory = if ($curSec -eq '?') { $null } else { $curSec } }
         if ($line.TrimStart().StartsWith('|')) {
             $cells = Split-Row $line
-            if ($cells.Count -gt 1 -and $cells[0] -match $idPat -and $cells[0] -notmatch '^\s*Task\s*$') {
+            if ($curSec -and (Clean-Cell $cells[0]) -eq 'ID') { $curStory = Resolve-BoardGroup $curSec $cells }
+            elseif ($cells.Count -gt 1 -and $cells[0] -match $idPat -and $cells[0] -notmatch '^\s*Task\s*$') {
                 if ($null -eq $taskRow -and $curStory) { $taskRow = $cells; $story = $curStory }
             }
         }
@@ -393,6 +396,15 @@ try {
     if (-not $story) { Add-Result 'R20' 'falhou' "$Task não está sob um cabeçalho '## História H-nnn' (nem '## Habilitadora') no quadro" }
     elseif ($story -eq 'habilitadora') { Add-Result 'R20' 'falhou' "$Task está sob '## Habilitadora' — Task sem História viola a R20: mova-a para baixo da primeira História que depende dela e cite-a em 'Depende de' nas outras (workflow-sprint.md §5e Planning, passo 4)" }
     elseif ($story -eq $script:GateStory) { Add-Result 'R20' 'ok' "$Task é correção do portão (## Correção do portão, C5): os achados do validation.md são a origem; o ✅ das Tasks originais fica (R25)" }
+    elseif (Test-NoStoryGroup $story) {
+        # v3.67.2 (note.md item 31): item sem História — a origem é a linha do Product Backlog; sem História não há cópia
+        # congelada nem aceite na Review, mas a construção continua depois do pacote aprovado.
+        $apCell = Get-LabelValue $board 'Aprovado em'; $approved = if ($apCell) { Get-FirstDate $apCell } else { $null }
+        $firstB = $null; $trans = Get-TransitionLog $S $board
+        if ($trans) { $firstB = @(foreach ($t in (Get-Tables $trans)) { foreach ($row in $t.Rows) { if ($row[0] -match $idPat -and (Get-Cell $row 1).TrimEnd().EndsWith($E.Build)) { $d = Get-FirstDate (Get-Cell $row 2); if ($d) { $d } } } }) | Sort-Object | Select-Object -First 1 }
+        if ($approved -and $firstB -and $approved -gt $firstB) { Add-Result 'R20' 'falhou' ("item sem História em construção em " + $firstB.ToString('yyyy-MM-dd') + " antes do pacote (Aprovado em) " + $approved.ToString('yyyy-MM-dd')) }
+        else { Add-Result 'R20' 'ok' "$Task é item sem História (## Itens sem História, R20 v3.67.2): a origem é a linha do Product Backlog; não entra no aceite por História" }
+    }
     else {
         $approvedCell = Get-LabelValue $board 'Aprovado em'
         $frozenCell = Get-LabelValue $board 'stories/'
@@ -761,10 +773,14 @@ try {
 
         # 4 · entrada de status pré-preenchida (templates/status-entry.md) — a frase do produto é da sessão
         $title = Clean-Cell (Get-Cell $taskRow (Find-Col $taskTable 'Task'))
-        $sib = @(); $cur = $null
+        $sib = @(); $cur = $null; $curS = $null
         foreach ($l in ((Read-Text $boardPath) -split "`r?`n")) {
-            if ($l -match '^##\s') { $cur = Get-BoardGroup $l; continue }
-            if ($cur -eq $story -and $l.TrimStart().StartsWith('|')) { $c0 = (Split-Row $l)[0]; if ($c0 -match $script:TaskIdRe -and $c0 -notmatch '^\s*ID\s*$') { $sib += $c0 } }
+            if ($l -match '^##\s') { $curS = Get-BoardGroup $l; $cur = if ($curS -eq '?') { $null } else { $curS }; continue }
+            if ($curS -and $l.TrimStart().StartsWith('|')) {
+                $cl = Split-Row $l; $c0 = $cl[0]
+                if ((Clean-Cell $c0) -eq 'ID') { $cur = Resolve-BoardGroup $curS $cl }   # v3.67.2
+                elseif ($cur -eq $story -and $c0 -match $script:TaskIdRe) { $sib += $c0 }
+            }
         }
         $done = @($sib | Where-Object { $_.Contains($E.Done) }).Count
         $okN = @($script:Results | Where-Object { $_.Resultado -eq 'ok' }).Count; $naN = @($script:Results | Where-Object { $_.Resultado -eq 'n-a' }).Count

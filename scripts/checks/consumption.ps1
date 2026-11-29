@@ -74,11 +74,15 @@ function Get-Seconds([string]$Cell) {
 # Task → História, pelo quadro do sprint (a História é o cabeçalho "## História H-nnn" acima da linha da Task).
 function Get-StoryMap([string]$Board) {
     # v3.52.2 (C5): Q-S<n> sob "## Correção do portão" tem a unidade 'correção do portão'; Habilitadora, a sua.
-    $map = @{}; $cur = $null
+    # v3.67.2: a outra seção ('?') só vale pela tabela no formato do quadro — vira 'itens sem história' (Resolve-BoardGroup).
+    $map = @{}; $cur = $null; $sec = $null
     foreach ($line in ($Board -split "`r?`n")) {
-        if ($line -match '^##\s') { $cur = Get-BoardGroup $line; continue }
-        if ($cur -and $line.TrimStart().StartsWith('|')) {
-            $tm = [regex]::Match((Split-Row $line)[0], "($($script:TaskIdRe))"); if ($tm.Success -and -not $map.ContainsKey($tm.Groups[1].Value)) { $map[$tm.Groups[1].Value] = $cur }
+        if ($line -match '^##\s') { $sec = Get-BoardGroup $line; $cur = if ($sec -eq '?') { $null } else { $sec }; continue }
+        if ($sec -and $line.TrimStart().StartsWith('|')) {
+            $cl = Split-Row $line
+            if ((Clean-Cell $cl[0]) -eq 'ID') { $cur = Resolve-BoardGroup $sec $cl; continue }
+            if (-not $cur) { continue }
+            $tm = [regex]::Match($cl[0], "($($script:TaskIdRe))"); if ($tm.Success -and -not $map.ContainsKey($tm.Groups[1].Value)) { $map[$tm.Groups[1].Value] = $cur }
         }
     }
     return $map

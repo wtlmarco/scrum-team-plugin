@@ -40,6 +40,15 @@
 **🟦 Sendo planejadas (<k>)** · **⬜ Na fila (<k>)** · **✅ Prontas (<k>)** — *(a mesma forma; a ordem é 🟨 · 🟪 Em teste · 🔴 · 🟦 · ⬜ · ✅, e etapa vazia não aparece)*
 *(v3.60.0: cada parte aberta leva ` · falta ~<tempo> · termina por volta de <dd/mm às hh:mm>`, pelo ritmo medido no sprint, na ordem da fila.)*
 
+## Depois das Tasks
+*(v3.67.2 — as etapas do sprint depois que todas as partes ficam prontas. O sprint só está pronto com as três. Regravado a cada mudança de etapa e a cada rodada do time — não editar à mão.)*
+
+- ⬜ revisão final (todos os testes do app, pela qualidade) — *🟨 com a rodada; ✅ com o veredito ✅, ou ⚠️ com a Decisão do PO*
+- ⬜ atualização dos documentos do sistema — *✅ com o `docs-consolidation.md` em **Estado:** feita*
+- ⬜ apresentação do que foi feito (Review) — *✅ com o sprint fechado ou a Review adiada*
+
+*(Com as partes prontas e alguma etapa aberta, o Prazo do Resumo e do Burndown diz "🟨 Partes prontas — falta …", nunca "✅ Tudo pronto".)*
+
 ## Burndown
 *(v3.60.0. Regravado a cada mudança de etapa e a cada rodada do time — não editar à mão.)*
 
