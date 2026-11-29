@@ -4418,6 +4418,25 @@ Put $p655 '.team-project/sprints/1/delivery/Q-S1.md' "# Entrega Q-S1`n"
 (Get-Item -LiteralPath (Join-Path $p655 '.team-project/sprints/1/delivery/Q-S1.md')).LastWriteTime = (Get-Date).AddHours(-3)
 $r = & $g63 $p655
 Check 'v3.65.5: gate.json sem judged.qs e delivery da Q-S1 mais velho que o validation.md → a Q-S1 conta como julgada' $r 0 @('abrir Q-S1b — correção do portão: S1-F3', '^(?![\s\S]*revisar o veredito)')
+# v3.67.1 (note.md item 32; garden S7, rodadas 4 a 6): ⚠️ sem achado aberto e com a prova já julgada → confirmação do PO, nunca
+# outra rodada do QA; prova nova ou ❌ seguem para a rodada.
+$warn671 = [string][char]0x26A0 + [char]0xFE0F
+Put $p655 '.team-project/sprints/1/gate/S1-F3.md' "**Resolution:** debt — adiado ao sprint 2 (product-backlog linha 9)`n"
+Put $p655 '.team-project/sprints/1/validation.md' "# V`n**Veredito:** $fail63 reprovado`n`n## Achados`n| ID | Task | Achado | Onde | Cause | Owner | State |`n|---|---|---|---|---|---|---|`n| S1-F3 | T-001 | soma errada | a.ts:1 | requirement | PO | debt |`n`n**Veredito (rodada 2):** $warn671 nenhum achado aberto; S1-F3 como dívida`n"
+& $gj655 'Q-S1'
+$r = & $g63 $p655
+Check 'v3.67.1: ⚠️ sem achado aberto e prova já julgada → formulário ao PO com os achados em debt, sem rodada nova do QA' $r 0 @('formulário ao PO — confirmar o aceite com dívida do sprint 1', 'S1-F3 \(debt\): adiado ao sprint 2', '\*\*Decisão do PO:\*\* aceito com dívida', '^(?![\s\S]*revisar o veredito)')
+$r = & $g63 $p655
+Check 'v3.67.1: o next repetido não vira rodada do QA — pede a mesma confirmação' $r 0 @('formulário ao PO — confirmar o aceite', '^(?![\s\S]*revisar o veredito)')
+# (a passagem com a linha **Decisão do PO:** é o caso C6, pelo run.ps1 de verdade: este harness troca Test-PoDebt por $false)
+$gjq = [System.IO.File]::ReadAllText((Join-Path $p655 '.team-project/sprints/1/gate.json'), $utf8) -replace '"quality":\s*"[^"]*"', '"quality": "2026-11-20 09:00:00"'
+Put $p655 '.team-project/sprints/1/gate.json' $gjq
+$r = & $g63 $p655
+Check 'v3.67.1: ⚠️ sem achado aberto, mas a medição de qualidade mudou desde a rodada → rodada do QA, não o formulário' $r 0 @('revisar o veredito .*nenhum achado aberto', '^(?![\s\S]*formulário ao PO)')
+& $gj655 'Q-S1'
+Edit-File (Join-Path $p655 '.team-project/sprints/1/validation.md') "**Veredito (rodada 2):** $warn671 nenhum achado aberto; S1-F3 como dívida" "**Veredito (rodada 2):** $fail63 reprovado"
+$r = & $g63 $p655
+Check 'v3.67.1: ❌ sem achado aberto segue para a rodada do QA' $r 0 @('revisar o veredito .*nenhum achado aberto', '^(?![\s\S]*formulário ao PO)')
 # Quadro: a seção da validação no kanban.md.
 Put $pg '.team-project/sprints/1/validation.md' "# V`n**Veredito:** $fail63 reprovado`n`n## Frentes`n| Front | State | Round | Proof |`n|---|---|---|---|`n| functional | fail | 1 | x |`n`n## Achados`n| ID | Task | Achado | Onde | Cause | Owner | State |`n|---|---|---|---|---|---|---|`n| S1-F1 | T-001 | critério ambíguo | x | requirement | PO | open |`n| S1-F3 | T-001 | soma errada | a.ts:1 | code | dev | fixed |`n"
 $kh63 = Join-Path $tmp 'gate-kanban.ps1'
