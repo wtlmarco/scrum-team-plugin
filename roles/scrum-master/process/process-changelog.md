@@ -147,6 +147,18 @@ Agora cada pedido tem um A-ID num índice, a evolução comum vai do analyze ao 
 ### Pendente do stakeholder
 Nada. A v3.67.0 não entra na virada do benchmark (`melhorias/plano-virada.md`, 3.66.2) sem decisão sua.
 
+### Addendum v3.67.1 — o ⚠️ já decidido vai ao PO, não a outra rodada do QA (SM) — 29/11/2026
+
+**Instrução:** (stakeholder, `/review` itens 31 e 32, 29/11/2026) item 32 do `note.md`. O sprint 7 do garden deu o mesmo ⚠️ nas rodadas 4, 5 e 6, sem achado aberto, e o `next` pediu a 7ª. Decisões (formulário): pedir a confirmação do PO, em formulário já preenchido, sem aceite automático pelo `Resolution: debt`; nenhuma rodada repetida.
+**Classificação:** etapa de fluxo (portão do sprint) · instrumento (`gate.ps1`, a rota do ⚠️ sem achado aberto).
+
+| Documento | Seção | Mudança |
+|---|---|---|
+| `process/sprint-run.md` | Veredito e decisão do PO | ⚠️ sem achado aberto, com a prova que a última rodada julgou, vai ao formulário do PO com os achados em `debt`/`wontfix`; o `Resolution: debt` não substitui a linha **Decisão do PO:**; prova nova ou ❌ seguem para a rodada |
+| `scripts/checks/gate.ps1` (proposta do `/review`, aplicada pelo stakeholder na `fix/v3.67.1`) | rota final do portão | A rota "nenhum achado aberto, veredito ainda não aprovado" deixa de chamar a rodada focada com ⚠️ e prova igual; imprime `formulário ao PO — confirmar o aceite com dívida` e grava a linha no `run-log.md` |
+
+**Por quê:** a regra já exigia a linha da Decisão do PO para o ⚠️, mas essa rota do `next` não a pedia (as rotas com achado aberto pediam). Cada rodada do QA julgava a mesma prova e devolvia o mesmo ⚠️; a decisão do stakeholder estava em `gate/S7-F1.md`, onde o portão não a procura.
+
 ---
 ## v3.66 — A matriz de impasses: quem trava declara, a matriz diz quem resolve, e ao stakeholder só sobe o que é dele (SM + PO + Arquiteto + UX + QA) — 23/11/2026
 
