@@ -13,6 +13,19 @@
 
 ---
 
+## v3.67.1 — 2026-11-29
+**Branch:** `fix/v3.67.1` a partir de `develop` (`60338e1`) · **Origem:** `note.md` item 32 (`/review` de 29/11) · **Processo:** addendum v3.67.1
+
+No sprint 7 do garden, o portão deu o mesmo ⚠️ nas rodadas 4, 5 e 6, sem achado aberto e com a mesma prova, e o `run.ps1 next` pediu a 7ª rodada. A decisão do stakeholder de fechar com a dívida estava em `gate/S7-F1.md`, mas o portão só aceita o ⚠️ com a linha `**Decisão do PO:** aceito com dívida — …` no `validation.md`, e essa rota não a pedia.
+
+- **`gate.ps1`:** ⚠️ sem achado aberto, com a prova que a última rodada julgou (produção, cenários, aceite e medição de qualidade iguais ao `judged` do `gate.json`), imprime `formulário ao PO — confirmar o aceite com dívida`, com os achados em `debt`/`wontfix` e a resolução de cada um; grava a rota (`.ask-route`) e a linha no `run-log.md`. O `Resolution: debt` não vale como aceite (decisão do stakeholder). Prova nova, ou ❌, seguem para a rodada do QA.
+- **`sprint-run.md`:** a rota descrita na seção "Veredito e decisão do PO".
+- **Testes:** 4 casos novos (`v3.67.1: …`) em `run-check-tests.ps1`: o formulário com o achado em `debt`, o `next` repetido sem virar rodada, a medição nova que volta à rodada e o ❌ que segue para a rodada.
+
+**Para o garden (sprint 7, agora):** a sessão grava a linha `**Decisão do PO:** aceito com dívida — S7-F1 …` no `validation.md` e segue o `next`; com a v3.67.1 instalada, o próprio `next` pede essa confirmação.
+
+---
+
 ## v3.67.0 — 2026-11-27
 **Branch:** `feat/v3.67.0` a partir de `develop` (`a3a0269`) · **Plano:** `melhorias/plano-v3.67.0-entrada-unica-analyze.md` · **Processo:** v3.67
 

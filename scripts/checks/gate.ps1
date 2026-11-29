@@ -725,7 +725,27 @@ function Invoke-GateStep {
             exit 0
         }
     }
-    if ($newer.Count -or -not $open.Count) { & $revise $(if ($newer.Count) { $newer -join ' · ' } else { 'nenhum achado aberto, veredito ainda não aprovado' }) }
+    if ($newer.Count) { & $revise ($newer -join ' · ') }
+    if (-not $open.Count) {
+        # v3.67.1 (note.md item 32; garden S7, rodadas 4 a 6 com o mesmo ⚠️): ⚠️ sem achado aberto e com a prova que a última
+        # rodada julgou — outra rodada do QA daria o mesmo veredito. O PO confirma o aceite com dívida, em formulário já com os
+        # achados em debt/wontfix; o Resolution: debt não é aceite (sprint-run.md, a linha **Decisão do PO:**). ❌, ou prova
+        # nova desde a rodada (o app, os cenários, o aceite ou a medição de qualidade mudaram), seguem para a rodada do QA.
+        $jw = $gate.judged
+        $proofSame = $jw -and [string]$jw.prod -eq [string]$prodNow -and [string]$jw.scn -eq [string]$scnNow -and [string]$jw.quality -eq $(if ($qj) { [string]$qj.at } else { '' }) -and (-not $hasTarget -or [string]$jw.accept -eq $(if ($aj) { [string]$aj.at } else { '' }))
+        if ($vv -eq $E.Warn -and $proofSame) {
+            $acc = @($vf.Findings.Values | Where-Object { $_.state -in 'debt', 'wontfix' })
+            $accTxt = if ($acc.Count) { ($acc | ForEach-Object { $rz = Get-FindingResolution $S $_.id; "$($_.id) ($($_.state))$(if ($rz -and $rz.text) { ': ' + (& $short $rz.text) })" }) -join '; ' } else { 'nenhum achado em debt/wontfix — a ressalva é das frentes' }
+            Set-AskRoute $Root 'portao' $sid "veredito ⚠️ do portão sem achado aberto: o PO confirma o aceite com dívida ($(& $short $accTxt))"
+            Add-RunLog $S $n $sid 'portão: ⚠️ sem achado aberto e com a prova já julgada → confirmação do PO, sem rodada nova do QA (v3.67.1)' (& $short $accTxt) "sprints/$n/validation.md"
+            Out "PRÓXIMA AÇÃO: formulário ao PO — confirmar o aceite com dívida do sprint $n (veredito ⚠️, nenhum achado aberto, prova igual à da última rodada: outra rodada do QA daria o mesmo veredito; v3.67.1)"
+            Say 'A revisão final aprovou com ressalvas que já têm decisão. Falta só o dono do produto confirmar que o sprint fecha com elas.'
+            Out "  ressalvas já decididas: $accTxt"
+            Out "  confirmado: a sessão grava no fim de .team-project/sprints/$n/validation.md **Decisão do PO:** aceito com dívida — <os achados e onde a dívida está registrada>; com ela o portão passa. Recusado: o PO diz o que corrigir, e o QA registra como achado aberto"
+            exit 0
+        }
+        & $revise 'nenhum achado aberto, veredito ainda não aprovado'
+    }
     Out "PRÓXIMA AÇÃO: esperar — os achados abertos do portão do sprint $n já têm dono: $(($open | ForEach-Object { "$($_.id) ($($_.cause))" }) -join ', '); a Q-S$n que os corrige ainda não fechou"
     exit 3
 }
