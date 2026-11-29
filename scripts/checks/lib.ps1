@@ -101,6 +101,39 @@ function Test-Placeholder([string]$Cell) {
     return ([string]::IsNullOrWhiteSpace($c) -or $c -match '<[^>]+>')
 }
 
+# v3.67.3 (garden S7; decisão do stakeholder: "um script faz"): o congelamento de sprints/<n>/stories/ no passo 11 da Planning.
+# Antes, "o PO copia cada História"; a sessão do passo é a do SM, a G8 nega o SM em stories/ (pasta do PO), e no S7 a cópia
+# ficou pendente o sprint inteiro. Copia cada História dos cabeçalhos "## História H-…" do Sprint Backlog de
+# product-owner/stories/ — sem sobrescrever a cópia que já existe (congelada é congelada) — e preenche a linha
+# "`stories/` congelado em" do pacote quando ela está vazia ou pendente. @{ Copied; Kept; Missing; Label }.
+function Invoke-StoryFreeze([string]$Root, [string]$S, [string]$Date) {
+    $out = [pscustomobject]@{ Copied = @(); Kept = @(); Missing = @(); Label = $false }
+    $sb = Join-Path $S 'sprint-backlog.md'
+    if (-not (Test-Path -LiteralPath $sb)) { return $out }
+    $t = Read-Text $sb
+    $ids = @([regex]::Matches($t, '(?m)^##\s+Hist[óo]ria\s+(H-[A-Za-z0-9]+)\b') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+    if (-not $ids.Count) { return $out }
+    $src = Join-Path $Root '.team-project/product-owner/stories'
+    $dst = Join-Path $S 'stories'
+    foreach ($id in $ids) {
+        $have = @(Get-ChildItem -LiteralPath $dst -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq "$id.md" -or $_.Name -like "$id-*.md" })
+        if ($have.Count) { $out.Kept += $id; continue }
+        $f = @(Get-ChildItem -LiteralPath $src -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq "$id.md" -or $_.Name -like "$id-*.md" }) | Select-Object -First 1
+        if (-not $f) { $out.Missing += $id; continue }
+        if (-not (Test-Path -LiteralPath $dst)) { New-Item -ItemType Directory -Force $dst | Out-Null }
+        Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $dst $f.Name)
+        $out.Copied += $id
+    }
+    $cell = Get-LabelValue $t 'stories/'   # o mesmo rótulo que o close.ps1 (R25) lê
+    if ($null -ne $cell -and ((Test-Placeholder $cell) -or (Clean-Cell $cell) -match '(?i)^\s*pendente') -and -not $out.Missing.Count) {
+        $val = "$Date — pelo kanban.ps1 -Init ($(@($ids) -join ', '))"
+        $re = New-Object System.Text.RegularExpressions.Regex('(?m)^(\|\s*(?:\*\*)?`?stories/`?\s*congelado em(?:\*\*)?\s*\|)[^|\r\n]*(\|)')
+        $new = $re.Replace($t, { param($m) $m.Groups[1].Value + " $val " + $m.Groups[2].Value }, 1)
+        if ($new -ne $t) { [System.IO.File]::WriteAllText($sb, $new, (New-Object System.Text.UTF8Encoding($false))); $out.Label = $true }
+    }
+    return $out
+}
+
 # Veredito de uma linha **Veredito:** — o PRIMEIRO marcador (✅ ⚠ ❌); o histórico que vem depois não conta. $null se nenhum.
 function Get-VerdictMark([string]$Line) {
     $first = $null; $at = [int]::MaxValue
@@ -2539,10 +2572,40 @@ function Get-TaskMutations([string]$Root, [string]$PlanPath, [string]$PlanText, 
 #   "- A<k> · fixture · `<arquivo de teste>` · <o que mudou> · regra: <standards/… § do padrão de ids | caminho de dump real .xml>"
 #   (v3.55.0: a fixture do teste passa a seguir o que a regra ou o dump dizem; o "Deve falhar se…" do plano não muda)
 # Devolve @{ Id; Kind; File; What; Rule; Bad } por linha; Bad = a linha fora do formato.
+# v3.67.3 (garden S7, T-101): o que a §6 do plano isenta de mutação. Só a linha que COMEÇA por "sem prova:" (com "- " ou
+# negrito) conta — antes, o texto de uma decisão gravada no plano que citava o rótulo também valia (2ª reprovação). A linha
+# que nomeia arquivos (`caminho` ou `nome.ext` entre crases) isenta só eles; a que não nomeia nenhum (build, infraestrutura)
+# isenta a Task inteira. @{ Any; WholeTask; Files = @(caminho ou nome, com /) }.
+function Get-PlanNoProof([string]$PlanText) {
+    $out = @{ Any = $false; WholeTask = $false; Files = @() }
+    $sec = [regex]::Match([string]$PlanText, '(?ms)^##\s+6\.\s.*?(?=^##\s|\z)')
+    $body = if ($sec.Success) { $sec.Value } else { [string]$PlanText }
+    foreach ($l in ($body -split "`r?`n")) {
+        if ($l -notmatch '^\s*(?:[-*]\s+)?(?:\*\*)?sem prova:(?:\*\*)?\s*\S') { continue }
+        $out.Any = $true
+        $files = @([regex]::Matches($l, '`([^`\s]+)`') | ForEach-Object { (($_.Groups[1].Value -replace '\\', '/') -replace '^\./', '') } | Where-Object { $_ -match '/|\.[A-Za-z][A-Za-z0-9]{0,5}$' })
+        if ($files.Count) { $out.Files += $files } else { $out.WholeTask = $true }
+    }
+    return $out
+}
+
+# A isenção da §6 vale para o arquivo do ajuste? Pelo caminho inteiro ou, quando a linha traz só o nome, pelo fim do caminho.
+function Test-NoProofCovers($NoProof, [string]$File) {
+    if (-not $NoProof -or -not $NoProof.Any) { return $false }
+    if ($NoProof.WholeTask) { return $true }
+    $f = ($File -replace '\\', '/') -replace '^\./', ''
+    foreach ($n in @($NoProof.Files)) { if ($f -eq $n -or $f.EndsWith('/' + $n.TrimStart('/'))) { return $true } }
+    return $false
+}
+
 function Get-MarginAdjustments([string]$DeliveryText) {
     $out = @()
     foreach ($sec in [regex]::Matches($DeliveryText, '(?ms)^###\s+Ajustes na margem[^\r\n]*\r?\n(.*?)(?=^#{2,3}\s|\z)')) {
         foreach ($l in ($sec.Groups[1].Value -split "`r?`n")) {
+            # v3.67.3 (garden S7, T-102b): o bloco **Mutações:** colado sob a margem, sem título próprio, tinha as linhas M<k>
+            # lidas como ajuste fora do formato. A margem termina ali; a linha de mutação nunca é ajuste (as mutações vêm do plano).
+            if ($l -match '^\s*\*\*Muta[çc][õo]es:?\*\*') { break }
+            if ($l -match '^\s*-\s*M\d+\s*·') { continue }
             if ($l -notmatch '^\s*-\s*\S') { continue }
             if ($l -match '^\s*-\s*(nenhum|nada)\b') { continue }
             $m = [regex]::Match($l, '^\s*-\s*(A\d+)\s*·\s*(teste|css|stub|fixture)\s*·\s*`([^`]+)`\s*·\s*(.+?)(?:\s*·\s*regra:\s*(.*))?$')
@@ -3494,13 +3557,21 @@ function Get-AcceptDiagPrompt([string]$Caller, [string]$Id, [string]$AccRel, [st
 # a ÚLTIMA ocorrência de cada ID vale (a tabela da rodada nova só traz ID e State). Frentes: tabela com Front e State.
 # @{ HasTable; Findings = [ordered] id → @{ id; task; text; cause; state }; Fronts = [ordered] front → state }.
 function Read-ValidationFindings([string]$Path) {
-    $out = @{ HasTable = $false; Findings = [ordered]@{}; Fronts = [ordered]@{} }
+    $out = @{ HasTable = $false; Findings = [ordered]@{}; Fronts = [ordered]@{}; FrontRounds = @{} }
     if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $out }
     $col = { param($t, $name) for ($i = 0; $i -lt $t.Header.Count; $i++) { if ($t.Header[$i] -ieq $name) { return $i } }; return -1 }
     foreach ($t in (Get-Tables (Read-Text $Path))) {
         $fi = & $col $t 'Front'; $si = & $col $t 'State'
         if ($fi -ge 0 -and $si -ge 0) {
-            foreach ($row in $t.Rows) { $fn = (Clean-Cell (Get-Cell $row $fi)).ToLowerInvariant(); if ($fn -match '^[a-z]+$') { $out.Fronts[$fn] = (Clean-Cell (Get-Cell $row $si)).ToLowerInvariant() } }
+            $ri = & $col $t 'Round'   # v3.67.3: a rodada de cada frente (sem a coluna, 1) — o Get-GateSummary compara com o veredito
+            foreach ($row in $t.Rows) {
+                $fn = (Clean-Cell (Get-Cell $row $fi)).ToLowerInvariant()
+                if ($fn -match '^[a-z]+$') {
+                    $out.Fronts[$fn] = (Clean-Cell (Get-Cell $row $si)).ToLowerInvariant()
+                    $rn = 1; if ($ri -ge 0) { $rm = [regex]::Match((Clean-Cell (Get-Cell $row $ri)), '\d+'); if ($rm.Success) { $rn = [int]$rm.Value } }
+                    $out.FrontRounds[$fn] = $rn
+                }
+            }
             continue
         }
         $ii = & $col $t 'ID'; $ci = & $col $t 'Cause'
@@ -3637,7 +3708,16 @@ function Get-GateSummary([string]$S, [string]$n) {
     $vf = Read-ValidationFindings $val
     $vm = $null; $vr = 0
     if (Test-Path -LiteralPath $val) { $ms = @([regex]::Matches((Read-Text $val), '(?m)^\*\*Veredito[^*\r\n]*:\*\*(.*)$')); $vr = $ms.Count; if ($ms.Count) { $vm = Get-VerdictMark $ms[$ms.Count - 1].Groups[1].Value } }
-    $fr = [ordered]@{}; foreach ($k in $script:FrontPlain.Keys) { if ($vf.Fronts.Contains($k)) { $fr[$script:FrontPlain[$k]] = $vf.Fronts[$k] } }
+    # v3.67.3 (garden S7; decisão do stakeholder: "seguir o mais novo"): a frente reprovada numa rodada mais velha que o último
+    # veredito, quando ele é ✅ ou ⚠️ (nada bloqueia), está resolvida — o QA não repetiu a tabela "Frentes" nas rodadas 2 a 6, e o
+    # quadro mostrou "revisão do código ❌ reprovada" até o fim. Estado "superseded", que o kanban diz em palavras simples.
+    $fr = [ordered]@{}
+    foreach ($k in $script:FrontPlain.Keys) {
+        if (-not $vf.Fronts.Contains($k)) { continue }
+        $st = $vf.Fronts[$k]
+        if ($st -eq 'fail' -and ($vm -eq $E.Done -or $vm -eq $E.Warn) -and [int]$vf.FrontRounds[$k] -lt $vr) { $st = 'superseded' }
+        $fr[$script:FrontPlain[$k]] = $st
+    }
     $fs = @(foreach ($f in $vf.Findings.Values) {
         $c = [string]$f.cause; $o = if ($script:CauseOwner.ContainsKey($c)) { $script:CauseOwner[$c] } else { '' }
         [pscustomobject]@{ Id = $f.id; Text = [string]$f.text; Cause = $(if ($script:CausePlain.ContainsKey($c)) { $script:CausePlain[$c] } else { 'sem causa' }); Owner = $(if ($o -and $script:OwnerPlain.ContainsKey($o)) { $script:OwnerPlain[$o] } else { '—' }); State = $(if ($script:FindingStatePlain.ContainsKey([string]$f.state)) { $script:FindingStatePlain[[string]$f.state] } else { [string]$f.state }) }

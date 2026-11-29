@@ -13,6 +13,35 @@
 
 ---
 
+## v3.67.3 — 2026-11-29
+**Branch:** `fix/v3.67.3` a partir de `develop` (`4f487a6`) · **Origem:** pedido do stakeholder (29/11): "no garden aparecem diversos erros PreToolUse:AskUserQuestion hook error"; depois, a análise do `plugin-report.md` do sprint 7 do garden ("inclua 1, 2, 3 e 5") e o formulário de decisões do mesmo dia · **Processo:** addendum v3.67.3 (R34 · margem do R7 · passo 11 da Planning)
+
+**(a) A pendência na §7 (G3).** Os "hook error" do AskUserQuestion no garden não eram falha do hook: eram recusas da G3 (exit 2, até esta versão), que o Claude Code mostra com esse rótulo, sem o motivo. A sessão do S7 levou 8 recusas em dois formulários. Três delas foram a mesma, "grave antes a pendência na §7", com a linha já gravada: a sessão escreveu a pendência à mão no fim do README, depois de `## Regras`, e a G3 só lê a §7 (do `## 7.` até o próximo `## `). Os itens 167 a 191, de 23/11, estavam no mesmo lugar.
+
+- **`scripts/checks/pending.ps1`** (novo): `add -Where -Point -Text -Material` grava a pendência dentro da §7, com o próximo número livre, e imprime o prefixo com que a pergunta começa; a mesma pendência aberta não se grava duas vezes. `resolve -N -Summary` marca a linha como resolvida. `repair` leva para o fim da §7 as pendências que estão fora dela (`N. [RESOLVIDO …]` ou `N. [<ID> · …]`); número que já existe na §7 ganha o próximo livre, e o par sai no relatório. O `add` e o `resolve` fazem o `repair` antes.
+- **`impasse-lib.ps1`:** `Find-StrayPending` e `Move-StrayPending` (o `repair` e a G3 usam); o `{subject: …}` do `Add-ImpassePending` passa a ser opcional.
+- **G3 (`hooks/pre-tool.ps1`):** sem a linha na §7, a recusa traz o `pending.ps1 add` pronto, com o onde e o ponto do prefixo. Com a linha no README mas fora da §7, a recusa diz a seção onde ela está e manda o `pending.ps1 repair`.
+- Documentos: R34 (`working-rules.md`), `templates/stakeholder-question.md`, `rituals/team-remote.md` (o formulário de teste grava pelo script, com o prefixo `[<ID> · remoto · teste]`), `hooks/COVERAGE.md`.
+
+**(b) Do relatório do sprint 7 ao dono do plugin.** O relatório acertou os sintomas, mas errou a causa de dois; cada correção abaixo foi conferida contra o registro do garden.
+- **R7-margem e o `sem prova:` (T-101, duas reprovações seguidas, 16,2M tokens na Task).** O `close.ps1` reprovava todo ajuste de teste na margem quando o plano tinha `sem prova:` em qualquer lugar. Na 1ª reprovação, a isenção era de outro arquivo (`dashboard.page.spec.ts`), e os ajustes A1–A3 estavam em testes com mutação (M7, M5). Na 2ª, a busca casou o rótulo citado no texto da própria decisão do Arquiteto. Agora `Get-PlanNoProof` (`lib.ps1`) lê só a linha da §6 que começa por `sem prova:`; a linha que nomeia arquivos isenta só eles (pelo caminho ou pelo nome), e a que não nomeia nenhum isenta a Task inteira, como antes. A mensagem diz o arquivo isento.
+- **Linhas de mutação sob a margem (T-102b).** O bloco `**Mutações:**` colado dentro de `### Ajustes na margem`, sem título próprio, tinha as linhas `M<k>` lidas como ajuste fora do formato, e a Task voltou ao dev. Agora `Get-MarginAdjustments` encerra a margem em `**Mutações:**` e não lê linha `- M<k> ·` como ajuste (as mutações vêm do plano).
+- **Mensagem do R7 com verify dispensado e `Aceite: não roda` (T-099).** A mensagem pedia "a saída colada do accept", mas não havia accept a rodar, e não dizia que o R7 lê só a última seção `## ` (lá era `## Laudo`, sem bloco). Agora pede o bloco cercado com `> comando`, cita a seção lida e lembra que laudo ou subseção vão em `###`. As outras mensagens do R7 também citam a seção.
+- **Exceção na G14 que liberava o comando sem as guardas.** Em `hooks/pre-tool.ps1`, um `$(` entre aspas duplas sem o `)` que fecha (por exemplo, `'\('` dentro da subexpressão) levava o índice além do fim do texto. O `IndexOf` lançava, o hook saía com exit 1 (erro não bloqueante) e o comando passava sem G14, G8 e G9. No garden, foram 72 vezes de 31/10 a 23/11 (dev 55, operator 14, Arquiteto 3), cada uma mostrada como "hook error". O laço agora para no fim do texto, e o resto vira o trecho conferido.
+- Documentos: a margem do R7 (`working-rules.md`, R4) e `agents/developer.md`.
+- O consumo da UX (4,6M tokens) não era anomalia: 94% foi releitura de cache, com 32 chamadas e contexto até 199k; o `usage.jsonl` tem a divisão, só o resumo do `consumption.md` não a mostra.
+
+**(c) Decisões do stakeholder no formulário de 29/11.**
+- **A recusa deixa de aparecer como "hook error".** Toda negação do `PreToolUse` (`hooks/pre-tool.ps1`, função `Deny`) sai em JSON (`permissionDecision: "deny"`, exit 0), com o motivo em `permissionDecisionReason`, que continua chegando ao modelo. Antes era exit 2 com o motivo no stderr, que a extensão mostrava como erro, sem o motivo. O `run-guard-tests.ps1` lê a negação em JSON como código 2, então os casos existentes não mudaram; um caso novo confere a forma crua. A troca não foi vista na tela antes de entrar: confira no garden como a recusa aparece.
+- **O quadro segue a rodada mais nova da revisão final.** A frente reprovada numa rodada mais velha que o último veredito, quando ele é ✅ ou ⚠️, aparece como "✅ resolvida depois (veredito da rodada N)" (`Get-GateSummary` e `Read-ValidationFindings` em `lib.ps1`, com a coluna Round; `kanban.ps1`). No S7, o QA não refez a tabela "Frentes" nas rodadas 2 a 6, e o quadro mostrou "revisão do código ❌ reprovada" até o fim.
+- **O congelamento de `stories/` é do script.** O `kanban.ps1 -Sprint <n> -Init` (passo 11 da Planning) copia de `product-owner/stories/` cada História dos cabeçalhos `## História H-…` do quadro, sem sobrescrever a cópia que já existe, e preenche a linha "`stories/` congelado em" do pacote (`Invoke-StoryFreeze`, `lib.ps1`). A História sem arquivo fica no aviso, e a linha não é preenchida. Antes, "o PO copia", e a G8 negava a cópia à sessão do SM: no S7, ficou pendente o sprint inteiro. Documentos: `workflow-sprint.md` (passo 11), `roles/scrum-master/README.md`, `artifact-ownership.md`, `hooks/COVERAGE.md`.
+
+**Testes:** 15 casos novos (`v3.67.3: …`): 10 em `run-check-tests.ps1` (pendência na §7, `sem prova:` de outro arquivo, rótulo no texto de uma decisão, linhas M sob a margem, mensagem do R7, frente superada no quadro, congelamento de `stories/`) e 5 em `run-guard-tests.ps1` (G3, G14 e a forma da negação). O caso A2 da v3.55.0 passa a pôr a isenção na §6 com o arquivo; o caso 5 B da v3.64.0 espera a seção na mensagem.
+
+**Para o garden:** o `pending.ps1 repair` levou para dentro da §7 os itens que estavam depois de `## Regras`.
+
+---
+
 ## v3.67.2 — 2026-11-29
 **Branch:** `fix/v3.67.2` empilhada sobre `fix/v3.67.1` (`2fef40b`) · **Origem:** `note.md` item 31 (`/review` de 29/11) · **Processo:** addendum v3.67.2 (R20)
 

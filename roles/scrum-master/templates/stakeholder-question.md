@@ -10,6 +10,8 @@ A guarda G3 confere duas coisas no formulário: a última opção é **"Pedir ma
 
 Durante o `sprint run`, a **G24** nega o formulário sem a rota que o `run.ps1` grava (`.team-project/.ask-route`). A rota vale para **um** formulário: as refações nos 10 minutos seguintes (a G3 recusou a forma) passam, e outra pergunta pede rota nova. Decidida a pergunta, a linha dela sai da §7 do README **na mesma resposta** (R34): pendência respondida que fica lá vira pergunta repetida na sessão seguinte.
 
+**A pendência vai à §7 pelo script, não à mão (v3.67.3).** Em projeto com Identificador remoto, antes do formulário rode `scripts/checks/pending.ps1 add -Where <S7|B-003|…> -Point "<④ H-012|fechamento|…>" -Text "<a pergunta>" -Material "<ponteiro>"`: ele grava a linha **dentro** da §7, com o próximo número livre, e imprime o prefixo com que a pergunta começa. Decidida, `pending.ps1 resolve -N <n> -Summary "<a decisão>"`. O `impasse.ps1 raise` já grava a pendência do impasse que sobe; o `pending.ps1` serve para o resto (o aceite da Review, o fechamento, a atualização do plugin). No garden (S7, 29/11), a linha escrita à mão caiu depois de `## Regras`, e a G3 recusou o formulário três vezes com ela já gravada.
+
 ## O formato
 
 1. **O problema em uma ou duas frases**, sem sigla, sem nome de regra, sem nome de arquivo.
