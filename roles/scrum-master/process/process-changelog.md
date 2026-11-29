@@ -159,6 +159,21 @@ Nada. A v3.67.0 não entra na virada do benchmark (`melhorias/plano-virada.md`, 
 
 **Por quê:** a regra já exigia a linha da Decisão do PO para o ⚠️, mas essa rota do `next` não a pedia (as rotas com achado aberto pediam). Cada rodada do QA julgava a mesma prova e devolvia o mesmo ⚠️; a decisão do stakeholder estava em `gate/S7-F1.md`, onde o portão não a procura.
 
+### Addendum v3.67.2 — nenhuma Task fora do quadro, e as etapas depois das Tasks à vista desde a Planning (SM) — 29/11/2026
+
+**Instrução:** (stakeholder, `/review` item 31, 29/11/2026) "a tarefa de qa tb não aparece no sprint, na realidade existem diversas tasks que não estão sendo consideradas no controle da fase de construção do sprint". Decisões (formulário): ler toda seção do quadro e ter no modelo uma seção para itens sem História, **mudando a R20** (conflito com a regra vigente, decidido pelo stakeholder); as etapas depois das Tasks fixas no quadro, sem entrar no backlog nem na estimativa.
+**Classificação:** regra (R20: item sem História) · formato de documento (Sprint Backlog, kanban, Review) · instrumento (leitor do quadro; etapas do sprint).
+
+| Documento | Seção | Mudança |
+|---|---|---|
+| `process/working-rules.md` R20 · `working-rules-index.md` · `workflow.md` · `artifact-ownership.md` | R20 · §1 | Exceção declarada: o **item sem História** fica em `## Itens sem História`, com a linha de origem do Product Backlog; entra no ③, no quadro, no burndown e no portão; não tem cópia congelada nem aceite por História |
+| `process/workflow-sprint.md` | Planning passo 4 · Review | A Planning põe o item sem História na seção própria, nunca numa seção com outro nome; a Review o lista com o veredito do portão, sem pergunta de aceite |
+| `templates/sprint-backlog.md` · `templates/sprint-review.md` · `templates/retrospective.md` | seção nova · tabela nova · R20 | `## Itens sem História` com a coluna Origem; "Itens sem História" na Review; o achado R20 da retrospectiva exclui a seção |
+| `templates/kanban.md` · `scripts/checks/{lib,kanban,plain}.ps1` (proposta do `/review`, aplicada pelo stakeholder na `fix/v3.67.2`) | Depois das Tasks · Resumo | As três etapas (revisão final, documentos, apresentação) com o estado de cada uma; "Tudo pronto" só com as três |
+| `scripts/checks/{lib,close,consumption,run}.ps1` (idem) | leitor do quadro · R20 · preparo | A seção nova e a seção com a tabela no formato do quadro são lidas; a R20 aceita o item sem História; o `.scn` dos itens sai do Critério de pronto |
+
+**Por quê:** no S7 do garden, 14 Tasks (7,25 dos 13,5 dias) ficaram em seções que nenhum script lia; o quadro disse "8 de 8 prontas · Tudo pronto" e elas só apareceram no portão, como achado. Depois do "Tudo pronto" ainda vieram 6 rodadas do QA, uma correção e a consolidação, que o quadro não mostrava.
+
 ---
 ## v3.66 — A matriz de impasses: quem trava declara, a matriz diz quem resolve, e ao stakeholder só sobe o que é dele (SM + PO + Arquiteto + UX + QA) — 23/11/2026
 

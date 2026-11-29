@@ -2162,24 +2162,41 @@ function Get-TestIdFindings([string]$Root, [string]$Task) {
 # sprint <n>", Story = 'correção do portão' — todo parser de ID e de seção do quadro usa $TaskIdRe e Get-BoardGroup.
 $script:TaskIdRe = '(?:Q-S\d+[a-z]?|[A-Z]+-\d+[a-z]?)'
 $script:GateStory = 'correção do portão'
-# Grupo do quadro aberto por um título "## ": a História (H-nnn), 'habilitadora', 'correção do portão'; $null encerra o grupo.
+# v3.67.2 (note.md item 31; garden S7): o grupo dos itens sem História (R20) — correção promovida, pendência de qualidade —,
+# aberto por "## Itens sem História". No S7, 14 Tasks em "## Itens de correção…" e "## Gaps de qualidade…" ficaram fora de
+# todo script: o quadro disse 8 de 8 prontas e o next nunca as ofereceu.
+$script:NoStoryGroup = 'itens sem história'
+# Grupo do quadro aberto por um título "## ": a História (H-nnn), 'habilitadora', 'correção do portão', 'itens sem história';
+# '?' é outra seção, que só vale com a tabela no formato do quadro (Resolve-BoardGroup); $null encerra o grupo.
 function Get-BoardGroup([string]$Line) {
     $hm = [regex]::Match($Line, '^##\s+Hist[oó]ria\s+(H-[\w]+)'); if ($hm.Success) { return $hm.Groups[1].Value }
     if ($Line -match '^##\s+(?i)habilitadora') { return 'habilitadora' }
     if ($Line -match '^##\s+(?i)corre[çc][ãa]o do port[ãa]o') { return $script:GateStory }
+    if ($Line -match '^##\s+(?i)itens sem hist[oó]ria') { return $script:NoStoryGroup }
+    if ($Line -match '^##\s+(?i)(sprint\s+\d|como preencher)') { return $null }
+    return '?'
+}
+# v3.67.2: a seção que não é de nenhum grupo conhecido entra como itens sem História só se a tabela tiver o formato do quadro
+# (1ª coluna ID, e as colunas Task e Plano) — as tabelas de rastreabilidade e de trilha depois da última História não são o
+# quadro (v3.51.4, garden item 20) e seguem de fora. $HeaderCells: as células do cabeçalho da tabela.
+function Resolve-BoardGroup([string]$Group, $HeaderCells) {
+    if ($Group -ne '?') { return $Group }
+    $h = @($HeaderCells | ForEach-Object { (Clean-Cell $_) })
+    if ($h.Count -and $h[0] -eq 'ID' -and @($h | Where-Object { $_ -like 'Task*' }).Count -and @($h | Where-Object { $_ -like 'Plano*' }).Count) { return $script:NoStoryGroup }
     return $null
 }
+function Test-NoStoryGroup([string]$Group) { return ($Group -eq $script:NoStoryGroup) }
 function Get-SprintTasks([string]$S) {
     $board = Read-Text (Join-Path $S 'sprint-backlog.md')
     $tdMk = [char]::ConvertFromUtf32(0x2B1C); $rdMk = [char]::ConvertFromUtf32(0x1F534)
-    $tasks = @(); $story = $null; $header = $null; $seen = @{}
+    $tasks = @(); $sec = $null; $story = $null; $header = $null; $seen = @{}
     foreach ($line in ($board -split "`r?`n")) {
-        if ($line -match '^##\s') { $story = Get-BoardGroup $line; $header = $null; continue }
+        if ($line -match '^##\s') { $sec = Get-BoardGroup $line; $story = $null; $header = $null; continue }
         if (-not $line.TrimStart().StartsWith('|')) { $header = $null; continue }
-        if (-not $story) { continue }
+        if (-not $sec) { continue }
         $cells = Split-Row $line
-        if ((Clean-Cell $cells[0]) -eq 'ID') { $header = @($cells | ForEach-Object { Clean-Cell $_ }); continue }
-        if (-not $header -or $line -match '^\s*\|[\s:\-|]+\|\s*$') { continue }
+        if ((Clean-Cell $cells[0]) -eq 'ID') { $header = @($cells | ForEach-Object { Clean-Cell $_ }); $story = Resolve-BoardGroup $sec $header; continue }
+        if (-not $header -or -not $story -or $line -match '^\s*\|[\s:\-|]+\|\s*$') { continue }
         $idm = [regex]::Match($cells[0], $script:TaskIdRe); if (-not $idm.Success) { continue }
         if ($cells[0] -match '~~' -or $cells[0] -match '(?i)\bretirada\b' -or $seen.ContainsKey($idm.Value)) { continue }
         $seen[$idm.Value] = $true
@@ -3578,6 +3595,39 @@ $script:CausePlain = @{ code = 'código do app'; design = 'desenho técnico'; sc
 $script:OwnerPlain = @{ developer = 'desenvolvedor'; architect = 'arquiteto'; 'quality-assurance' = 'qualidade'; 'user-experience' = 'UX'; 'product-owner' = 'dono do produto'; operator = 'operador do aparelho' }
 $script:FrontPlain = [ordered]@{ functional = 'funcional (testes no aparelho)'; measured = 'qualidade medida'; review = 'revisão do código'; security = 'segurança' }
 $script:FindingStatePlain = @{ open = 'aberto'; fixed = 'resolvido'; debt = 'aceito como dívida'; wontfix = 'não será feito' }
+# v3.67.2 (note.md item 31 b; garden S7): as etapas do sprint depois das Tasks — a revisão final (portão do QA), a consolidação
+# dos documentos vivos e a apresentação (Review) — com o estado de cada uma, para o quadro e o Resumo desde a Planning. No S7
+# o quadro disse "Tudo pronto" com 6 rodadas do QA, uma correção e a consolidação ainda por vir.
+# Lista @{ Key gate|docs|review; Name; State todo|doing|done; Detail }. O portão está feito com ✅, ou ⚠️ com a linha
+# **Decisão do PO:** aceito com dívida (a mesma regra do gate.ps1); a consolidação, com **Estado:** feita; a Review, com o review.md.
+function Get-SprintPhases([string]$S) {
+    $val = Join-Path $S 'validation.md'; $gp = Join-Path $S 'gate.json'; $cons = Join-Path $S 'docs-consolidation.md'; $rev = Join-Path $S 'review.md'
+    $gState = 'todo'; $gDet = ''
+    if ((Test-Path -LiteralPath $val) -or (Test-Path -LiteralPath $gp)) {
+        $g = Get-GateState $S
+        $vt = if (Test-Path -LiteralPath $val) { Read-Text $val } else { '' }
+        $ms = @([regex]::Matches($vt, '(?m)^\*\*Veredito[^*\r\n]*:\*\*(.*)$'))
+        $vm = if ($ms.Count) { Get-VerdictMark $ms[$ms.Count - 1].Groups[1].Value } else { $null }
+        $poDebt = $vt -match '(?m)^\*\*Decis[ãa]o do PO:\*\*\s*aceit[oa] com d[íi]vida\s*[—–-]\s*\S'
+        if ($vm -eq $E.Done) { $gState = 'done'; $gDet = 'aprovada' }
+        elseif ($vm -eq $E.Warn -and $poDebt) { $gState = 'done'; $gDet = 'aprovada com ressalva aceita' }
+        else { $gState = 'doing'; $gDet = "rodada $([Math]::Max(1, [Math]::Max([int]$g.round, $ms.Count)))$(if ($vm -eq $E.Warn) { ', ressalva à espera da decisão do dono do produto' } elseif ($vm -eq $E.Fail) { ', correções pedidas' })" }
+    }
+    $dState = 'todo'; $dDet = ''
+    if (Test-Path -LiteralPath $cons) { if ((Read-Text $cons) -match '(?m)^\*\*Estado:\*\*\s*feita') { $dState = 'done' } else { $dState = 'doing'; $dDet = 'em andamento' } }
+    $rState = 'todo'; $rDet = ''
+    # A Review escreve o review.md enquanto acontece: feita com a retrospectiva (sprint fechado) ou com a Review adiada.
+    if (Test-Path -LiteralPath $rev) {
+        if ((Read-Text $rev) -match '(?m)^\*\*Estado:\*\*\s*adiada') { $rState = 'done'; $rDet = 'adiada para o sprint seguinte' }
+        elseif (Test-Path -LiteralPath (Join-Path $S 'retrospective.md')) { $rState = 'done' }
+        else { $rState = 'doing'; $rDet = 'em andamento' }
+    }
+    return @(
+        [pscustomobject]@{ Key = 'gate'; Name = 'revisão final (todos os testes do app, pela qualidade)'; State = $gState; Detail = $gDet },
+        [pscustomobject]@{ Key = 'docs'; Name = 'atualização dos documentos do sistema'; State = $dState; Detail = $dDet },
+        [pscustomobject]@{ Key = 'review'; Name = 'apresentação do que foi feito (Review)'; State = $rState; Detail = $rDet }
+    )
+}
 # Resumo do portão para quem acompanha: $null antes do portão (sem validation.md nem gate.json).
 # @{ Round; Verdict (marca); Fronts = [ordered] nome simples → estado; Findings = lista @{ Id; Text; Cause; Owner; State }; EnvAttempts; Proof }
 function Get-GateSummary([string]$S, [string]$n) {
