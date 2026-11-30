@@ -63,7 +63,14 @@ function Invoke-Hook([string]$Script, [hashtable]$Payload, [hashtable]$Env = @{}
     $out = $p.StandardOutput.ReadToEnd()
     $err = $p.StandardError.ReadToEnd()
     $p.WaitForExit()
-    return @{ Code = $p.ExitCode; Out = $out; Err = $err }
+    $code = $p.ExitCode
+    # v3.67.3: a negação do PreToolUse sai em JSON (permissionDecision "deny", exit 0). Para os casos, negar continua sendo o
+    # código 2, com o motivo em Err — o caso "v3.67.3 forma da negação" confere a saída crua.
+    if ($Script -eq 'pre-tool.ps1' -and $code -eq 0 -and $out -match '"permissionDecision"\s*:\s*"deny"') {
+        try { $err = [string](($out | ConvertFrom-Json).hookSpecificOutput.permissionDecisionReason) + "`n" + $err } catch { }
+        $code = 2
+    }
+    return @{ Code = $code; Out = $out; Err = $err; RawCode = $p.ExitCode }
 }
 
 function Opt([string]$Label) { @{ label = $Label; description = 'x' } }
@@ -155,6 +162,16 @@ $cases = @(
        Payload = @{ tool_name = 'AskUserQuestion'; tool_input = @{ questions = @(@{ question = '[ACME · S4 · ④ H-012] Aceita a H-012?'; header = 'P'; multiSelect = $false; options = @((Opt 'Aceita'), (Opt 'Pedir mais contexto')) }) } } },
     @{ Name = 'G3 R34 prefixo com pendência em §7'; Script = 'pre-tool.ps1'; Expect = 0; Setup = $FreshRoute
        Payload = @{ tool_name = 'AskUserQuestion'; tool_input = @{ questions = @(@{ question = '[ACME · S4 · ③ pacote] Aprova o pacote? Exemplo: a tela de exportação.'; header = 'P'; multiSelect = $false; options = @((Opt 'Aprovar'), (Opt 'Pedir mais contexto')) }) } } },
+    # v3.67.3 (decisão do stakeholder): a negação sai em JSON com exit 0 — o Claude Code deixa de mostrá-la como "hook error".
+    @{ Name = 'v3.67.3 forma da negação: JSON permissionDecision deny, exit 0, com o motivo da guarda'; Script = 'pre-tool.ps1'; Expect = 2; Setup = $FreshRoute
+       ExpectOut = '"permissionDecision":"deny"'; ExpectErr = '[[]G3] *Pedir mais contexto*'; Check = { $r.RawCode -eq 0 -and ($r.Out | ConvertFrom-Json).hookSpecificOutput.hookEventName -eq 'PreToolUse' }
+       Payload = @{ tool_name = 'AskUserQuestion'; tool_input = @{ questions = @(@{ question = 'Aprova? Exemplo: a tela.'; header = 'P'; multiSelect = $false; options = @((Opt 'Sim'), (Opt 'Não')) }) } } },
+    # v3.67.3 (garden S7, 29/11): a linha gravada depois de "## Regras" — a recusa diz onde ela está e manda o repair.
+    @{ Name = 'v3.67.3 G3 R34 pendência fora da §7: a recusa diz a seção e manda o pending.ps1 repair'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = "fora da*'## Regras'*pending.ps1*repair"
+       Setup = { & $FreshRoute; Set-Content -LiteralPath (Join-Path $proj '.team-project/README.md') "# Contexto`n`n## 1. O produto`n**Identificador remoto:** ACME`n`n## 7. Decisões pendentes do stakeholder`n`n1. [ACME · S4 · ③ pacote] Aprova o pacote? — material: sprint-backlog.md — 2026-10-03 10:00`n`n## 7a. Registro de consultores`n`n## Regras`n`n- regra`n2. [ACME · S7 · ④ Voltar] Voltar aceita? — material: review.md — 2026-11-29 14:20`n" -Encoding UTF8 }
+       Payload = @{ tool_name = 'AskUserQuestion'; tool_input = @{ questions = @(@{ question = '[ACME · S7 · ④ Voltar] Voltar aceita? Exemplo: hoje a janela fecha.'; header = 'P'; multiSelect = $false; options = @((Opt 'Aceitar'), (Opt 'Pedir mais contexto')) }) } } },
+    @{ Name = 'v3.67.3 G3 R34 sem a pendência: a recusa traz o pending.ps1 add com o onde e o ponto do prefixo'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'pending.ps1*add -Where "S9" -Point "*teste"'; Setup = $FreshRoute
+       Payload = @{ tool_name = 'AskUserQuestion'; tool_input = @{ questions = @(@{ question = '[ACME · S9 · ⑤ teste] Aceita? Exemplo: hoje a janela fecha.'; header = 'P'; multiSelect = $false; options = @((Opt 'Aceitar'), (Opt 'Pedir mais contexto')) }) } } },
     # ---------- Fase 2 (v3.42) — agent_type no formato medido pela sonda: team:<papel> ----------
     @{ Name = 'G7 dev dispara outro papel'; Script = 'pre-tool.ps1'; Expect = 2
        Payload = @{ tool_name = 'Agent'; agent_type = 'team:developer'; tool_input = @{ subagent_type = 'team:architect'; prompt = 'x' } } },
@@ -827,6 +844,12 @@ $cases = @(
        Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:developer'; tool_input = @{ command = 'Get-ChildItem *.xml | ForEach-Object { "tests=$($_.Name) node: $($_.Length) brotas" }' } } },
     @{ Name = 'G14 contagem e Select-String com "$($_.LineNumber): …" (Arquiteto)'; Script = 'pre-tool.ps1'; Expect = 0; ExpectOut = '"permissionDecision":"allow"'
        Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:architect'; tool_input = @{ command = '$f=''plano.md''; (Get-Content $f).Count; Select-String -Path $f -Pattern ''Passo'' | ForEach-Object { "$($_.LineNumber): $($_.Line)" }' } } },
+    # v3.67.3: "(" entre aspas simples dentro do $( ) deixava a subexpressão sem fechar; o IndexOf lançava, o hook saía com
+    # exit 1 e o comando passava sem as guardas (garden, 31/10 a 23/11).
+    @{ Name = 'v3.67.3 G14 "$( … ''\('' … )" entre aspas: o hook não quebra (antes exit 1, falha aberta) e confere o comando'; Script = 'pre-tool.ps1'; Expect = 0; ExpectOut = '"permissionDecision":"allow"'
+       Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:architect'; tool_input = @{ command = '$f=''plano.md''; Select-String -Path $f -Pattern ''Passo'' | ForEach-Object { "$($_.Line -replace ''\('', '''')" }' } } },
+    @{ Name = 'v3.67.3 G14 "$(" sem fechar com comando proibido dentro: negado, não falha aberta'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'G14'
+       Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:architect'; tool_input = @{ command = 'Write-Output "x $(Remove-Item -Recurse C:\tmp\y ''(''"' } } },
     @{ Name = 'G14 (v3.57.0): -ExecutionPolicy Bypass num script fora do plugin é negado com a rota (sem a opção, ou o script do plugin que já usa Bypass por dentro)'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'não repita a opção'
        Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:developer'; tool_input = @{ command = 'powershell -NoProfile -ExecutionPolicy Bypass -File .\runjob.ps1' } } },
     @{ Name = 'G14 propriedade com os argumentos do comando de fora: Get-Content (gci x).FullName -Encoding UTF8'; Script = 'pre-tool.ps1'; Expect = 0; ExpectOut = '"permissionDecision":"allow"'

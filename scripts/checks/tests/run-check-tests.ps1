@@ -3175,10 +3175,23 @@ $r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p)
 Check 'v3.55.0: A1 — linha sem crases devolve o formato e a falta de mutação numa única saída (v3.64.0: o formato lido vira aviso; a trava segue reprovando)' $r 1 @('\| R7-margem \| falhou.*A5: o teste tests/other\.ps1 não tem mutação no plano.*aviso: linha A5 fora do formato \(lida assim mesmo\).*tests/other\.ps1')
 Edit-File $dvp "- A5 · teste · tests/other.ps1 · mudou a referência`n" ''
 # v3.55.0 (A2): plano com "sem prova:" — ajuste de teste vai direto ao GAP, com a mensagem que diz isso.
-Edit-File (Join-Path $p $pl) '## 3. Ambiente' "sem prova: teste node:test fora do verificador`n`n## 3. Ambiente"
+# v3.67.3 (garden S7, T-101): só a linha da §6 que começa por "sem prova:", e só para o arquivo que ela nomeia.
+Edit-File (Join-Path $p $pl) '## 3. Ambiente' "## 6. Testes (isenções)`n- sem prova: ``tests/check.ps1`` — teste node:test fora do verificador`n`n## 3. Ambiente"
 [System.IO.File]::AppendAllText($dvp, "- A6 · teste · ``tests/check.ps1`` · fixture trocada`n", $utf8)
 $r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p)
-Check 'v3.55.0: A2 — plano em sem prova: ajuste de teste não passa pela margem, abre GAP' $r 1 @('\| R7-margem \| falhou.*A6: o plano declara .sem prova: .*GAP com esta linha')
+Check 'v3.55.0: A2 — plano em sem prova: ajuste de teste não passa pela margem, abre GAP' $r 1 @('\| R7-margem \| falhou.*A6: a §6 do plano declara .sem prova: tests/check\.ps1.*GAP com esta linha')
+Edit-File (Join-Path $p $pl) '- sem prova: `tests/check.ps1` — teste node:test fora do verificador' '- sem prova: `other.ps1` — teste node:test fora do verificador'
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p)
+Check 'v3.67.3: sem prova de OUTRO arquivo (pelo nome) não barra o ajuste deste — segue para a trava da mutação' $r 0 @('\| R7-margem \| ok.*A6 teste \(M1 pegas\)')
+Edit-File (Join-Path $p $pl) '- sem prova: `other.ps1` — teste node:test fora do verificador' "**Decisão do GAP:** as linhas de isenção (rótulo 'sem prova: …') viraram M1."
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p)
+Check 'v3.67.3: o rótulo citado no meio do texto de uma decisão do plano não é isenção' $r 0 @('\| R7-margem \| ok.*A6 teste \(M1 pegas\)')
+# v3.67.3 (garden S7, T-102b): o bloco **Mutações:** colado sob a margem, sem título — as linhas M<k> não são ajuste.
+[System.IO.File]::AppendAllText($dvp, "`n**Mutações:**`n- M1 · teste ``tests/check.ps1`` · ``src/calc.ts`` · ``a + b`` → ``a - b```n- A9 solto depois das mutações`n", $utf8)
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p)
+Check 'v3.67.3: linhas M<k> sob a margem (bloco **Mutações:** sem título) não são lidas como ajuste fora do formato' $r 0 @('\| R7-margem \| ok.*A6 teste \(M1 pegas\)', '^(?![\s\S]*fora do formato)')
+Edit-File $dvp "`n**Mutações:**`n- M1 · teste ``tests/check.ps1`` · ``src/calc.ts`` · ``a + b`` → ``a - b```n- A9 solto depois das mutações`n" ''
+Edit-File (Join-Path $p $pl) "## 6. Testes (isenções)`n**Decisão do GAP:** as linhas de isenção (rótulo 'sem prova: …') viraram M1.`n`n## 3. Ambiente" "sem prova: teste node:test fora do verificador`n`n## 3. Ambiente"
 Edit-File $dvp "- A6 · teste · ``tests/check.ps1`` · fixture trocada`n" ''
 # plan.ps1: o trecho literal só quando já existe no código; a regra diz o que quebra.
 Put $p $pl ("# Plano`n**Cenários:** nenhum — interno`n**Risco:** regra de negócio`n`n**Arquivos tocados:** ``src/calc.ts```n``src/novo.ts```n``tests/check.ps1```n`n**Arquivos protegidos:** nenhum`n`n## 3. Ambiente`n| Pré-requisito | Comando | Saída real |`n|---|---|---|`n| Node | node -v | v20 |`n`n## 6. Testes`n`n**Mutações:**`n- M1 · teste ``tests/check.ps1`` · ``src/calc.ts`` · ``a * b`` → ``a / b```n- M2 · teste ``tests/check.ps1`` · ``src/novo.ts`` · ``x > 1`` → ``x >= 1```n- M3 · teste ``tests/check.ps1`` · ``src/novo.ts`` · regra: curta`n- M4 · teste ``tests/check.ps1`` · ``src/calc.ts`` · ``a + b`` → ``a - b```n`n## 9. Onde parar`n- Pré-requisito ausente`n")
@@ -4476,6 +4489,16 @@ Format-GateSection (Join-Path $Root '.team-project/sprints/1') '1' "`n"
 '@, (New-Object System.Text.UTF8Encoding($true)))
 $r = & { $ErrorActionPreference = 'Continue'; $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $kh63 -Checks $checks -Root $pg 2>&1 | Out-String; @{ Code = $LASTEXITCODE; Out = $o } }
 Check 'v3.63.0 G: kanban.md — seção Validação do sprint com a situação, as frentes e cada achado com causa e quem resolve, em palavras simples' $r 0 @('## Validação do sprint', '\*\*Situação:\*\* .* reprovada', '\| funcional \(testes no aparelho\) \| .* reprovada \|', '\| S1-F1 \| critério ambíguo \| regra ou critério \| dono do produto \| aberto \|', '\| S1-F3 \| soma errada \| código do app \| desenvolvedor \| resolvido \|', 'Prova guardada:\*\* `sprints/1/proof/S1/round-')
+# v3.67.3 (garden S7; "seguir o mais novo"): a frente reprovada na rodada 1, com a rodada 2 em ⚠️ sem refazer a tabela, está
+# resolvida; com a rodada 2 em ❌, segue reprovada.
+$val63 = Join-Path $pg '.team-project/sprints/1/validation.md'; $val63t = [System.IO.File]::ReadAllText($val63, $utf8)
+[System.IO.File]::AppendAllText($val63, "`n## Rodada 2`n`n**Veredito (rodada 2):** $warn671 nenhum achado aberto; S1-F1 como dívida`n", $utf8)
+$r = & { $ErrorActionPreference = 'Continue'; $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $kh63 -Checks $checks -Root $pg 2>&1 | Out-String; @{ Code = $LASTEXITCODE; Out = $o } }
+Check 'v3.67.3: frente reprovada na rodada 1 e veredito ⚠️ na rodada 2 (tabela não refeita) → o quadro a mostra resolvida' $r 0 @('\| funcional \(testes no aparelho\) \| .* resolvida depois \(veredito da rodada 2\) \|', '^(?![\s\S]*funcional \(testes no aparelho\) \| \S+ reprovada)')
+[System.IO.File]::WriteAllText($val63, $val63t + "`n## Rodada 2`n`n**Veredito (rodada 2):** $fail63 reprovado`n", $utf8)
+$r = & { $ErrorActionPreference = 'Continue'; $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $kh63 -Checks $checks -Root $pg 2>&1 | Out-String; @{ Code = $LASTEXITCODE; Out = $o } }
+Check 'v3.67.3: com a rodada 2 também ❌, a frente segue reprovada' $r 0 @('\| funcional \(testes no aparelho\) \| .* reprovada \|')
+[System.IO.File]::WriteAllText($val63, $val63t, $utf8)
 # Retomada do aceite (B): o executor interno com Invoke-Once falso, num projeto git (a identidade do app web é a árvore).
 $rh63 = Join-Path $tmp 'accept-resume.ps1'
 [System.IO.File]::WriteAllText($rh63, @'
@@ -4854,7 +4877,17 @@ Put $p66 '.team-project/sprints/1/delivery/T-041.md' "## Entrega — T-041`n`nx`
 $r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p66)
 Check 'v3.64.0 item 6 D: "a árvore mudou depois do verify" diz o arquivo que mudou' $r 1 @('\| R7-verify \| falhou \| a árvore mudou depois do verify full de 2026-11-18 11:00:00 \(\S+ → \S+\): src/b\.ts — se não é da Task')
 $r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p64b)
-Check 'v3.64.0 item 5 B: plano com **Aceite:** não roda → o R7 pede só a saída do verify e cita o plano; R12 "n/a" no modo dev vale como a consolidar' $r 1 @('\| R7 \| falhou \| delivery/T-041\.md sem a saída colada do verify na seção mais recente \(plano: \*\*Aceite:\*\* não roda\)', '\| R12 \| ok \| Estado: n/a')
+Check 'v3.64.0 item 5 B: plano com **Aceite:** não roda → o R7 pede só a saída do verify e cita o plano; R12 "n/a" no modo dev vale como a consolidar' $r 1 @('\| R7 \| falhou \| delivery/T-041\.md sem a saída colada do verify na seção mais recente \(`## [^`]*`\) \(plano: \*\*Aceite:\*\* não roda\)', '\| R12 \| ok \| Estado: n/a')
+# v3.67.3 (garden S7, T-099): verify dispensado E aceite "não roda" — a mensagem não pede accept; pede o bloco com "> comando"
+# e diz a seção que o R7 leu (lá, "## Laudo", a última seção, sem bloco).
+$pl64v = (Get-ChildItem -LiteralPath (Join-Path $p64b '.team-project/sprints/1/plan') -Filter 'T-041-*.md')[0].FullName
+$pl64t = [System.IO.File]::ReadAllText($pl64v, $utf8)
+[System.IO.File]::WriteAllText($pl64v, ("**Verificação:** dispensada — laudo de medição, sem código de produto`n" + $pl64t), $utf8)
+[System.IO.File]::AppendAllText((Join-Path $p64b '.team-project/sprints/1/delivery/T-041.md'), "`n## Laudo`n`nmedido: 3 de 3`n", $utf8)
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p64b)
+[System.IO.File]::WriteAllText($pl64v, $pl64t, $utf8)
+Edit-File (Join-Path $p64b '.team-project/sprints/1/delivery/T-041.md') "`n## Laudo`n`nmedido: 3 de 3`n" ''
+Check 'v3.67.3: verify dispensado e **Aceite:** não roda — o R7 pede o bloco com "> comando", cita a seção lida e não fala em accept' $r 1 @("\| R7 \| falhou \| delivery/T-041\.md sem bloco cercado por `````` com o comando numa linha '> …' na seção mais recente \(``## Laudo``\)", "laudo ou subseção vão em '###'", '^(?![\s\S]*saída colada do accept)')
 
 # ----- v3.65.0 A2-06: o checkpoint "sem fechar" na pausa do run e no início de outra Task -----
 $pc65 = Join-Path $tmp 'v3650-checkpoint'; New-Project $pc65
@@ -5718,6 +5751,37 @@ $smT = Get-Content -LiteralPath (Join-Path $checks '../../commands/sm.md') -Raw 
 $crd = Join-Path $checks '../../roles/scrum-master/process/sprint-run-session.md'
 $smO = "sm=$($smT.Length) curto=$($smT.Length -lt 5000) cartao=$((Test-Path -LiteralPath $crd) -and (Get-Item -LiteralPath $crd).Length -lt 6000) aponta=$($smT -match 'sprint-run-session\.md' -and $smT -match 'sm-modes\.md') modos=$(Test-Path -LiteralPath (Join-Path $checks '../../roles/scrum-master/process/sm-modes.md'))"
 Check 'v3.66.2 item F: commands/sm.md abaixo de 5 mil caracteres, apontando o cartão da sessão (abaixo de 6 mil) e o arquivo dos modos' @{ Code = 0; Out = $smO } 0 @('curto=True', 'cartao=True', 'aponta=True', 'modos=True')
+# ---- v3.67.3 (R34): a pendência no lugar onde a G3 a procura — pending.ps1 add, resolve e repair ----
+# No garden (S7, 29/11), a pendência caiu depois de "## Regras" e a G3 recusou três vezes com a linha já gravada.
+$pP = Join-Path $tmp 'v3673-pend'; New-Item -ItemType Directory -Force (Join-Path $pP '.team-project') | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $pP '.team-project/README.md'), "# Contexto`r`n`r`n## 1. O produto`r`n**Identificador remoto:** ACME`r`n`r`n## 7. Decisões pendentes do stakeholder`r`n`r`n3. [RESOLVIDO em 2026-11-01 — sim] [ACME · S1 · x] Algo? — material: y`r`n`r`n## 8. Como usar`r`n`r`n1. Passo um, lista do próprio README`r`n`r`n## Regras`r`n`r`n- regra`r`n3. [RESOLVIDO em 2026-11-23 — não] Outra? — material: z`r`n4. [ACME · S7 · ④ Voltar] Voltar aceita? — material: w — 2026-11-29 14:20`r`n", $utf8)
+$r = Invoke-Check 'pending.ps1' @('repair', '-Root', $pP)
+$rmP = [System.IO.File]::ReadAllText((Join-Path $pP '.team-project/README.md'), $utf8)
+Check 'v3.67.3: repair leva para o fim da §7 as pendências caídas depois de "## Regras"; número repetido ganha o próximo livre; a lista numerada de outra seção fica' @{ Code = $r.Code; Out = "$($r.Out)`n$rmP" } 0 @('2 pendência\(s\) estavam fora da §7', '3 → 5', '(?s)## 7\..*3\. \[RESOLVIDO em 2026-11-01.*5\. \[RESOLVIDO em 2026-11-23.*4\. \[ACME · S7 · ④ Voltar\].*## 8\..*1\. Passo um.*## Regras\s+- regra\s*$')
+$r = Invoke-Check 'pending.ps1' @('add', '-Where', 'S7', '-Point', 'fechamento', '-Text', 'Fecha o sprint?', '-Material', 'review.md', '-Root', $pP)
+$r2 = Invoke-Check 'pending.ps1' @('add', '-Where', 'S7', '-Point', 'fechamento', '-Text', 'Fecha o sprint?', '-Material', 'review.md', '-Root', $pP)
+$rmP = [System.IO.File]::ReadAllText((Join-Path $pP '.team-project/README.md'), $utf8)
+Check 'v3.67.3: add grava dentro da §7 com o próximo número e o prefixo; a mesma pendência aberta não se grava duas vezes' @{ Code = $r.Code; Out = "$($r.Out)`n$($r2.Out)`n$rmP" } 0 @('pendência 6 gravada na §7', 'A pergunta começa com \[ACME · S7 · fechamento\]', 'a pendência 6 da §7 já tem o prefixo', '(?s)## 7\..*6\. \[ACME · S7 · fechamento\] Fecha o sprint\? — material: review\.md — \d{4}-\d\d-\d\d \d\d:\d\d.*## 8\.')
+$r = Invoke-Check 'pending.ps1' @('resolve', '-N', '6', '-Summary', 'fechar agora', '-Root', $pP)
+$r2 = Invoke-Check 'pending.ps1' @('resolve', '-N', '6', '-Summary', 'fechar agora', '-Root', $pP)
+Check 'v3.67.3: resolve marca a linha N como resolvida; a já resolvida é recusada (exit 2)' @{ Code = $r.Code; Out = "$($r.Out)`nc2=$($r2.Code) $($r2.Out)`n$([System.IO.File]::ReadAllText((Join-Path $pP '.team-project/README.md'), $utf8))" } 0 @('pendência 6 da §7 marcada como resolvida', 'c2=2 .*não tem a linha 6 aberta', '6\. \[RESOLVIDO em \d{4}-\d\d-\d\d — fechar agora\] \[ACME · S7 · fechamento\]')
+$r = Invoke-Check 'pending.ps1' @('add', '-Where', 'S7', '-Point', '[x]', '-Text', 't', '-Material', 'm', '-Root', $pP)
+Check 'v3.67.3: add com colchete no -Point é recusado (o script monta o prefixo)' $r 2 @('vão sem colchetes')
+# ---- v3.67.3 (garden S7; "um script faz"): o kanban.ps1 -Init congela stories/ — a G8 negava a cópia ao SM ----
+$pF = Join-Path $tmp 'v3673-freeze'; $sF = Join-Path $pF '.team-project/sprints/9'
+New-Item -ItemType Directory -Force $sF, (Join-Path $pF '.team-project/product-owner/stories') | Out-Null
+$rowsF = "| ID | Task | Est. | Dono | Depende de | Plano | Evidência | Cenários | Prova |`n|---|---|---|---|---|---|---|---|---|`n"
+[System.IO.File]::WriteAllText((Join-Path $sF 'sprint-backlog.md'), "# Sprint Backlog — Sprint 9`n`n| Campo | Valor |`n|---|---|`n| **Aprovado em** | 2026-11-29 |`n| **``stories/`` congelado em** | <data> |`n`n## História H-A — primeira`n`n$rowsF| $([char]::ConvertFromUtf32(0x2B1C)) T-1 | a | 1 | dev | — | — | — | — | — |`n`n## História H-B2 — segunda`n`n$rowsF| $([char]::ConvertFromUtf32(0x2B1C)) T-2 | b | 1 | dev | — | — | — | — | — |`n", $utf8)
+foreach ($nf in 'H-A-primeira', 'H-B2-segunda', 'H-B-outra') { [System.IO.File]::WriteAllText((Join-Path $pF ".team-project/product-owner/stories/$nf.md"), "# $nf`n", $utf8) }
+$r = Invoke-Check 'kanban.ps1' @('-Sprint', '9', '-Init', '-Opened', '2026-11-29', '-Root', $pF)
+[System.IO.File]::WriteAllText((Join-Path $pF '.team-project/product-owner/stories/H-A-primeira.md'), "# H-A mudou depois`n", $utf8)
+$r2 = Invoke-Check 'kanban.ps1' @('-Sprint', '9', '-Init', '-Opened', '2026-11-30', '-Root', $pF)
+$oF = "$($r.Out)`nsegunda=$($r2.Code)`nfrozen=$((Get-ChildItem -LiteralPath (Join-Path $sF 'stories') | ForEach-Object { $_.Name }) -join ',')`nHA=$([System.IO.File]::ReadAllText((Join-Path $sF 'stories/H-A-primeira.md'), $utf8).Trim())`n$([System.IO.File]::ReadAllText((Join-Path $sF 'sprint-backlog.md'), $utf8))"
+Check 'v3.67.3: kanban -Sprint -Init congela as Histórias do quadro em stories/ e preenche a linha do pacote; rodar de novo não sobrescreve a cópia' @{ Code = $r.Code; Out = $oF } 0 @('stories/ congelado — H-A, H-B2 copiada', 'frozen=H-A-primeira\.md,H-B2-segunda\.md\r?\n', 'HA=# H-A-primeira', '\| \*\*`stories/` congelado em\*\* \| 2026-11-29 — pelo kanban\.ps1 -Init \(H-A, H-B2\) \|', 'segunda=0')
+Remove-Item -LiteralPath (Join-Path $sF 'stories') -Recurse -Force; Remove-Item -LiteralPath (Join-Path $pF '.team-project/product-owner/stories/H-B2-segunda.md') -Force
+Edit-File (Join-Path $sF 'sprint-backlog.md') '2026-11-29 — pelo kanban.ps1 -Init (H-A, H-B2)' '<data>'
+$r = Invoke-Check 'kanban.ps1' @('-Sprint', '9', '-Init', '-Opened', '2026-11-29', '-Root', $pF)
+Check 'v3.67.3: História sem arquivo em product-owner/stories/ — o -Init avisa e não dá o congelamento por feito' @{ Code = $r.Code; Out = "$($r.Out)`n$([System.IO.File]::ReadAllText((Join-Path $sF 'sprint-backlog.md'), $utf8))" } 0 @('H-B2 sem arquivo em \.team-project/product-owner/stories/', '\| \*\*`stories/` congelado em\*\* \| <data> \|')
 # ==== fim dos casos ====
 try { Stop-Process -Id $script:watchdog.Id -Force -ErrorAction SilentlyContinue } catch { }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

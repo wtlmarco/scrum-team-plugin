@@ -284,11 +284,71 @@ function Add-ImpassePending([string]$ProjectDir, [string]$TrailId, [string]$Part
     $nums = @([regex]::Matches($sec.Value, '(?m)^\s*(\d+)\.') | ForEach-Object { [int]$_.Groups[1].Value })
     $n = 1 + $(if ($nums.Count) { ($nums | Measure-Object -Maximum).Maximum } else { 0 })
     $prefix = "[$($im.Groups[1].Value) · $TrailId · $Part]"
-    $line = "$n. $prefix $(($Text -replace '\s+', ' ').Trim()) {subject: $Subject} — material: $(($Material -replace '\s+', ' ').Trim()) — $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
+    $subj = if ($Subject) { " {subject: $Subject}" } else { '' }   # v3.67.3: o pending.ps1 add grava sem chave de impasse
+    $line = "$n. $prefix $(($Text -replace '\s+', ' ').Trim())$subj — material: $(($Material -replace '\s+', ' ').Trim()) — $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
     $body = $sec.Value.TrimEnd()
     $new = $t.Substring(0, $sec.Index) + $body + $nl + $line + $nl + $nl + $t.Substring($sec.Index + $sec.Length)
     [System.IO.File]::WriteAllText($rd, $new, $script:ImpUtf8)
     return [pscustomobject]@{ N = $n; Prefix = $prefix }
+}
+
+# v3.67.3: a pendência gravada FORA da §7 — o item numerado "N. [RESOLVIDO …]" ou "N. [<ID> · …]" que caiu em outra seção
+# (no garden, os itens 167 a 191 e o "④ Voltar" do S7 foram acrescentados no fim do arquivo, depois de "## Regras", e a G3
+# recusou o formulário três vezes com a linha já gravada). Lista de @{ Line; N; Text; Heading } (Heading = a seção onde está).
+function Find-StrayPending([string]$ReadmeText) {
+    $t = [string]$ReadmeText
+    $sec = [regex]::Match($t, '(?ms)^##\s+7\.\s.*?(?=^##\s|\z)')
+    if (-not $sec.Success) { return @() }
+    $im = [regex]::Match($t, '(?m)^\*\*Identificador remoto:\*\*\s*([A-Z]{3,8})\b')
+    $tag = if ($im.Success) { '\*{0,2}\[(?:RESOLVID|' + [regex]::Escape($im.Groups[1].Value) + ' · )' } else { '\*{0,2}\[RESOLVID' }
+    $out = @()
+    $heading = ''
+    foreach ($m in [regex]::Matches($t, '(?m)^.*$')) {
+        $line = $m.Value.TrimEnd("`r")
+        if ($line -match '^##\s') { $heading = $line.Trim(); continue }
+        if ($m.Index -ge $sec.Index -and $m.Index -lt $sec.Index + $sec.Length) { continue }   # dentro da §7
+        $lm = [regex]::Match($line, '^\s*(\d+)\.\s+(' + $tag + '.*)$')
+        if ($lm.Success) { $out += [pscustomobject]@{ Line = $line; N = [int]$lm.Groups[1].Value; Text = $lm.Groups[2].Value; Heading = $(if ($heading) { $heading } else { '(antes do primeiro título)' }) } }
+    }
+    return $out
+}
+
+# v3.67.3: leva as pendências de fora para o fim da §7, na ordem em que estavam. Número que já existe na §7 ganha o próximo
+# livre (o par fica no relatório: quem citou "§7 N" acha o novo). @{ Moved; Renumbered = @("de → para") } ou $null sem §7.
+function Move-StrayPending([string]$ProjectDir) {
+    $rd = Join-Path $ProjectDir '.team-project/README.md'
+    if (-not (Test-Path -LiteralPath $rd)) { return $null }
+    $t = Read-ImpText $rd
+    $stray = @(Find-StrayPending $t)
+    if (-not [regex]::Match($t, '(?ms)^##\s+7\.\s.*?(?=^##\s|\z)').Success) { return $null }
+    if (-not $stray.Count) { return [pscustomobject]@{ Moved = 0; Renumbered = @() } }
+    $nl = if ($t.Contains("`r`n")) { "`r`n" } else { "`n" }
+    # tira as linhas de fora (de trás para frente, para os índices não mudarem)
+    $hits = @([regex]::Matches($t, '(?m)^.*$') | Where-Object { $v = $_.Value.TrimEnd("`r"); @($stray | Where-Object { $_.Line -eq $v }).Count })
+    $sec0 = [regex]::Match($t, '(?ms)^##\s+7\.\s.*?(?=^##\s|\z)')
+    $hits = @($hits | Where-Object { -not ($_.Index -ge $sec0.Index -and $_.Index -lt $sec0.Index + $sec0.Length) })
+    for ($i = $hits.Count - 1; $i -ge 0; $i--) {
+        $h = $hits[$i]; $end = $h.Index + $h.Length
+        if ($end -lt $t.Length -and $t[$end] -eq "`n") { $end++ } elseif ($end + 1 -lt $t.Length -and $t[$end] -eq "`r" -and $t[$end + 1] -eq "`n") { $end += 2 }
+        $t = $t.Remove($h.Index, $end - $h.Index)
+    }
+    $t = $t.TrimEnd() + $nl
+    $sec = [regex]::Match($t, '(?ms)^##\s+7\.\s.*?(?=^##\s|\z)')
+    $used = New-Object 'System.Collections.Generic.HashSet[int]'
+    foreach ($x in [regex]::Matches($sec.Value, '(?m)^\s*(\d+)\.')) { [void]$used.Add([int]$x.Groups[1].Value) }
+    $all = @($used) + @($stray | ForEach-Object { $_.N })
+    $next = 1 + ($all | Measure-Object -Maximum).Maximum   # o número novo não colide com nenhum, nem com o de outra que se move
+    $ren = @(); $lines = @()
+    foreach ($s in $stray) {
+        $n = $s.N
+        if ($used.Contains($n)) { $ren += "$($s.N) → $next"; $n = $next; $next++ }
+        [void]$used.Add($n)
+        $lines += "$n. $($s.Text)"
+    }
+    $body = $sec.Value.TrimEnd()
+    $new = $t.Substring(0, $sec.Index) + $body + $nl + ($lines -join $nl) + $nl + $nl + $t.Substring($sec.Index + $sec.Length)
+    [System.IO.File]::WriteAllText($rd, $new, $script:ImpUtf8)
+    return [pscustomobject]@{ Moved = $stray.Count; Renumbered = $ren }
 }
 
 # Respondido o impasse, a pendência N da §7 ganha "[RESOLVIDO em aaaa-mm-dd — <a decisão>]" (o registro do caso; o

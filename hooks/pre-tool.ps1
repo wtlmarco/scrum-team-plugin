@@ -15,17 +15,22 @@
 # v3.58.3: G24 — na sessão que conduz o sprint run, AskUserQuestion só com a rota que o run.ps1 gravou (.ask-route; R25 c).
 # v3.48 (primeiro sprint do piloto): .active-task ilegível nega (antes derrubava o hook); texto entre aspas não é destino;
 # destino em variável do mesmo comando se resolve; G14 sem os falsos negados medidos; G11 só no segmento canônico.
-# Devolve a PRIMEIRA negação: exit 2 com o motivo no stderr; "allow" (G14) sai em JSON com exit 0. Nenhuma guarda pergunta.
+# Devolve a PRIMEIRA negação: em JSON (permissionDecision "deny", exit 0; até a v3.67.2, exit 2 com o motivo no stderr);
+# "allow" (G14) sai em JSON com exit 0. Nenhuma guarda pergunta.
 # Qualquer exceção → exit 1 (erro não bloqueante — falha aberta, D5). Cobertura e limites: hooks/COVERAGE.md.
 
 $ErrorActionPreference = 'Stop'
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 . (Join-Path $PSScriptRoot 'common.ps1')
 
+# v3.67.3 (decisão do stakeholder, 29/11): a negação sai em JSON (permissionDecision "deny", exit 0), não em exit 2 com o
+# motivo no stderr — o Claude Code mostrava toda recusa como "hook error", sem o motivo, e parecia defeito do plugin (no
+# garden, 8 recusas da G3 num só fechamento). O motivo segue chegando ao modelo em permissionDecisionReason.
 function Deny([string]$Guard, [string]$Target, [string]$Reason) {
     Write-GuardLog $script:projectDir $Guard $script:hookInput $Target "deny: $Reason"
-    [Console]::Error.WriteLine("[$Guard] $Reason")
-    exit 2
+    $out = @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = "[$Guard] $Reason" } } | ConvertTo-Json -Depth 4 -Compress
+    [Console]::Out.Write($out)
+    exit 0
 }
 
 function Write-Allow([string]$Reason) {
@@ -120,7 +125,17 @@ function Test-G3([object]$ToolInput) {
                 Deny 'G3' $text "R34: neste projeto (Identificador remoto $remoteId) toda pergunta começa com [$remoteId · <onde> · <ponto>] — ex.: [$remoteId · S4 · ③ pacote]. Refaça o formulário."
             }
             if (-not $pending.Contains($pm.Groups[1].Value)) {
-                Deny 'G3' $text ("R34: grave antes a pendência em .team-project/README.md §7 — 'N. " + $pm.Groups[1].Value + " <pergunta> — material: <ponteiro> — aaaa-mm-dd hh:mm' — e só então chame o formulário (R5).")
+                # v3.67.3: a linha gravada fora da §7 (no garden, depois de "## Regras") repetia a mesma recusa; agora a recusa
+                # diz onde ela está e o comando que a leva para dentro, ou o comando que grava no lugar certo.
+                $pk = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\scripts\checks\pending.ps1'))
+                $px = $pm.Groups[1].Value
+                $stray = @(Find-StrayPending $rt | Where-Object { $_.Text.Contains($px) }) | Select-Object -First 1
+                if ($stray) {
+                    Deny 'G3' $text ("R34: a pendência $($stray.N) com o prefixo $px está no README, mas fora da §7 (na seção '$($stray.Heading)'), e a guarda só lê a §7 (do '## 7.' até o próximo '## '). Rode: powershell -NoProfile -File `"$pk`" repair — ele leva as pendências de fora para o fim da §7 — e chame o formulário de novo.")
+                }
+                $pp = [regex]::Match($px, '^\[[^·]+· (.+?) · (.+)\]$')
+                $wh = if ($pp.Success) { $pp.Groups[1].Value } else { '<onde>' }; $po = if ($pp.Success) { $pp.Groups[2].Value } else { '<ponto>' }
+                Deny 'G3' $text ("R34: grave antes a pendência dentro da §7 do .team-project/README.md (R5) e só então chame o formulário. Rode: powershell -NoProfile -File `"$pk`" add -Where `"$wh`" -Point `"$po`" -Text `"<a pergunta, sem o prefixo>`" -Material `"<ponteiro>`" — ele grava 'N. $px <pergunta> — material: … — aaaa-mm-dd hh:mm' no fim da §7, onde a guarda procura.")
             }
         }
     }
@@ -834,7 +849,9 @@ function Test-CommandText([string]$Cmd, [int]$Depth = 0) {
             [void]$script:qmap.Add($m.Value); $tok = '"__q' + ($script:qmap.Count - 1) + '__"'
             if (-not ($m.Value.StartsWith('"') -and $m.Groups[1].Value.Contains('$('))) { return $tok }
             $inner = $m.Groups[1].Value; $subs = @(); $i = 0
-            while (($i = $inner.IndexOf('$(', $i)) -ge 0) {
+            # v3.67.3: "$(" sem o ")" que fecha levava $i além do fim e o IndexOf lançava; o hook saía com exit 1 e o comando
+            # passava sem G14/G8/G9 (garden, 31/10 a 23/11: dev, operator e Arquiteto). O resto do texto vira o trecho.
+            while ($i -lt $inner.Length -and ($i = $inner.IndexOf('$(', $i)) -ge 0) {
                 $depthP = 0; $j = $i + 1
                 for (; $j -lt $inner.Length; $j++) { if ($inner[$j] -eq '(') { $depthP++ } elseif ($inner[$j] -eq ')') { $depthP--; if ($depthP -eq 0) { break } } }
                 $sub = $inner.Substring($i + 2, [Math]::Max(0, $j - $i - 2))
