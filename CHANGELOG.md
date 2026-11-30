@@ -13,6 +13,15 @@
 
 ---
 
+## v3.67.5 — 2026-11-30
+**Branch:** `fix/v3.67.5` a partir de `develop` (`68ae9c0`) · **Origem:** pedido do stakeholder (30/11): "veja esse problema que recebi agora do sprint run do sprint 8 do garden"; depois, "aplica no quadro e implementa a v3.67.5" · **Processo:** addendum v3.67.5 (divisão da Task · coluna Plano)
+
+**O caso.** No sprint 8 do garden, o plano da T-117 passou de 30 KB e o Arquiteto dividiu a Task em T-117a e T-117b. A sessão trocou as duas linhas no quadro. Os planos de T-118 a T-123 já estavam escritos e passavam no `plan.ps1`, mas a coluna Plano de cada um era `` [`plan/T-118-….md`](plan/) ``: o texto dava o arquivo, e o link apontava para a pasta. Só que o `Get-SprintTasks` lê o destino do link, e o `next` pediu ao Arquiteto, pela segunda vez, os seis planos que já existiam. O executor parou e reportou. Logo depois viria um segundo problema: T-118, T-119, T-123 e T-128 dependiam da T-117, que saiu do quadro e nunca fecharia.
+
+- **Plano com o link na pasta** (`lib.ps1`, `Resolve-BoardPlan`): quando a coluna aponta para `plan/` ou não tem plano, o `Get-SprintTasks` usa o caminho entre crases, se o arquivo existir. Sem ele, usa o único `plan/<ID>-*.md` do disco, o mesmo nome que o `Get-OversizedPlan` já procurava. Com dois arquivos ou nenhum, a Task continua sem plano. O `next`, o `start` e o cartão passam a ler o mesmo valor.
+- **Dependência de Task dividida** (`Get-SprintTasks`): uma dependência que não está no quadro, mas tem filhas nele (o mesmo ID mais uma letra), passa a ser a lista das filhas. Ela só fecha quando todas as filhas fecharem. Uma dependência sem filhas no quadro (de sprint anterior) continua como antes.
+- **Instrução da divisão** (`run.ps1`, `Write-SplitAction`): o `depois:` manda reapontar, para a última Task nova, quem dependia da Task dividida. `sprint-run.md` §Plano acima de 30 KB diz o mesmo.
+
 ## v3.67.4 — 2026-11-30
 **Branch:** `fix/v3.67.4` a partir de `develop` (`1b0a9ea`) · **Origem:** pedido do stakeholder (30/11): "veja no projeto garden um problema que parou a execução e me acionou — por qual motivo o time não se resolveu?"; depois, "faça a correção no plugin 3.67.4" · **Processo:** addendum v3.67.4 (preparo da construção · matriz de impasses)
 

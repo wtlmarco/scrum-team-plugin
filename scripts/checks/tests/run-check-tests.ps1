@@ -1116,6 +1116,8 @@ Put $p '.team-project/sprints/1/plan/T-050-x.md' ("# Plano`n" + $fbase)
 $r = Invoke-Check 'plan.ps1' @('-Plan', '.team-project/sprints/1/plan/T-050-x.md', '-Root', $p)
 Check 'v3.53 regra 28: Task sem ficha segue sem a conferência (n-a)' $r 0 @('\| ficha \| n-a')
 Remove-Item -LiteralPath (Join-Path $p '.team-project/architect/breakdown/S1.md') -Force
+# v3.67.5: o plano da T-041a no disco já conta como plano (link do quadro na pasta) — o caso é o preparo sem plano.
+Remove-Item -LiteralPath (Join-Path $p $pl) -Force
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 Check 'v3.53: sem ficha no breakdown, o preparo volta a ser por História (regra 25)' $r 0 @('planos da História H-014 numa instância do Arquiteto')
 
@@ -5806,6 +5808,23 @@ Remove-Item -LiteralPath (Join-Path $sF 'stories') -Recurse -Force; Remove-Item 
 Edit-File (Join-Path $sF 'sprint-backlog.md') '2026-11-29 — pelo kanban.ps1 -Init (H-A, H-B2)' '<data>'
 $r = Invoke-Check 'kanban.ps1' @('-Sprint', '9', '-Init', '-Opened', '2026-11-29', '-Root', $pF)
 Check 'v3.67.3: História sem arquivo em product-owner/stories/ — o -Init avisa e não dá o congelamento por feito' @{ Code = $r.Code; Out = "$($r.Out)`n$([System.IO.File]::ReadAllText((Join-Path $sF 'sprint-backlog.md'), $utf8))" } 0 @('H-B2 sem arquivo em \.team-project/product-owner/stories/', '\| \*\*`stories/` congelado em\*\* \| <data> \|')
+# ---- v3.67.5 (garden S8, H-AA): o plano no disco com o link na pasta, e a dependência da Task dividida ----
+# O next pedia ao Arquiteto, pela 2ª vez, os planos de T-118 a T-123 já escritos ("[`plan/T-118-x.md`](plan/)"); e quem dependia
+# da T-117, dividida em T-117a e T-117b, ficaria bloqueado para sempre.
+$p675 = Join-Path $tmp 'v3675-plano-pasta'; $S675 = Join-Path $p675 '.team-project/sprints/2'
+$hd675 = "| ID | Task | Est. | Dono | Depende de | Plano | Evidência | Cenários | Critério de pronto |`n|---|---|---|---|---|---|---|---|---|"
+$rw675 = { param($id, $dep, $plan) "| $($e.plan) $id | t $id | 1 | dev | $dep | $plan | — | nenhum aplicável — interna | ok |" }
+Put $p675 '.team-project/sprints/2/sprint-backlog.md' ("# Sprint Backlog — Sprint 2`n`n## História H-AA — saldo`n`n$hd675`n" + (@(
+            (& $rw675 'T-17a' '—' '[`plan/T-17a-a.md`](plan/T-17a-a.md)'),
+            (& $rw675 'T-17b' 'T-17a' '[`plan/T-17b-b.md`](plan/T-17b-b.md)'),
+            (& $rw675 'T-18' 'T-17' '[`plan/T-18-confronto.md`](plan/)'),
+            (& $rw675 'T-19' 'T-17, T-9' '[plano](plan/)'),
+            (& $rw675 'T-20' 'T-18' '[`plan/T-20-novo.md`](plan/)'),
+            (& $rw675 'T-21' '—' '`plan/`')) -join "`n") + "`n")
+foreach ($pf675 in 'T-17a-a', 'T-17b-b', 'T-18-confronto', 'T-19-baixa', 'T-21-um', 'T-21-dois') { Put $p675 ".team-project/sprints/2/plan/$pf675.md" "# Plano $pf675`n" }
+$st675 = & $lib63 "(@(Get-SprintTasks '$S675') | ForEach-Object { `$_.Id + ' plan=' + `$_.Plan + ' deps=' + (@(`$_.Deps) -join ',') }) -join [Environment]::NewLine"
+Check 'v3.67.5: link na pasta com o caminho entre crases (ou o único plan/<ID>-*.md no disco) vale como plano; dois arquivos ou nenhum seguem sem plano' @{ Code = 0; Out = $st675 } 0 @('(?m)^T-18 plan=plan/T-18-confronto\.md ', '(?m)^T-19 plan=plan/T-19-baixa\.md ', '(?m)^T-20 plan= deps', '(?m)^T-21 plan= deps', '(?m)^T-17a plan=plan/T-17a-a\.md ')
+Check 'v3.67.5: dependência de Task dividida (fora do quadro, com filhas nele) vira as filhas; a que não tem filhas no quadro segue como está' @{ Code = 0; Out = $st675 } 0 @('(?m)^T-18 plan=\S+ deps=T-17a,T-17b\s*$', '(?m)^T-19 plan=\S+ deps=T-17a,T-17b,T-9\s*$', '(?m)^T-20 plan= deps=T-18\s*$')
 # ==== fim dos casos ====
 try { Stop-Process -Id $script:watchdog.Id -Force -ErrorAction SilentlyContinue } catch { }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
