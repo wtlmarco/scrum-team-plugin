@@ -16,8 +16,9 @@ $ErrorActionPreference = 'Stop'
 # v3.52.2 (note.md item 15): Q-S<n>[a-z]? (correção do portão) é Task.
 function Get-WorkId([string]$Text) {
     # v3.63.0: o portão do sprint (S<n>) e o achado dele (S<n>-F<k>) também são trabalho — antes caíam em n/a · sprint-<n>.
-    $m = [regex]::Match($Text, '(?<![\w-])(Q-S\d+[a-z]?|T-\d+[a-z]?|S\d+-F\d+|F-\d+|B-\d+|H-\d+|S\d+)(?![\w])')
-    if ($m.Success) { return $m.Value }
+    # v3.67.6: o padrão é o do common.ps1 (WorkIdRe) — História com letras, e ID dentro de caminho ou nome de arquivo não conta.
+    $w = Get-TextWorkId $Text
+    if ($w) { return $w }
     return $null
 }
 
@@ -110,7 +111,10 @@ try {
     $calls = New-Object System.Collections.ArrayList
     $index = @{}
     $firstPrompt = $null; $roundPrompt = $null; $children = @{}; $lastText = $null; $lastSynthetic = $false
-    foreach ($line in [System.IO.File]::ReadLines($transcript)) {
+    # v3.67.6: as cópias da transcrição em outras pastas de sessão (o /clear com o agente em voo) vêm antes — o pedido e as
+    # chamadas de antes do /clear estão nelas; a chamada repetida nas duas conta uma vez (o índice por message.id abaixo).
+    $tLines = foreach ($tf in @(Get-AgentTranscriptChain $transcript $agentId)) { [System.IO.File]::ReadLines($tf) }
+    foreach ($line in $tLines) {
         # Subagente que este disparou (o operator de um papel): o resultado do Agent cita o agentId — liga a linha dele ao chamador.
         # v3.52.2 (conferido no transcript real de 2026-10-26): o lançamento assíncrono traz "agentId: <17 hex> (internal ID …)"
         # no texto e "agentId":"<hex>" no toolUseResult — os dois casam; o executor de Task liga assim o dev e o Arquiteto dele.
@@ -176,7 +180,9 @@ try {
     # handoff/T-049-ficha.md) não é trabalho da rodada — o plano por Task cita o plano da dependência, e a rodada da T-049
     # ia meio a meio com a T-048, falseando a medida do piloto da ficha.
     $src = if ($roundPrompt) { $roundPrompt } else { [string]$firstPrompt }
-    $works = @([regex]::Matches($src, '(?<![\w/\\-])(Q-S\d+[a-z]?|T-\d+[a-z]?)(?![\w])') | ForEach-Object { $_.Value } | Select-Object -Unique | Select-Object -First 12)
+    # v3.67.6 (sprint 8 do garden): sem o corte em 12 — o plano dos itens sem História citava 13 Tasks e a 13ª (T-116), que
+    # teve o plano escrito na rodada, ficou sem custo nenhum. ID em nome de arquivo (T-108-texto.md) segue fora, como em caminho.
+    $works = @([regex]::Matches($src, '(?<![\w/\\.-])(Q-S\d+[a-z]?|T-\d+[a-z]?)(?![\w]|-[a-z]|\.\w)') | ForEach-Object { $_.Value } | Select-Object -Unique)
     # v3.53.1 (plugin-report do sprint 4 do garden, item 17): o dev e o executor trabalham UMA Task por instância (dispatch.ps1,
     # .active-task) — outra Task citada no prompt é referência (roteiro ou script reaproveitado), não trabalho; rateada, a Task
     # citada recebia metade do custo (21,4 mi de construção da Task B na coluna Verificação da Task A).

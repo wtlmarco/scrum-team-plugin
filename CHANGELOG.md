@@ -13,6 +13,16 @@
 
 ---
 
+## v3.67.6 — 2026-11-30
+**Branch:** `fix/v3.67.6` a partir de `develop` (`2c574b6`) · **Origem:** pedido do stakeholder (30/11): "analise no kanban do S8 pq o uso de tokens e tarefas ficou estranho"; depois, "faz a v3.67.6 com os itens 1 a 3" · **Processo:** addendum v3.67.6 (preparo com agente em voo)
+
+**O caso.** No S8 do garden, o Plano custou 93 mi de 112 mi, e a tabela "Por tarefa e fase" tinha uma linha "n/a" com 22,9 mi, uma linha "S8" com a escrita de cenários, uma linha T-117 (Task que já tinha saído do quadro) e nada na T-116. A transcrição mostrou a causa maior: às 11:48 a sessão disparou o Arquiteto dos planos da H-AA e, às 11:51, o stakeholder rodou `/clear` e `/sm sprint run`. O `next` da sessão nova não viu o Arquiteto vivo e mandou escrever os mesmos planos de novo. Por 30 min, dois Arquitetos escreveram nos mesmos arquivos (21,5 mi + 32,4 mi).
+
+- **O preparo espera o agente em voo** (`run.ps1`, `Assert-NoPrepAgent`): antes de mandar o QA escrever cenários, o Arquiteto escrever planos, dividir a Task ou planejar a correção do portão, o `next` procura no registro de agentes um QA ou Arquiteto vivo, disparado pela sessão (de qualquer sessão), com o item da História, de uma Task dela, do portão ou sem item. Achou: `PRÓXIMA AÇÃO: esperar`, exit 3, com o watcher. A sonda (`run.ps1 wait`) segue esse agente pela chave dele e diz `terminou` quando ele sai do registro. O Arquiteto que o executor dispara (GAP de Task em construção) não segura o preparo. O pedido repetido de cenários (v3.67.4) só conta depois dessa checagem.
+- **A transcrição copiada no `/clear`** (`hooks/common.ps1`, `Get-AgentTranscriptChain`; `subagent-stop.ps1`): com o agente em voo, o `/clear` troca a sessão e o Claude Code segue gravando a transcrição dele numa cópia na pasta da sessão nova, sem o pedido e sem as chamadas de antes. A G16 passa a ler também as cópias do mesmo agente nas outras pastas de sessão, a mais antiga primeiro, contando cada chamada uma vez. No caso do garden, o Arquiteto duplicado passa de "n/a · 72 chamadas · início 11:52" para "T-117 a T-123 · 93 chamadas · início 11:48".
+- **O item da rodada** (`hooks/common.ps1`, `WorkIdRe`, usado pela G16 e pelo registro de agentes): a História com letras (H-AA, H-D) passa a ser item; o ID no nome de um arquivo (`scenarios/S8-itens-sem-historia.scn`, `decisions/S8.md`, `plan/T-108-texto.md`) deixa de ser. A pasta com o ID (`proof/S6/round-2/`) segue valendo. A lista de Tasks da rodada (`works`) não corta mais em 12: o plano dos itens sem História citava 13 Tasks, e a T-116 ficou sem custo.
+- **O quadro reparte pelo item** (`kanban.ps1`, `Get-RoundRemap`): a rodada da História vai às Tasks dela no quadro, e a da Task dividida (T-117) vai às filhas (T-117a, T-117b), a mesma regra das dependências da v3.67.5. A rodada gravada como "n/a" antes desta versão, com a História na descrição, também é repartida. As rodadas antigas com o item errado ("S8" nos cenários) seguem como foram gravadas.
+
 ## v3.67.5 — 2026-11-30
 **Branch:** `fix/v3.67.5` a partir de `develop` (`68ae9c0`) · **Origem:** pedido do stakeholder (30/11): "veja esse problema que recebi agora do sprint run do sprint 8 do garden"; depois, "aplica no quadro e implementa a v3.67.5" · **Processo:** addendum v3.67.5 (divisão da Task · coluna Plano)
 

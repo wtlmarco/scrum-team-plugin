@@ -268,6 +268,17 @@ Medido no portão do sprint 6 do garden (21/11/2026). Às 7:56, o `run.ps1 next`
 | **G20** | (1) o `run.ps1 next` que imprime a linha `Agent:` (`Get-AgentLine`) grava `.next-verdict` com a ação `agir` e o motivo `disparar team:<papel> — <PRÓXIMA AÇÃO>`. Sem agente desta sessão em voo, a G20 **barra** o fim do turno, com ou sem Task elegível, e devolve a ação. O agente que já voltou também não libera: o passo seguinte é o `next`, que apaga a decisão no começo e a regrava; (2) a rota ao stakeholder (`.ask-route`) gravada no mesmo instante da ação ou depois dela **libera**; (3) a liberação por "nenhuma Task elegível" deixa linha no `guards.log`. O alívio de 3 bloqueios em 10 min vale também para a ação pendente | a sessão que dispara um agente **diferente** do que o `next` mandou (qualquer agente em voo libera); a ação pendente de um `next` rodado em outra sessão do mesmo projeto (a marca é do projeto); a trilha `fix` (v1) |
 
 **O `host_pid` prova a sessão, não o agente.** Ele é o processo do Claude Code que hospeda a **sessão**: vivo, mostra que a sessão existe — todos os agentes dela têm o mesmo. Por isso o teste de vida de um agente é o tempo desde a última ação (`at`) e a rodada aberta, e o `host_pid` só descarta o agente cuja sessão acabou.
+## v3.67.6 — a medição acha o item da rodada; o preparo espera o agente em voo
+
+Medido no sprint 8 do garden (30/11/2026): 22,9 mi de tokens em "n/a" e a escrita de cenários contada como portão ("S8"). O `/clear` com o Arquiteto dos planos da H-AA em voo levou à transcrição sem o pedido e a um segundo Arquiteto disparado para os mesmos planos. Casos em `run-guard-tests.ps1` e `run-check-tests.ps1` (marcados v3.67.6).
+
+| Guarda | O que mudou | O que **não** cobre |
+|---|---|---|
+| **G16** (`subagent-stop.ps1`) | lê também as cópias da transcrição do mesmo agente nas outras pastas de sessão do projeto (`Get-AgentTranscriptChain`), a mais antiga primeiro: o pedido e as chamadas de antes do `/clear`, sem contar duas vezes (índice por `message.id`); o item pelo `WorkIdRe` do `common.ps1`, com a História com letras e sem o ID no nome de um arquivo (a pasta com o ID segue valendo); `works` sem o corte em 12 | a cópia apagada ou em outro projeto; rodada já gravada com o item errado (o `kanban.ps1` só reparte de novo a "n/a" com a História na descrição) |
+| **Registro de agentes** (`common.ps1` `Add-ActiveAgent`, `Update-ActiveAgent`) | o item da descrição pelo mesmo `WorkIdRe` | descrição livre sem ID (o agente fica sem item, e o `next` o trata como do preparo, se for QA ou Arquiteto da sessão) |
+
+**Scripts (v3.67.6):** `run.ps1 next` — QA ou Arquiteto do preparo vivo (sem pai, de qualquer sessão, com item do grupo ou sem item): esperar (exit 3) com o watcher; `run.ps1 wait` segue o agente pela chave (`agente:<agent_id>` no `.next-verdict`). `kanban.ps1` — a rodada da História e a da Task dividida vão às Tasks do quadro.
+
 ## v3.66.0 — a matriz de impasses: formulário só pela rota, em toda sessão (R36)
 
 Na preparação do sprint 7 do projeto piloto (23/11/2026), 15 de 22 chamadas ao stakeholder eram do time: licença para o próprio trabalho, o que ele já tinha relatado ou decidido, decisão técnica e de desenho, e falha do próprio plugin. Todas, menos três, saíram do `prepare` e do `plan`, por onde a G24 não passava. A regra "quem resolve" vive agora na matriz (`roles/scrum-master/process/impasse-matrix.md` → `hooks/impasses.json`), e o impasse se declara no `scripts/checks/impasse.ps1 raise`.

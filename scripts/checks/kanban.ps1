@@ -89,11 +89,32 @@ function Get-MarkHistory([string]$Text) {
 # tempo) e a fase pelo MARCADOR da Task no início da rodada (⬜/🟦 → Plano e preparo · 🟨 → Construção · 🟪/✅ → Verificação);
 # sem Registro para a Task, vale o papel (arc → Plano · dev → Construção · qa/operator → Verificação). A pausa medida pela
 # G16 (paused_s, lacuna acima de 20 min) já está fora da duração e aparece numa coluna própria.
-function Split-Rounds($Rows, $History) {
+# v3.67.6 (sprint 8 do garden): o item citado na rodada que não é Task do quadro, trocado pelas Tasks dele — a História
+# (H-AA → as Tasks da H-AA; o plano da História inteira ia à "n/a") e a Task dividida (T-117 → T-117a e T-117b, a mesma regra
+# das dependências no Get-SprintTasks; o plano gravado na T-117 ficava numa linha que não está mais no quadro). @{ ID = [IDs] }.
+function Get-RoundRemap($Tasks) {
+    $map = @{}
+    $ids = @($Tasks | ForEach-Object { [string]$_.Id })
+    foreach ($g in @($Tasks | Where-Object { $_.Story -and $_.Story -ne $script:GateStory -and -not (Test-NoStoryGroup $_.Story) } | Group-Object Story)) {
+        if ($ids -notcontains $g.Name) { $map[$g.Name] = @($g.Group | ForEach-Object { [string]$_.Id }) }
+    }
+    foreach ($id in $ids) {
+        $bm = [regex]::Match($id, '^(.+\d)[a-z]$'); if (-not $bm.Success) { continue }
+        $base = $bm.Groups[1].Value
+        if ($ids -contains $base -or $map.ContainsKey($base)) { continue }
+        $map[$base] = @($ids | Where-Object { $_ -match ('^' + [regex]::Escape($base) + '[a-z]$') })
+    }
+    return $map
+}
+
+function Split-Rounds($Rows, $History, $Remap = @{}) {
     $out = @()
     $byRole = @{ arc = 'Plano'; dev = 'Construção'; qa = 'Verificação'; operator = 'Verificação' }
     foreach ($r in $Rows) {
         $ws = @(@($r.works) | Where-Object { $_ }); if (-not $ws.Count) { $ws = @([string]$r.work) }
+        # v3.67.6: rodada gravada sem item (antes da v3.67.6 a História com letras não casava) e com a História na descrição.
+        if ($ws.Count -eq 1 -and $ws[0] -in '', 'n/a') { $hm = [regex]::Match([string]$r.description, '(?<![\w/\\.-])H-(?:\d+|[A-Z]{1,3})(?![\w]|-[a-z]|\.\w)'); if ($hm.Success -and $Remap.ContainsKey($hm.Value)) { $ws = @($hm.Value) } }
+        if ($Remap.Count) { $ws = @($ws | ForEach-Object { if ($Remap.ContainsKey([string]$_)) { $Remap[[string]$_] } else { $_ } } | Select-Object -Unique) }
         $k = [Math]::Max(1, $ws.Count)
         $start = $null; try { $start = [datetime][string]$r.start } catch { }
         $role = Get-Role $r
@@ -111,13 +132,13 @@ function Split-Rounds($Rows, $History) {
     return $out
 }
 
-function Format-Rounds($Rows, [string]$Nl, $History = @{}, [switch]$NoList) {
+function Format-Rounds($Rows, [string]$Nl, $History = @{}, [switch]$NoList, $Remap = @{}) {
     $o = @('## Rodadas', '*(Regravado pelo `kanban.ps1` ao fim de cada rodada de agente — não editar à mão. Custo = tokens processados e tempo; o consolidado fica no `consumption.md`.)*', '')
     if (-not $Rows.Count) { return (($o + 'Nenhuma rodada medida ainda.' + '') -join $Nl) + $Nl }
     # Por tarefa e fase: Plano e preparo · Construção · Verificação · Outros (PO, SM, UX); a última linha é o consolidado.
     # Rodada que cita várias Tasks (plano por História) entra rateada em cada uma; sem Task própria, na linha do item citado.
     $names = 'Plano', 'Construção', 'Verificação', 'Outros'
-    $parts = @(Split-Rounds $Rows $History)
+    $parts = @(Split-Rounds $Rows $History $Remap)
     $cell = { param($rs) if (-not @($rs).Count) { '—' } else { "$(Format-Tokens ((@($rs) | Measure-Object processed -Sum).Sum)) · $(Format-Duration ([int]((@($rs) | Measure-Object duration_s -Sum).Sum)))" } }
     $pause = { param($rs) $s = [int]((@($rs) | Measure-Object paused_s -Sum).Sum); if ($s -gt 0) { Format-Duration $s } else { '—' } }
     $o += '### Por tarefa e fase *(tokens · tempo; pausa = lacuna de limite de conta ou máquina parada, fora do tempo)*'; $o += ''
@@ -394,7 +415,9 @@ try {
         $pn = Get-PlainNames $Root $n
         # v3.60.0: o prazo, a previsão de cada parte e os pontos do burndown (lib.ps1, Get-SprintSchedule).
         $sc = $null; try { $sc = Get-SprintSchedule $Root $S } catch { }
-        $tasks = @(); if (Test-Path -LiteralPath (Join-Path $S 'sprint-backlog.md')) { $tasks = @(Get-SprintTasks $S | ForEach-Object {
+        $rawTasks = @(); if (Test-Path -LiteralPath (Join-Path $S 'sprint-backlog.md')) { $rawTasks = @(Get-SprintTasks $S) }
+        $remap = Get-RoundRemap $rawTasks   # v3.67.6
+        $tasks = @(); if ($rawTasks.Count) { $tasks = @($rawTasks | ForEach-Object {
             $mk = if ($_.Mark) { $_.Mark } else { $tdK }
             $why = if ($mk -eq $rdK -and $blkR.ContainsKey($_.Id)) { Get-PlainReason ([string]@($blkR[$_.Id])[-1]) } else { '' }
             [pscustomobject]@{ Mark = $mk; Label = ((Get-PlainLabel $pn $_.Id) -replace '\|', '/'); Why = $why; Eta = $(if ($mk -ne $E.Done) { Get-EtaText $sc $_.Id $_.Est } else { '' }) } }) }
@@ -430,7 +453,7 @@ try {
                 $text = Set-Section $text 'Burndown' (Format-Burndown $sc $nl $S) 'Controle'
                 $gsec = Format-GateSection $S $n $nl; if ($gsec) { $text = Set-Section $text 'Validação do sprint' $gsec 'Controle' }   # v3.63.0
             }
-            $text = Set-Section $text 'Rodadas' ((Format-Rounds $rounds $nl (Get-MarkHistory $recText) -NoList:$hasCons) + $(if (-not $hasCons) { Format-CommandWait $tp $n $nl } else { '' })) 'Linha de base'
+            $text = Set-Section $text 'Rodadas' ((Format-Rounds $rounds $nl (Get-MarkHistory $recText) -NoList:$hasCons -Remap $remap) + $(if (-not $hasCons) { Format-CommandWait $tp $n $nl } else { '' })) 'Linha de base'
             # v3.59.0: o "## Resumo" em palavras simples, no topo (antes do "## Agora"), e o registro técnico no fim.
             $sum = @(Get-PlainSummary $Root $n -Objective | ForEach-Object { "- **$($_.K):** $($_.V)" })
             $res = "## Resumo$nl*(Para quem acompanha, em palavras simples. Gerado às $((Get-Date).ToString('HH:mm')) a cada mudança de etapa e a cada rodada do time — não editar à mão. Agora mesmo: ``/team-status``; detalhe técnico: ``/team-status detalhe`` e o fim deste arquivo.)*$nl$nl" + ($sum -join $nl) + "$nl$nl"

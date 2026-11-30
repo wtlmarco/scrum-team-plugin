@@ -1120,6 +1120,26 @@ Remove-Item -LiteralPath (Join-Path $p '.team-project/architect/breakdown/S1.md'
 Remove-Item -LiteralPath (Join-Path $p $pl) -Force
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 Check 'v3.53: sem ficha no breakdown, o preparo volta a ser por História (regra 25)' $r 0 @('planos da História H-014 numa instância do Arquiteto')
+# v3.67.6 (garden S8, 30/11 11:48–12:22): o /clear com o Arquiteto dos planos em voo, e o next da sessão nova mandou escrever os
+# mesmos planos — dois Arquitetos nos mesmos arquivos. Agente do preparo vivo (de qualquer sessão, disparado pela sessão) segura o next.
+$n676 = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'; $hs676 = (Get-Process -Id $PID).StartTime.ToString('yyyy-MM-dd HH:mm:ss')
+$ag676 = { param($parent, $work) '[{"type":"team:architect","description":"Planos de implementação da História","desde":"' + $n676 + '","session":"sAntiga","parent":"' + $parent + '","agent_id":"arcviv1","work":"' + $work + '","last":"Read plan","at":"' + $n676 + '","host_pid":' + $PID + ',"host_start":"' + $hs676 + '"}]' }
+Put $p '.team-project/.active-agents' (& $ag676 '' '')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+$w676 = Invoke-Check 'run.ps1' @('wait', '-Root', $p)
+Check 'v3.67.6: Arquiteto do preparo vivo (sem item na descrição, de outra sessão) → esperar com o watcher, sem disparar outro; a sonda o segue' @{ Code = $r.Code; Out = "$($r.Out)`nWAIT[$($w676.Code)] $($w676.Out)" } 3 @('PRÓXIMA AÇÃO: esperar — o preparo da História H-014 já está com o architect vivo — Planos de implementação da História', 'quem avisa: architect arcviv1', 'WAIT\[3\] wait: vivo — architect vivo')
+if ($r.Out -match 'numa instância do Arquiteto') { $fail++; Write-Output '---- v3.67.6: o next mandou disparar outro Arquiteto com um vivo' }
+Put $p '.team-project/.active-agents' (& $ag676 'run9' 'H-014')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+Check 'v3.67.6: Arquiteto disparado pelo executor (GAP de Task em construção) não segura o preparo' $r 0 @('planos da História H-014 numa instância do Arquiteto')
+Put $p '.team-project/.active-agents' (& $ag676 '' 'H-999')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+Check 'v3.67.6: Arquiteto vivo de outra História não segura o preparo desta' $r 0 @('planos da História H-014 numa instância do Arquiteto')
+Put $p '.team-project/.active-agents' (& $ag676 '' 'H-014')
+$null = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+Remove-Item -LiteralPath (Join-Path $p '.team-project/.active-agents') -Force
+$w676 = Invoke-Check 'run.ps1' @('wait', '-Root', $p)
+Check 'v3.67.6: o Arquiteto do preparo saiu do registro → a sonda diz terminou' $w676 0 @('wait: terminou — o agente do preparo \(arcviv1\) não está mais em voo')
 
 # 5e. close.ps1 -Apply (v3.46): a sessão fecha sem o Agent scrum-master — quadro, Registro, Série, -Post e entrada de status.
 $p = Join-Path $tmp 'apply'; New-Project $p
@@ -1515,6 +1535,17 @@ Put $p '.team-project/verify/1/T-041/time.jsonl' ('{"at":"2026-09-02T10:01:00","
 $r = Invoke-Check 'kanban.ps1' @('-Root', $p)
 $kbt = [System.IO.File]::ReadAllText((Join-Path $p '.team-project/sprints/1/kanban.md'), $utf8)
 Check 'kanban: plano por História rateado (500 mil em cada), QA antes da construção conta no Plano, pausa e espera de comando (v3.60.0: no consumption.md)' @{ Code = $r.Code; Out = $kbt + "`n" + [System.IO.File]::ReadAllText((Join-Path $p '.team-project/sprints/1/consumption.md'), $utf8) } 0 @('\| T-041 \| 510\.000 · 07:00 \| 50\.000 · 05:00 \| — \| — \| 560\.000 · 12:00 \| 150:00 \|', '\| T-041a \| 500\.000 · 05:00 \|', '(?m)^## Espera de comando', '\| T-041 \| 2 \| — \| 08:00 \| 05:00 \| \*\*13:00\*\* \|')
+# v3.67.6 (garden S8): o item que não é Task do quadro vai às Tasks dele — a História (gravada como n/a antes da v3.67.6, com a
+# História na descrição) e a Task dividida (T-077 → T-077b). Antes: linhas "n/a" e "T-077" fora do quadro.
+$sb676 = Join-Path $p '.team-project/sprints/1/sprint-backlog.md'
+$bt676 = [System.IO.File]::ReadAllText($sb676, $utf8)
+$bt676 = [regex]::Replace($bt676, '(?m)^(\| \S+ T-041a \| Variante \|[^\r\n]*)', ('$1' + "`n| $($e.todo) T-077b | Parte b | 1 | dev | — | — | — | nenhum aplicável — interna | ok |"))
+[System.IO.File]::WriteAllText($sb676, $bt676, $utf8)
+Add-Content -LiteralPath (Join-Path $p '.team-project/usage.jsonl') -Encoding UTF8 -Value @('{"role":"architect","work":"n/a","works":[],"description":"Planos de implementação da H-014","model":"claude-opus-5-5","start":"2026-09-01T10:00:00","duration_s":300,"paused_s":0,"processed":300000,"dest":".team-project/sprints/1/consumption.md"}', '{"role":"architect","work":"T-077","works":["T-077"],"description":"Plano da T-077","model":"claude-opus-5-5","start":"2026-09-01T10:30:00","duration_s":120,"paused_s":0,"processed":200000,"dest":".team-project/sprints/1/consumption.md"}')
+$r = Invoke-Check 'kanban.ps1' @('-Root', $p)
+$kbt = [System.IO.File]::ReadAllText((Join-Path $p '.team-project/sprints/1/kanban.md'), $utf8)
+Check 'v3.67.6: rodada da História (n/a com a História na descrição) rateada nas Tasks dela; a da Task dividida vai às filhas' @{ Code = $r.Code; Out = $kbt } 0 @('\| T-041 \| 610\.000 · 08:40 \|', '\| T-041a \| 600\.000 · 06:40 \|', '\| T-077b \| 300\.000 · 03:40 \|')
+if ($kbt -match '(?m)^\| (n/a|T-077) \|') { $fail++; Write-Output '---- v3.67.6: ainda há linha n/a ou T-077 em Por tarefa e fase' }
 
 # 11c. run.ps1 done (garden 19, 22): confere antes; fechando, passa por 🟪 e o -Post fica ok; GAP volta a 🟨.
 $p = Join-Path $tmp 'done'; New-Project $p
@@ -4612,12 +4643,15 @@ Check 'v3.63.0 G: consumo — S1 na unidade "validação do sprint", S1-F1 em "c
 $wh63 = Join-Path $tmp 'workid.ps1'
 [System.IO.File]::WriteAllText($wh63, @'
 param([string]$Hook)
+. (Join-Path (Split-Path -Parent $Hook) 'common.ps1')   # v3.67.6: o padrão do item (WorkIdRe) mora no common.ps1
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($Hook, [ref]$null, [ref]$null)
 foreach ($f in $ast.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) { if ($f.Name -eq 'Get-WorkId') { . ([scriptblock]::Create($f.Extent.Text)) } }
 'A=' + (Get-WorkId 'Chamador: sessão S6 — Rode na raiz') + ' B=' + (Get-WorkId '/po — decida S6-F2 (T-001)') + ' C=' + (Get-WorkId 'Executor da Q-S6d') + ' D=' + (Get-WorkId 'leia .team-project/sprints/6/proof/S6/round-2/')
+# v3.67.6 (garden S8): o S<n> no nome de um arquivo não é o portão; a História com letras é item.
+' E=' + (Get-WorkId 'Leia scenarios/S8-itens-sem-historia.scn e decisions/S8.md') + ' F=' + (Get-WorkId 'cenários da H-AA, sem a H-AB')
 '@, (New-Object System.Text.UTF8Encoding($true)))
 $r = & { $ErrorActionPreference = 'Continue'; $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $wh63 -Hook (Join-Path $checks '../../hooks/subagent-stop.ps1') 2>&1 | Out-String; @{ Code = 0; Out = $o } }
-Check 'v3.63.0 G: Get-WorkId do hook — S6 e S6-F2 são trabalho; Q-S6d continua Q-S6d' $r 0 @('A=S6 B=S6-F2 C=Q-S6d D=S6')
+Check 'v3.63.0 G: Get-WorkId do hook — S6 e S6-F2 são trabalho; Q-S6d continua Q-S6d' $r 0 @('A=S6 B=S6-F2 C=Q-S6d D=S6', 'E= F=H-AA')
 # Registro de agentes (I): sem sinal há 37 min e sem filho vivo sai do .active-agents para o .interrupted; o "## Agora" diz.
 $sh63 = Join-Path $tmp 'stale.ps1'
 [System.IO.File]::WriteAllText($sh63, @'
