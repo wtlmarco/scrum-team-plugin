@@ -182,7 +182,7 @@ function Format-GateSection([string]$S, [string]$n, [string]$Nl) {
     if ($g.Proof) { $o += "- **Prova guardada:** ``$($g.Proof)``" }
     if ($g.Fronts.Count) {
         $o += '', '| Frente | Situação |', '|---|---|'
-        foreach ($k in $g.Fronts.Keys) { $st = [string]$g.Fronts[$k]; $o += "| $k | $(switch ($st) { 'pass' { "$($E.Done) aprovada" } 'fail' { "$($E.Fail) reprovada" } 'stale' { 'a revisar' } default { $st } }) |" }
+        foreach ($k in $g.Fronts.Keys) { $st = [string]$g.Fronts[$k]; $o += "| $k | $(switch ($st) { 'pass' { "$($E.Done) aprovada" } 'fail' { "$($E.Fail) reprovada" } 'superseded' { "$($E.Done) resolvida depois (veredito da rodada $($g.Judged))" } 'stale' { 'a revisar' } default { $st } }) |" }
     }
     $openF = @($g.Findings | Where-Object { $_.State -eq 'aberto' })
     if (@($g.Findings).Count) {
@@ -365,6 +365,12 @@ try {
             $od = if ($Opened) { $Opened } else { Get-Date -Format 'yyyy-MM-dd' }
             if ($od -notmatch '^\d{4}-\d{2}-\d{2}$') { [Console]::Error.WriteLine("kanban: -Opened '$Opened' — use aaaa-mm-dd (a data da aprovação do pacote)."); exit 2 }
             $initTasks = @(Get-SprintTasks $S)
+            # v3.67.3 (garden S7): o congelamento de stories/ é do script, no mesmo passo 11 — a sessão do SM não escreve na pasta
+            # do PO (G8). Rodar o -Init de novo completa o que faltou, sem tocar na cópia que já existe.
+            $fz = Invoke-StoryFreeze $Root $S $od
+            if (@($fz.Copied).Count) { [Console]::Out.WriteLine("kanban: stories/ congelado — $(@($fz.Copied) -join ', ') copiada(s) de product-owner/stories/$(if (@($fz.Kept).Count) { "; já congelada(s): $(@($fz.Kept) -join ', ')" })$(if ($fz.Label) { "; linha 'stories/ congelado em' preenchida com $od" })") }
+            elseif (@($fz.Kept).Count -and $fz.Label) { [Console]::Out.WriteLine("kanban: stories/ já congelado; linha 'stories/ congelado em' preenchida com $od") }
+            if (@($fz.Missing).Count) { [Console]::Error.WriteLine("kanban: $(@($fz.Missing) -join ', ') sem arquivo em .team-project/product-owner/stories/ — a cópia congelada fica faltando (R25); o PO grava a História e o -Init roda de novo.") }
             if (-not (Test-Path -LiteralPath $kb)) {
                 [System.IO.File]::WriteAllText($kb, (New-SprintKanbanText $n $initTasks $od "`n"), $utf8)
                 [Console]::Out.WriteLine("kanban: sprints/$n/kanban.md criado — dia 0 em $od, $($initTasks.Count) Task(s)")

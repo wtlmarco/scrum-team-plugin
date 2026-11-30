@@ -67,8 +67,8 @@ O nome passado chega ao app **como está** (maiúsculas, `·` e espaços preserv
 
 Feita **na sessão aberta pelo comando do passo 5**, com o stakeholder no celular:
 
-1. Grave em `README.md` §7 a pendência: `N. [<ID> · teste] O formulário chegou ao celular? — material: /team remote — <aaaa-mm-dd hh:mm>`.
-2. Chame `AskUserQuestion` com a pergunta `[<ID> · teste] O formulário chegou ao celular?` e as opções **Chegou pelo celular** · **Respondi no terminal** · **Pedir mais contexto** (por último).
+1. Grave a pendência dentro da §7 do `README.md`: `powershell -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/checks/pending.ps1" add -Where remoto -Point teste -Text "O formulário chegou ao celular?" -Material "/team remote"` (v3.67.3: a linha escrita à mão no fim do arquivo cai fora da §7, e a G3 recusa o formulário).
+2. Chame `AskUserQuestion` com a pergunta `[<ID> · remoto · teste] O formulário chegou ao celular?` e as opções **Chegou pelo celular** · **Respondi no terminal** · **Pedir mais contexto** (por último).
 3. Resposta **"Chegou pelo celular"** → grave a data em `**Verificação remota:**`, tire a linha da §7 (vazia, fica `nenhuma`) e diga que o projeto está remoto. Outra resposta, `[No preference]` (o **Pular** do app) ou texto livre que não confirme → **não** grave a data: sem ela o projeto está configurado, não remoto; registre o que voltou, literal.
 
 ## 7. Feche

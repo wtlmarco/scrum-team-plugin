@@ -185,9 +185,18 @@ try {
         elseif ($r7vWaived -and $accReg) { Add-Result 'R7' 'ok' "pela prova registrada: accept (result.json) — o plano dispensa o verify full; o veredito do QA é o portão do sprint" }
         else {
             $accRuns = -not ($pacc -and $pacc.Mode -eq 'não roda') -and [bool](Get-TargetsConfig $Root)
-            $what = if ($r7vWaived) { 'do accept' } elseif ($accRuns) { 'do verify ou do accept' } else { 'do verify' }
-            $src = if ($pacc -and $pacc.Mode -eq 'não roda') { " (plano: **Aceite:** não roda)" } elseif ($r7vWaived) { " (plano: **Verificação:** dispensada)" } else { '' }
-            Add-Result 'R7' 'falhou' "delivery/$Task.md sem a saída colada $what na seção mais recente$src"
+            # v3.67.3 (garden S7, T-099): a seção lida vai na mensagem — o R7 lê só a última seção "## " (lá era "## Laudo", sem
+            # bloco) —, e com verify dispensado E aceite "não roda" não há accept a pedir: vale o bloco cercado com "> comando".
+            $secName = ([regex]::Match([string]$evBlock, '^##[^\r\n]*')).Value.Trim()
+            $secTxt = if ($secName) { " (``$secName``)" } else { '' }
+            $noAcc = $pacc -and $pacc.Mode -eq 'não roda'
+            if ($r7vWaived -and $noAcc) {
+                Add-Result 'R7' 'falhou' "delivery/$Task.md sem bloco cercado por `````` com o comando numa linha '> …' na seção mais recente$secTxt — o plano dispensa o verify full e diz **Aceite:** não roda: vale a saída colada do comando que o plano manda rodar. O R7 lê só a última seção '## ' do relatório; laudo ou subseção vão em '###'"
+            } else {
+                $what = if ($r7vWaived) { 'do accept' } elseif ($accRuns) { 'do verify ou do accept' } else { 'do verify' }
+                $src = if ($noAcc) { " (plano: **Aceite:** não roda)" } elseif ($r7vWaived) { " (plano: **Verificação:** dispensada)" } else { '' }
+                Add-Result 'R7' 'falhou' "delivery/$Task.md sem a saída colada $what na seção mais recente$secTxt$src"
+            }
         }
     }
 
@@ -313,6 +322,7 @@ try {
         $iss = @(); $okA = @(); $warnA = @()
         foreach ($u in $stubUndecl) { $iss += "$u (teste fora da lista que monta $(Test-MountingSpec $Root $u $scopeA)) foi alterado sem linha '- A<k> · stub · ``$u`` · <a dependência nova>' em ### Ajustes na margem — registre ou desfaça" }
         $tm = if ($plan) { @(Get-TaskMutations $Root $planPath $plan $Task) } else { @() }
+        $noProof = if ($plan) { Get-PlanNoProof $plan } else { $null }
         $vmi = @{}; if ($hasVerify -and (Test-Path -LiteralPath $vr)) { try { foreach ($it in @((Read-Text $vr | ConvertFrom-Json).mutation.items)) { $vmi[[string]$it.id] = [string]$it.result } } catch { } }
         foreach ($a in $adj) {
             if ($a.Bad) {
@@ -343,7 +353,9 @@ try {
                 $okA += "$($a.Id) fixture ($($a.Rule))"; continue
             }
             $mine = @($tm | Where-Object { (($_.Test -replace '\\', '/') -replace '^\./', '') -eq $a.File })
-            if ($plan -and $plan -match '(?m)sem prova:\s*\S') { $iss += "$($a.Id): o plano declara 'sem prova: …' — ajuste de teste nesta Task não passa pela margem; abra 🔺 GAP com esta linha, sem nova rodada de ``done``"; continue }   # v3.55.0 (A2)
+            # v3.55.0 (A2): teste isento de mutação não passa pela margem. v3.67.3 (garden S7, T-101): só o arquivo que a §6
+            # isenta — antes, qualquer "sem prova:" do plano (de outro arquivo, ou no texto de uma decisão) reprovava todo ajuste.
+            if ($plan -and (Test-NoProofCovers $noProof $a.File)) { $iss += "$($a.Id): a §6 do plano declara '$(if ($noProof.WholeTask) { 'sem prova: …' } else { "sem prova: $($a.File)" })' — ajuste de teste isento de mutação não passa pela margem; abra 🔺 GAP com esta linha, sem nova rodada de ``done``"; continue }
             if (-not $mine.Count) { $iss += "$($a.Id): o teste $($a.File) não tem mutação no plano — sem prova de que ele ainda pega a regra, o ajuste é 🔺 GAP"; continue }
             if (-not $hasVerify) { $okA += "$($a.Id) teste (sem verify: o QA confere a mutação)"; continue }
             $bad = @($mine | Where-Object { -not $vmi.ContainsKey($_.Id) -or -not $vmi[$_.Id].StartsWith('ok') } | ForEach-Object { $_.Id })

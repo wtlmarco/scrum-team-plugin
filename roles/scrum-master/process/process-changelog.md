@@ -174,6 +174,25 @@ Nada. A v3.67.0 não entra na virada do benchmark (`melhorias/plano-virada.md`, 
 
 **Por quê:** no S7 do garden, 14 Tasks (7,25 dos 13,5 dias) ficaram em seções que nenhum script lia; o quadro disse "8 de 8 prontas · Tudo pronto" e elas só apareceram no portão, como achado. Depois do "Tudo pronto" ainda vieram 6 rodadas do QA, uma correção e a consolidação, que o quadro não mostrava.
 
+### Addendum v3.67.3 — a pendência do stakeholder vai à §7 pelo script, a recusa da G3 diz como corrigir, e a margem do R7 lê a isenção do arquivo certo (SM) — 29/11/2026
+
+**Instrução:** (stakeholder, sessão do plugin, 29/11/2026) "verifique pq no garden usando o plugin aparece diversos erros PreToolUse:AskUserQuestion hook error"; com o diagnóstico, "faça 1, 2 e 3" (a recusa que aponta a linha fora da §7, o script que grava a pendência, e levar para a §7 as linhas do garden que estavam fora dela).
+**Classificação:** instrumento (G3; `pending.ps1`; G14; `close.ps1` R7 e R7-margem) · regra (R34: a forma de gravar a pendência; margem do R7: o alcance do `sem prova:`).
+
+| Documento | Seção | Mudança |
+|---|---|---|
+| `process/working-rules.md` | R34 | A pendência é gravada pelo `scripts/checks/pending.ps1 add`, dentro da §7; a recusa da G3 traz o comando, ou a seção onde a linha caiu e o `repair` |
+| `templates/stakeholder-question.md` | Antes de perguntar | `pending.ps1 add` antes do formulário e `resolve` depois da decisão; o `impasse.ps1 raise` segue gravando a do impasse que sobe |
+| `rituals/team-remote.md` | Verificação, passo 1 | O formulário de teste grava a pendência pelo script (`[<ID> · remoto · teste]`) |
+| `hooks/COVERAGE.md` · `hooks/pre-tool.ps1` · `scripts/checks/{pending,impasse-lib}.ps1` | G3 | A recusa diz o que fazer; o script grava, resolve e leva para dentro da §7 a linha que estava fora dela |
+| `process/working-rules.md` · `agents/developer.md` · `scripts/checks/{lib,close}.ps1` (stakeholder, sobre o `plugin-report.md` do S7: "inclua 1, 2, 3 e 5") | R4 · margem do R7 | O `sem prova:` isenta só o teste que a linha da §6 nomeia (sem arquivo, a Task inteira); o texto que cita o rótulo não isenta; linha `M<k>` sob a margem não é ajuste; a mensagem do R7 com verify dispensado e aceite "não roda" pede o bloco com `> comando` e cita a seção lida |
+| `hooks/pre-tool.ps1` (idem) | G14 | `$(` sem o `)` que fecha não derruba mais o hook; antes ele saía com exit 1 e o comando passava sem as guardas (72 vezes no garden, de 31/10 a 23/11) |
+| `hooks/pre-tool.ps1` · `hooks/COVERAGE.md` (stakeholder, formulário de 29/11: "incluir na versão atual") | todas as guardas do `PreToolUse` | A negação sai em JSON (`permissionDecision: "deny"`), não em exit 2: a tela deixa de mostrar a recusa como "hook error" |
+| `scripts/checks/{lib,kanban}.ps1` (idem: "seguir o mais novo") | quadro · Validação do sprint | Frente reprovada numa rodada mais velha que o último veredito ✅ ou ⚠️ aparece resolvida |
+| `process/workflow-sprint.md` passo 11 · `README.md` do SM · `artifact-ownership.md` · `scripts/checks/{lib,kanban}.ps1` (idem: "um script faz") | R25 · passo 11 da Planning | O `kanban.ps1 -Init` congela `stories/` (antes, "o PO copia", e a G8 negava a cópia à sessão do SM) |
+
+**Por quê:** no S7 do garden, a sessão escreveu a pendência à mão no fim do README, depois de `## Regras`. A G3 lê só a §7 e recusou o formulário três vezes com a linha já gravada; a extensão mostrava só "hook error", sem o motivo. Os itens 167 a 191, de 23/11, tinham caído no mesmo lugar. Na T-101, o `done` reprovou duas vezes a margem certa: a isenção era de outro arquivo e, na 2ª vez, a busca casou o rótulo no texto da decisão do Arquiteto (16,2M tokens na Task).
+
 ---
 ## v3.66 — A matriz de impasses: quem trava declara, a matriz diz quem resolve, e ao stakeholder só sobe o que é dele (SM + PO + Arquiteto + UX + QA) — 23/11/2026
 
