@@ -54,7 +54,7 @@ Falhou qualquer uma: **pare e reporte** — não peça nada ao stakeholder aqui.
 
 A linha `tamanho` do `plan.ps1` reprova o plano acima de 30 KB (as decisões de 🔺 GAP e as do stakeholder não contam). O que fazer depende de a construção ter começado, e a precedência é esta:
 
-1. **Antes da construção:** o plano **não se corta nem se encurta**; o `run.ps1 next` divide a Task pelos blocos do plano.
+1. **Antes da construção:** o plano **não se corta nem se encurta**; o `run.ps1 next` divide a Task pelos blocos do plano. A sessão troca a linha da Task pelas Tasks novas e reaponta para a última delas quem dependia da dividida. Se esquecer, o `next` lê a dependência que saiu do quadro como todas as Tasks novas (v3.67.5).
 2. **Construção começada** (a Task já passou por 🟨 — plano emendado por decisão do stakeholder, da Q-S ou de 🔺 GAP): **a Task não se divide**. O Arquiteto, em instância nova, **substitui** no plano o texto que a decisão derrubou pela decisão — sem acrescentar ao lado e sem cortar o que segue valendo — e roda `plan.ps1` até passar. O prompt do `next` traz as linhas que o `plan.ps1` reprovou, e elas ficam no `handoff/<ID>-replan.md`.
 3. **Reprovação repetida:** se a mesma linha volta depois da emenda, o caso sai para o degrau 1 (PO + Arquiteto) e, sem solução, ao formulário do stakeholder. Nunca "encurtar ou dividir?" ao stakeholder; não se repete o mesmo Arquiteto.
 

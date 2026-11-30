@@ -2262,6 +2262,10 @@ function Get-SprintTasks([string]$S) {
         $mk = $null; foreach ($m in @($tdMk, $E.Plan, $E.Build, $E.QA, $E.Done, $rdMk)) { if ($cells[0].Contains($m)) { $mk = $m; break } }
         $planCell = & $col 'Plano'
         $pm = [regex]::Match($planCell, '\]\(([^)]+)\)'); $pp = if ($pm.Success) { $pm.Groups[1].Value } else { ([regex]::Match($planCell, '`([^`]+)`')).Groups[1].Value }
+        # v3.67.5 (sprint 8 do garden, H-AA): link que aponta a pasta ("[`plan/T-118-x.md`](plan/)") ou coluna sem plano — vale
+        # o caminho entre crases e, sem ele, o plano único plan/<ID>-*.md no disco. O next pedia de novo ao Arquiteto os seis
+        # planos já escritos, porque a sessão não tinha trocado o destino do link.
+        if (-not $pp -or $pp -match '^plan/?$') { $pp = Resolve-BoardPlan $S $idm.Value $planCell }
         $deps = @([regex]::Matches((& $col 'Depende'), $script:TaskIdRe) | ForEach-Object { $_.Value })
         $cenCell = & $col 'Cenários'
         $scn = @(Get-ScenarioIds $cenCell -TargetOnly)
@@ -2287,7 +2291,28 @@ function Get-SprintTasks([string]$S) {
         $track = ((Clean-Cell (& $col 'Trilha')) -replace '[*`]', '').Trim().ToLowerInvariant()
         $tasks += [pscustomobject]@{ Id = $idm.Value; Title = (Clean-Cell (& $col 'Task')); Story = $story; Mark = $mk; Deps = $deps; Plan = $pp; Scenarios = $scn; TestScenarios = $tst; ScenariosFrom = $from; BacklogScenarios = @($bScn + $bTst); ScenariosDiverge = [bool]$div; AcceptWaiver = $waiver; AcceptCommand = $acmd; Verification = $pver; Est = $est; Track = $track }
     }
+    # v3.67.5 (sprint 8 do garden): dependência de Task dividida — a T-117 saiu do quadro (virou T-117a e T-117b) e quem dependia
+    # dela ficava bloqueado para sempre. A dependência que não está no quadro e tem filhas nele (o mesmo ID + uma letra) passa a
+    # ser as filhas: só fecha quando todas fecharem.
+    $ids = @($tasks | ForEach-Object { $_.Id })
+    foreach ($t in $tasks) {
+        if (-not @($t.Deps).Count) { continue }
+        $t.Deps = @($t.Deps | ForEach-Object {
+                $d = $_
+                $kids = if ($ids -contains $d) { @() } else { @($ids | Where-Object { $_ -ne $t.Id -and $_ -match ('^' + [regex]::Escape($d) + '[a-z]$') }) }
+                if ($kids.Count) { $kids } else { $d }
+            } | Select-Object -Unique)
+    }
     return $tasks
+}
+# v3.67.5: o plano da Task quando a coluna Plano não aponta um arquivo — o caminho entre crases, se existir; senão o único
+# plan/<ID>-*.md no disco (o mesmo nome que o Get-OversizedPlan procura). '' quando não há nenhum ou há mais de um.
+function Resolve-BoardPlan([string]$S, [string]$Id, [string]$Cell) {
+    $tx = ([regex]::Match([string]$Cell, '`([^`]+)`')).Groups[1].Value.Trim()
+    if ($tx -and $tx -notmatch '^plan/?$' -and (Test-Path -LiteralPath (Join-Path $S $tx) -PathType Leaf)) { return $tx }
+    $fs = @(Get-ChildItem -LiteralPath (Join-Path $S 'plan') -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match ('^' + [regex]::Escape($Id) + '-.*\.md$') })
+    if ($fs.Count -eq 1) { return "plan/$($fs[0].Name)" }
+    return ''
 }
 # v3.67.0: a Task do SDD (Trilha `sdd`) — executada pela consolidação dos documentos vivos, nunca pelo dev.
 function Test-SddTask($Task) { return ($Task -and $Task.PSObject.Properties['Track'] -and [string]$Task.Track -eq 'sdd') }
