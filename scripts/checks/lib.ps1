@@ -1908,6 +1908,28 @@ function Get-DeferredScenarios([string]$Root) {
     }
     return $map
 }
+# Cenário provado por teste, declarado pelo QA no .scn (v3.67.4, sprint 8 do garden, H-AA): "# teste: SC-319, SC-320 — <por
+# quê>" (a forma do prompt do next) ou "# SC-319 (teste) <por quê>" (a da v3.57.7). Devolve id → @{ File; Reason }, sem os
+# ids que o .scn também define com "scenario" (a definição vale mais). Antes, o prompt mandava o QA "apontar na volta" e a
+# sessão marcar a coluna Cenários à mão: no S8 ninguém marcou, o next leu só o quadro e pediu os mesmos 8 cenários ao QA
+# três vezes. Agora a declaração do QA no próprio arquivo dele basta — Get-SprintTasks, o next e o plan.ps1 a leem daqui.
+function Get-ScnTestScenarios([string]$ScnDir) {
+    $map = [ordered]@{}; $defined = @()
+    foreach ($f in @(Get-ChildItem -Path $ScnDir -Filter '*.scn' -File -ErrorAction SilentlyContinue)) {
+        $tx = Read-Text $f.FullName
+        $defined += @([regex]::Matches($tx, '(?m)^\s*scenario\s+(\S+)') | ForEach-Object { $_.Groups[1].Value })
+        foreach ($m in [regex]::Matches($tx, '(?m)^[ \t]*#[ \t]*teste[ \t]*:[ \t]*([^\r\n]+)')) {
+            $body = $m.Groups[1].Value; $why = ''
+            $sp = [regex]::Match($body, '\s[—–-]\s'); if ($sp.Success) { $why = $body.Substring($sp.Index + $sp.Length).Trim(); $body = $body.Substring(0, $sp.Index) }
+            foreach ($s in [regex]::Matches($body, '\bSC-\d+\b')) { if (-not $map.Contains($s.Value)) { $map[$s.Value] = @{ File = $f.Name; Reason = $why } } }
+        }
+        foreach ($m in [regex]::Matches($tx, '(?m)^[ \t]*#[^\r\n]*?\b(SC-\d+)[ \t]*\((?i:teste)\)([^\r\n]*)')) {
+            if (-not $map.Contains($m.Groups[1].Value)) { $map[$m.Groups[1].Value] = @{ File = $f.Name; Reason = ($m.Groups[2].Value.Trim() -replace '^[:—–-]\s*', '') } }
+        }
+    }
+    foreach ($d in @($defined | Select-Object -Unique)) { if ($map.Contains($d)) { $map.Remove($d) } }
+    return $map
+}
 
 # Ciclo na fila de espera (v3.57.0, plugin-report do sprint 5 do garden, item 6): Edges = @{ 'T-a' = @('T-b', …) } — quem espera
 # quem (dependência do quadro ou "# aguarda" do .scn). Devolve o primeiro ciclo achado como lista fechada (T-a, T-b, T-a) ou
@@ -2223,6 +2245,9 @@ function Get-SprintTasks([string]$S) {
     $board = Read-Text (Join-Path $S 'sprint-backlog.md')
     $tdMk = [char]::ConvertFromUtf32(0x2B1C); $rdMk = [char]::ConvertFromUtf32(0x1F534)
     $tasks = @(); $sec = $null; $story = $null; $header = $null; $seen = @{}
+    # v3.67.4: o cenário que o QA declarou "(teste)" no .scn sai da lista de tela da Task (backlog e plano) e entra na de teste.
+    $scnTest = Get-ScnTestScenarios (Join-Path $S '../../quality-assurance/scenarios')
+    $toTest = { param($a, $b) @{ Scn = @($a | Where-Object { -not $scnTest.Contains($_) }); Tst = @(@($b) + @($a | Where-Object { $scnTest.Contains($_) }) | Select-Object -Unique) } }
     foreach ($line in ($board -split "`r?`n")) {
         if ($line -match '^##\s') { $sec = Get-BoardGroup $line; $story = $null; $header = $null; continue }
         if (-not $line.TrimStart().StartsWith('|')) { $header = $null; continue }
@@ -2241,6 +2266,7 @@ function Get-SprintTasks([string]$S) {
         $cenCell = & $col 'Cenários'
         $scn = @(Get-ScenarioIds $cenCell -TargetOnly)
         $tst = @(Get-ScenarioIds $cenCell | Where-Object { $scn -notcontains $_ })
+        $mv = & $toTest $scn $tst; $scn = $mv.Scn; $tst = $mv.Tst
         # v3.56.0 (H2, sprint 5 do garden #28, #33, #38, #41, #44, #50, #54): com plano legível, os cenários da Task são os do
         # plano (**Cenários:**, que o plan.ps1 confere — regra 23); o backlog vale só antes de haver plano. O cartão, o start e
         # o next mandavam rodar o accept com a lista antiga do backlog depois que o GAP tirou um cenário do plano.
@@ -2250,7 +2276,7 @@ function Get-SprintTasks([string]$S) {
             if (Test-Path -LiteralPath $pf -PathType Leaf) {
                 $ptx = Read-Text $pf
                 $ps = Get-PlanScenarios $ptx
-                if ($ps) { $scn = @($ps.Target); $tst = @($ps.Test); $from = 'plano'; if ($ps.Waived) { $waiver = [string]$ps.Reason }; if ($ps.Command) { $acmd = [string]$ps.Command } }
+                if ($ps) { $mv = & $toTest @($ps.Target) @($ps.Test); $scn = $mv.Scn; $tst = $mv.Tst; $from = 'plano'; if ($ps.Waived) { $waiver = [string]$ps.Reason }; if ($ps.Command) { $acmd = [string]$ps.Command } }
                 $pver = Get-PlanVerification $ptx   # v3.57.3: o cartão diz como a Task se verifica
             }
         }

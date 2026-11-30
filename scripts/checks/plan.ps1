@@ -325,7 +325,8 @@ try {
             $defined = @($scnTexts | ForEach-Object { [regex]::Matches($_, '(?m)^\s*scenario\s+(\S+)') } | ForEach-Object { $_.Groups[1].Value })
             # v3.57.7 (sprint 6 do garden, T-067): o plano externo citou "SC-224, SC-225…" sem o "(teste)" do quadro, e o .scn
             # os declara "# SC-224 (teste) …" em comentário. É a mesma declaração, feita pelo QA: o ID sem sufixo vale como teste.
-            $scnTest = @($scnTexts | ForEach-Object { [regex]::Matches($_, '(?m)^\s*#.*?\b([A-Z]{2,}-\d+)\s*\((?i:teste)\)') } | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+            # v3.67.4: e "# teste: SC-…, SC-… — <por quê>" (Get-ScnTestScenarios, a mesma leitura do next).
+            $scnTest = @((Get-ScnTestScenarios $scnDir).Keys)
             $byScn = @($ids | Where-Object { $defined -notcontains $_ -and $scnTest -contains $_ })
             $ids = @($ids | Where-Object { $byScn -notcontains $_ })
             $defer = Get-DeferredScenarios $Root
