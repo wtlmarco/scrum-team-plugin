@@ -174,6 +174,11 @@ Nada. A v3.67.0 não entra na virada do benchmark (`melhorias/plano-virada.md`, 
 
 **Por quê:** no S7 do garden, 14 Tasks (7,25 dos 13,5 dias) ficaram em seções que nenhum script lia; o quadro disse "8 de 8 prontas · Tudo pronto" e elas só apareceram no portão, como achado. Depois do "Tudo pronto" ainda vieram 6 rodadas do QA, uma correção e a consolidação, que o quadro não mostrava.
 
+### Addendum v3.67.5 — a coluna Plano com o link na pasta e a dependência da Task dividida (SM) — 30/11/2026
+
+**Instrução:** (stakeholder, 30/11/2026) "aplica no quadro e implementa a v3.67.5". **Classificação:** instrumento · regra (`sprint-run.md` §Plano acima de 30 KB: reapontar a dependência na divisão).
+**Por quê:** no S8 do garden, o link `(plan/)` fez o `next` pedir de novo seis planos já escritos, e quem dependia da T-117 dividida ficaria bloqueado.
+
 ### Addendum v3.67.4 — o "(teste)" do cenário é declarado pelo QA no `.scn` e levado ao quadro pelo `next`; o mesmo pedido de cenários não volta ao QA (SM + QA) — 30/11/2026
 
 **Instrução:** (stakeholder, 30/11/2026) "por qual motivo o time não se resolveu?" (o run do S8 do garden parado); depois, "faça a correção no plugin 3.67.4".
