@@ -547,23 +547,8 @@ function Invoke-ProveByTest($T, [string]$Because, [string]$By) {
         }
     }
     # A coluna Cenários do quadro, só na linha da Task.
-    $bp = Join-Path $S 'sprint-backlog.md'
     $bIds = @(@($ids) + @($T.BacklogScenarios | ForEach-Object { ([string]$_ -split '\s')[0] } | Where-Object { $_ -match '^SC-' }) | Select-Object -Unique)
-    $lk = Enter-FileLock $bp
-    try {
-        $bl = @((Read-Text $bp) -split "`r?`n"); $col = -1; $chg = $false
-        for ($i = 0; $i -lt $bl.Count; $i++) {
-            $ln = [string]$bl[$i]
-            if (-not $ln.TrimStart().StartsWith('|')) { $col = -1; continue }
-            $parts = $ln -split '(?<!\\)\|'
-            if ((Clean-Cell $parts[1]) -eq 'ID') { $col = -1; for ($k = 1; $k -lt $parts.Count; $k++) { if ((Clean-Cell $parts[$k]) -match '^Cen[áa]rios') { $col = $k; break } }; continue }
-            if ($col -lt 0 -or $col -ge $parts.Count -or $parts[1] -match '~~' -or $parts[1] -notmatch "(?<![\w-])$([regex]::Escape($T.Id))(?![\w-])") { continue }
-            $c0 = $parts[$col]; $c1 = $c0
-            foreach ($id in $bIds) { $c1 = [regex]::Replace($c1, "\b$([regex]::Escape($id))\b(?!\s*\((?i:teste)\))", "$id (teste)") }
-            if ($c1 -ne $c0) { $parts[$col] = $c1; $bl[$i] = $parts -join '|'; $chg = $true }
-        }
-        if ($chg) { [System.IO.File]::WriteAllText($bp, ($bl -join "`n"), $utf8); $lines += "quadro: coluna Cenários da $($T.Id) com (teste)" }
-    } finally { Exit-FileLock $lk $bp }
+    if (Set-BoardTestScenarios $T.Id $bIds) { $lines += "quadro: coluna Cenários da $($T.Id) com (teste)" }
     # A lista da validação do sprint.
     $dp = Join-Path $S 'device-pending.md'
     if (-not (Test-Path -LiteralPath $dp)) { [System.IO.File]::WriteAllText($dp, "# Prova no aparelho pendente — S$n`n> Gravado pelo run.ps1 prove. A Task fechou provada pelos testes do plano; o QA confere cada linha no aparelho na validação do sprint (ou registra a dívida no validation.md).`n`n| Task | Cenários | Motivo | Decidido por | Quando |`n|---|---|---|---|---|`n", $utf8) }
@@ -576,6 +561,28 @@ function Invoke-ProveByTest($T, [string]$Because, [string]$By) {
     Add-RunLog $S $n $T.Id "prova por teste: $(if ($ids.Count) { ($ids -join ', ') + ' (teste)' } else { 'nenhum cenário de tela' }); a conferência no aparelho vai à validação do sprint" "$Because — decidido por $By" "sprints/$n/device-pending.md"
     Set-AskRoute $Root ''
     return $lines
+}
+# Coluna Cenários do quadro, só na linha da Task: cada id de $Ids sem "(teste)" ganha o sufixo. $true se mudou o arquivo.
+# (Era o miolo do Invoke-ProveByTest; v3.67.4: o next também o usa para a declaração "(teste)" do QA no .scn.)
+function Set-BoardTestScenarios([string]$TaskId, [string[]]$Ids) {
+    if (-not @($Ids).Count) { return $false }
+    $bp = Join-Path $S 'sprint-backlog.md'
+    $lk = Enter-FileLock $bp
+    try {
+        $bl = @((Read-Text $bp) -split "`r?`n"); $col = -1; $chg = $false
+        for ($i = 0; $i -lt $bl.Count; $i++) {
+            $ln = [string]$bl[$i]
+            if (-not $ln.TrimStart().StartsWith('|')) { $col = -1; continue }
+            $parts = $ln -split '(?<!\\)\|'
+            if ((Clean-Cell $parts[1]) -eq 'ID') { $col = -1; for ($k = 1; $k -lt $parts.Count; $k++) { if ((Clean-Cell $parts[$k]) -match '^Cen[áa]rios') { $col = $k; break } }; continue }
+            if ($col -lt 0 -or $col -ge $parts.Count -or $parts[1] -match '~~' -or $parts[1] -notmatch "(?<![\w-])$([regex]::Escape($TaskId))(?![\w-])") { continue }
+            $c0 = $parts[$col]; $c1 = $c0
+            foreach ($id in $Ids) { $c1 = [regex]::Replace($c1, "\b$([regex]::Escape($id))\b(?!\s*\((?i:teste)\))", "$id (teste)") }
+            if ($c1 -ne $c0) { $parts[$col] = $c1; $bl[$i] = $parts -join '|'; $chg = $true }
+        }
+        if ($chg) { [System.IO.File]::WriteAllText($bp, ($bl -join "`n"), $utf8) }
+        return $chg
+    } finally { Exit-FileLock $lk $bp }
 }
 # Estimativa do que falta (v3.51.4, note.md item 11): o consumo medido do sprint (G16) por Task fechada × as Tasks abertas.
 # Piso: não inclui a sessão principal. Sem Task fechada, só o gasto até aqui.
@@ -1887,6 +1894,7 @@ try {
     $open = @($tasks | Where-Object { $_.Mark -ne $E.Done -and $_.Mark -ne $redMk })
     $doneIds = @($tasks | Where-Object { $_.Mark -eq $E.Done } | ForEach-Object { $_.Id })
     $deferred = Get-DeferredScenarios $Root
+    $scnTestMap = Get-ScnTestScenarios (Join-Path $Root '.team-project/quality-assurance/scenarios')   # v3.67.4
     $waiting = { param($sc) $deferred.ContainsKey($sc) -and $doneIds -notcontains $deferred[$sc] }
     $done = $doneIds
     # v3.57.2 (note.md item 14, ocorrência 8 do sprint 5 do garden): a Task em curso respeita o "Depende de" — a Q-S5 (primeira
@@ -1965,6 +1973,20 @@ try {
         $big = $null
         foreach ($bt in @($h.Group | Where-Object { $_.Mark -ne $E.Build -and $_.Mark -ne $E.QA })) { $bp = Get-OversizedPlan $bt; if ($bp) { $big = @{ T = $bt; P = $bp }; break } }
         if ($big) { Write-SplitAction $big.T $h.Name (Get-Ficha $Root $n $big.T.Id) $big.P; exit 0 }
+        # v3.67.4 (sprint 8 do garden, H-AA): o "(teste)" que o QA declarou no .scn ("# teste: SC-… — <por quê>") vai à coluna
+        # Cenários do quadro e ao run-log pelo próprio next — era passo à mão da sessão, que no S8 não o deu: o next leu o quadro,
+        # pediu os mesmos 8 cenários ao QA três vezes e a sessão parou o run. Get-SprintTasks já os conta como teste.
+        $synced = @()
+        foreach ($t in $h.Group) {
+            $sIds = @($t.BacklogScenarios | Where-Object { $scnTestMap.Contains([string]$_) })
+            if ($sIds.Count -and (Set-BoardTestScenarios $t.Id $sIds)) { $synced += $sIds }
+        }
+        $synced = @($synced | Select-Object -Unique)
+        if ($synced.Count) {
+            $sWhy = @($synced | ForEach-Object { $r = [string]$scnTestMap[$_].Reason; if ($r) { "${_}: $r" } else { $_ } }) -join '; '
+            Add-RunLog $S $n $h.Name "cenários provados por teste, declarados pelo QA no .scn: $($synced -join ', ') → (teste) na coluna Cenários (next)" $sWhy "quality-assurance/scenarios/$($scnTestMap[$synced[0]].File)"
+            Out "  cenários (teste) declarados pelo QA no .scn: $($synced -join ', ') — o next marcou a coluna Cenários e o run-log"
+        }
         # v3.53.2: cenário declarado "# aguarda <T-ID>" no .scn não é pedido enquanto a Task que cria os nomes não fecha.
         $missScn = if ($hasTargets) { @($h.Group | ForEach-Object { $_.Scenarios } | Where-Object { $defined -notcontains $_ -and -not (& $waiting $_) } | Select-Object -Unique) } else { @() }
         $noPlan = @($h.Group | Where-Object { -not (Get-PlanFull $_ $S) })
@@ -1975,11 +1997,32 @@ try {
             $hLab = if (Test-NoStoryGroup $h.Name) { 'dos itens sem História' } else { "da História $($h.Name)" }   # v3.67.2
             $scnName = if (Test-NoStoryGroup $h.Name) { "S$n-itens-sem-historia" } else { $h.Name }
             $critTxt = if (Test-NoStoryGroup $h.Name) { "a partir da coluna 'Critério de pronto' de cada Task da seção '## Itens sem História' de .team-project/sprints/$n/sprint-backlog.md (não há História nem critérios de aceite)" } else { "a partir dos critérios de aceite da $($h.Name) e das fichas SC-nnn" }
+            $gapPart = if (Test-NoStoryGroup $h.Name) { "S$n" } else { $h.Name }
+            $raiseCmd = "impasse.ps1 raise -Type technical -Part $gapPart -Subject cenarios-$($scnName.ToLowerInvariant()) -Origin quality-assurance -Consulted none -Text `"<o que falta (id de teste, massa de dados) e de quais cenários>`""
+            # v3.67.4 (sprint 8 do garden): o mesmo pedido de cenários, com a mesma lista, pela 2ª vez — o QA voltou sem escrever
+            # nem declarar nenhum deles. Mandar de novo não muda a volta (no S8 a sessão disparou três vezes e parou o run);
+            # o que falta é decisão de como cada cenário se prova, e ela é do Arquiteto (technical, impasse-matrix.md).
+            $prepSt = Join-Path $S "handoff/prep-scn-$scnName.json"
+            $prepSig = "$($h.Name)|$(@($missScn | Sort-Object) -join ',')"
+            $prepN = 1
+            if (Test-Path -LiteralPath $prepSt) { try { $po = Read-Text $prepSt | ConvertFrom-Json; if ([string]$po.sig -eq $prepSig) { $prepN = [int]$po.count + 1 } } catch { } }
+            $null = New-Item -ItemType Directory -Force -Path (Split-Path $prepSt)
+            [System.IO.File]::WriteAllText($prepSt, ([ordered]@{ sig = $prepSig; count = $prepN; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') } | ConvertTo-Json -Compress), $utf8)
+            if ($prepN -ge 2) {
+                Out "PRÓXIMA AÇÃO: preparo parado — o QA voltou sem escrever nem declarar $($missScn -join ', ') $hLab (o mesmo pedido pela $($prepN)ª vez) → Arquiteto"
+                Say "Preparando $(Get-RunStory $h.Name): alguns testes do app não puderam ser escritos; o arquiteto decide como cada um se prova."
+                Out "  não dispare o QA de novo com o mesmo pedido. A volta dele diz a causa de cada cenário; declare o impasse (dono: Arquiteto):"
+                Out "  $raiseCmd"
+                Out "  $(Get-AgentLine 'architect')"
+                Out "  prompt: `"/arc question — o QA não escreveu nem declarou os cenários $($missScn -join ', ') $hLab em .team-project/quality-assurance/scenarios/$scnName.scn. A causa, pela volta dele: <cole a volta do QA>. Para cada cenário, decida: (a) a Task deste sprint que cria o que falta — id de teste, ou massa de dados (o script do projeto que a carrega; a declaração em guards.json → targets.<alvo>.seeds é da sessão quando a Task fechar) —, gravado no plano dela ou na ficha (R9), e o QA declara '# aguarda <T-ID>: SC-…'; ou (b) a prova por teste, e o QA declara '# teste: SC-… — <por quê>'. Não escreva o .scn nem código. Volte em até 15 linhas, uma linha por cenário.`""
+                Out "  depois: QA aplica a decisão no .scn (uma linha por cenário) e run.ps1 next; impasse.ps1 close quando o .scn estiver em dia"
+                exit 0
+            }
             Out "PRÓXIMA AÇÃO: preparo da construção — cenários executáveis $hLab (QA)"
             Say "Preparando $(Get-RunStory $h.Name): a qualidade está escrevendo os testes do app antes da construção."
             Out "  $(Get-AgentLine 'quality-assurance')"
-            Out "  prompt: `"Escreva os cenários executáveis $($missScn -join ', ') em .team-project/quality-assurance/scenarios/$scnName.scn, na linguagem do accept.ps1 (cabeçalho do script), $critTxt. Use só os identificadores de teste do contrato; cada cenário com ao menos um assert-*. Cenário cujos identificadores nascem numa Task deste sprint: declare no .scn a linha '# aguarda <T-ID>: SC-…' em vez de escrevê-lo (o next o pede depois que ela fechar). Cenário que não se prova na tela (serviço, render, processo, gate, ação irreversível): aponte na volta como '(teste)' — a sessão marca na coluna Cenários e registra no run-log, sem formulário. Identificador que falta e nenhuma Task do sprint cria: 🔺 GAP. Confira com accept.ps1 -ParseOnly; não rode o app. Volte em até 15 linhas.`""
-            Out "  depois: run.ps1 next"
+            Out "  prompt: `"Escreva os cenários executáveis $($missScn -join ', ') em .team-project/quality-assurance/scenarios/$scnName.scn, na linguagem do accept.ps1 (cabeçalho do script), $critTxt. Use só os identificadores de teste do contrato; cada cenário com ao menos um assert-*. Cenário cujos identificadores nascem numa Task deste sprint: declare no .scn a linha '# aguarda <T-ID>: SC-…' em vez de escrevê-lo (o next o pede depois que ela fechar). Cenário que não se prova na tela (serviço, render, processo, gate, ação irreversível): declare no .scn a linha '# teste: SC-…, SC-… — <por quê>' (o next marca a coluna Cenários e o run-log; não basta dizer na volta). Cada cenário pedido sai em uma das três formas: scenario, '# aguarda' ou '# teste:'. Identificador de teste ou massa de dados (seed) que falta e nenhuma Task do sprint cria: 🔺 GAP — diga na volta o que falta e para quais cenários. Confira com accept.ps1 -ParseOnly; não rode o app. Volte em até 15 linhas.`""
+            Out "  depois: run.ps1 next; com 🔺 GAP na volta do QA, antes: $raiseCmd"
             exit 0
         }
         # v3.53 (note.md itens 7 e 8): Task com ficha no breakdown ganha um Arquiteto próprio, que abre só a ficha, o template

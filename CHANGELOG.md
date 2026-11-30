@@ -13,6 +13,24 @@
 
 ---
 
+## v3.67.4 — 2026-11-30
+**Branch:** `fix/v3.67.4` a partir de `develop` (`1b0a9ea`) · **Origem:** pedido do stakeholder (30/11): "veja no projeto garden um problema que parou a execução e me acionou — por qual motivo o time não se resolveu?"; depois, "faça a correção no plugin 3.67.4" · **Processo:** addendum v3.67.4 (preparo da construção · matriz de impasses)
+
+**O caso.** No sprint 8 do garden, a T-112 fechou e o `run.ps1 next` pediu ao QA os cenários executáveis da H-AA. O QA respondeu certo: 7 cenários esperam as Tasks que criam os ids (`# aguarda`), 8 se provam por teste de serviço, migração ou render, e a massa `lote-saldo` (lote com 40 brotadas) não existe e nenhuma Task a cria. Os 8 de teste ficaram num comentário do `.scn` ("Fora do .scn … apontados como (teste)"), porque o prompt mandava "apontar na volta" para a sessão marcar a coluna Cenários à mão. A sessão não marcou, e o `next`, que lê só o quadro e as definições `scenario`, pediu os mesmos 8 cenários ao QA. Foram três disparos em dois minutos; depois a sessão parou o run e perguntou ao stakeholder se encaminhava a massa que falta ao Arquiteto ou rodava o `impasse.ps1 raise`, cujo tipo ela não sabia.
+
+- **A declaração `(teste)` é do QA, no `.scn`** (`lib.ps1` `Get-ScnTestScenarios`): `# teste: SC-…, SC-… — <por quê>`, ou a forma da v3.57.7 (`# SC-nnn (teste) …`). Um id que o `.scn` também define com `scenario` continua sendo de tela.
+- **`Get-SprintTasks`** passa o cenário declarado para a lista de teste da Task, no quadro e no plano. O `next`, o cartão e o `accept -Only` deixam de pedi-lo na tela.
+- **O `next` marca o quadro e o run-log** (`run.ps1`, `Set-BoardTestScenarios`, que agora também serve ao `prove`): ao preparar a História, põe `(teste)` na coluna Cenários de cada Task que cita o id e grava uma linha no run-log com o porquê de cada cenário. Depois de marcado, não grava de novo.
+- **O mesmo pedido de cenários não volta ao QA** (`handoff/prep-scn-<História>.json`): na 2ª vez com a mesma lista, o `next` não manda o QA de novo. Imprime o `impasse.ps1 raise -Type technical` pronto e o disparo do Arquiteto (`/arc question`), que decide, por cenário, a Task que cria o que falta (`# aguarda`) ou a prova por teste (`# teste:`).
+- **O prompt do QA** pede uma das três formas para cada cenário (`scenario`, `# aguarda`, `# teste:`) e trata como 🔺 GAP a massa de dados que nenhuma Task cria, como já fazia com o id de teste. O `depois:` traz o `raise` para quando a volta tiver GAP.
+- **`plan.ps1` (regra 23)** lê a declaração pela mesma função, então o `# teste:` vale no plano também.
+- Documentos: `roles/quality-assurance/README.md`, `sprint-run.md` (passo 1), `impasse-matrix.md` (a linha do `(teste)` e uma linha nova, a massa ou o id que nenhuma Task cria → `technical`, Arquiteto).
+
+**Prova de campo (cópia do `.team-project` do garden, no estado em que parou):** a 1ª chamada pede ao QA com o texto novo; a 2ª, com a mesma lista, vai ao Arquiteto com o `raise`; com as linhas `# teste:` no `.scn`, o `next` marca as 8 ids nas 6 Tasks, grava o run-log e segue aos planos da H-AA.
+
+**Testes:** 5 casos novos (`v3.67.4: …`) em `run-check-tests.ps1`: o `# teste:` no `plan.ps1`, o prompt novo, o pedido repetido que vai ao Arquiteto, a marca no quadro e no run-log, e o `next` seguinte que não repete a linha.
+
+---
 ## v3.67.3 — 2026-11-29
 **Branch:** `fix/v3.67.3` a partir de `develop` (`4f487a6`) · **Origem:** pedido do stakeholder (29/11): "no garden aparecem diversos erros PreToolUse:AskUserQuestion hook error"; depois, a análise do `plugin-report.md` do sprint 7 do garden ("inclua 1, 2, 3 e 5") e o formulário de decisões do mesmo dia · **Processo:** addendum v3.67.3 (R34 · margem do R7 · passo 11 da Planning)
 
