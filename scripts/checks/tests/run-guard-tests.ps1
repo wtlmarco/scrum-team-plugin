@@ -936,6 +936,30 @@ $cases = @(
        Check = { $u = @(Get-Content -LiteralPath (Join-Path $proj '.team-project/usage.jsonl') -Encoding UTF8 | Where-Object { $_ -match 'wrk0000002' } | ConvertFrom-Json)[0]
                  (@($u.works) -join ',') -eq 'T-049' }
        Payload = @{ hook_event_name = 'SubagentStop'; agent_id = 'wrk0000002'; agent_type = 'team:architect'; transcript_path = (Join-Path $tmp 'transcripts/sess5.jsonl') } },
+    # ---------- v3.67.6 (garden S8): o /clear com o agente em voo, a História com letras, o ID em nome de arquivo, sem corte em 12 ----------
+    @{ Name = 'G16 v3.67.6: transcrição copiada na sessão nova (/clear em voo) — o pedido e as chamadas vêm da cópia da sessão antiga, sem contar duas vezes'; Script = 'subagent-stop.ps1'; Expect = 0
+       Setup = { $a = Join-Path $tmp 'transcripts/sessA676/subagents'; $b = Join-Path $tmp 'transcripts/sessB676/subagents'; New-Item -ItemType Directory -Force $a, $b | Out-Null
+                 $c1 = '{"type":"assistant","timestamp":"2026-11-30T14:49:00Z","message":{"id":"k1","model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5}}}'
+                 $c2 = '{"type":"assistant","timestamp":"2026-11-30T14:55:00Z","message":{"id":"k2","model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5}}}'
+                 Set-Content -LiteralPath (Join-Path $a 'agent-clr0000001.jsonl') @('{"type":"user","timestamp":"2026-11-30T14:48:47Z","message":{"role":"user","content":"Escreva os Planos de Implementação de T-117, T-118 (História H-AA)"}}', $c1) -Encoding UTF8
+                 (Get-Item -LiteralPath (Join-Path $a 'agent-clr0000001.jsonl')).LastWriteTime = (Get-Date).AddMinutes(-10)
+                 Set-Content -LiteralPath (Join-Path $b 'agent-clr0000001.jsonl') @($c1, $c2) -Encoding UTF8 }
+       Check = { $u = @(Get-Content -LiteralPath (Join-Path $proj '.team-project/usage.jsonl') -Encoding UTF8 | Where-Object { $_ -match 'clr0000001' } | ConvertFrom-Json)
+                 $u.Count -eq 1 -and $u[0].work -eq 'T-117' -and (@($u[0].works) -join ',') -eq 'T-117,T-118' -and [int]$u[0].calls -eq 2 -and [string]$u[0].start -like '2026-11-30T*:49:00' }
+       Payload = @{ hook_event_name = 'SubagentStop'; agent_id = 'clr0000001'; agent_type = 'team:architect'; transcript_path = (Join-Path $tmp 'transcripts/sessB676.jsonl') } },
+    @{ Name = 'G16 v3.67.6: História com letras é o item; S<n> em nome de arquivo (scenarios/S8-itens.scn, decisions/S8.md) não é o portão'; Script = 'subagent-stop.ps1'; Expect = 0
+       Setup = { $sd = Join-Path $tmp 'transcripts/sessC676/subagents'; New-Item -ItemType Directory -Force $sd | Out-Null
+                 Set-Content -LiteralPath (Join-Path $sd 'agent-hst0000001.jsonl') @('{"type":"user","timestamp":"2026-11-30T10:00:00Z","message":{"role":"user","content":"Leia .team-project/quality-assurance/scenarios/S8-itens-sem-historia.scn e architect/decisions/S8.md; escreva os cenários da H-AA"}}', '{"type":"assistant","timestamp":"2026-11-30T10:01:00Z","message":{"id":"h1","model":"claude-sonnet-5-5","usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5}}}') -Encoding UTF8 }
+       Check = { $u = @(Get-Content -LiteralPath (Join-Path $proj '.team-project/usage.jsonl') -Encoding UTF8 | Where-Object { $_ -match 'hst0000001' } | ConvertFrom-Json)[0]
+                 $u.work -eq 'H-AA' -and [int]$u.gate_round -eq 0 }
+       Payload = @{ hook_event_name = 'SubagentStop'; agent_id = 'hst0000001'; agent_type = 'team:quality-assurance'; transcript_path = (Join-Path $tmp 'transcripts/sessC676.jsonl') } },
+    @{ Name = 'G16 v3.67.6: rodada que cita 13 Tasks grava as 13 (o corte em 12 deixava a última sem custo)'; Script = 'subagent-stop.ps1'; Expect = 0
+       Setup = { $sd = Join-Path $tmp 'transcripts/sessD676/subagents'; New-Item -ItemType Directory -Force $sd | Out-Null
+                 $ids = (103..115 | ForEach-Object { "T-$_" }) -join ', '
+                 Set-Content -LiteralPath (Join-Path $sd 'agent-cut0000001.jsonl') @(('{"type":"user","timestamp":"2026-11-30T10:00:00Z","message":{"role":"user","content":"Escreva os Planos de Implementação de ' + $ids + '"}}'), '{"type":"assistant","timestamp":"2026-11-30T10:01:00Z","message":{"id":"q1","model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5}}}') -Encoding UTF8 }
+       Check = { $u = @(Get-Content -LiteralPath (Join-Path $proj '.team-project/usage.jsonl') -Encoding UTF8 | Where-Object { $_ -match 'cut0000001' } | ConvertFrom-Json)[0]
+                 @($u.works).Count -eq 13 -and @($u.works)[-1] -eq 'T-115' }
+       Payload = @{ hook_event_name = 'SubagentStop'; agent_id = 'cut0000001'; agent_type = 'team:architect'; transcript_path = (Join-Path $tmp 'transcripts/sessD676.jsonl') } },
     # ---------- v3.52 — orquestrador enxuto: ponto seguro (G20), espera da sessão (G22), ritual em sessão nova (G21) ----------
     @{ Name = 'G20 ponto seguro (.safe-point, Task recém-fechada): libera sem apagar o .active-run'; Script = 'stop.ps1'; Expect = 0
        Setup = { Remove-Item -LiteralPath (Join-Path $proj '.team-project/.usage-limit'), (Join-Path $proj '.team-project/.active-agents') -Force -ErrorAction SilentlyContinue

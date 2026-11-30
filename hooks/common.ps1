@@ -436,9 +436,20 @@ function Test-AgentOnlyWaiting([string]$ProjectDir, $Agent) {
     foreach ($k in $kids) { if ($rounds.ContainsKey([string]$k)) { try { $t = [datetime]::Parse([string]$rounds[[string]$k].ts); if (-not $last -or $t -gt $last) { $last = $t; $lastW = [bool]$rounds[[string]$k].waiting } } catch { } } }
     return $lastW
 }
+# ID de trabalho num texto (descrição ou prompt de agente): Task, Correção do portão, achado, F-ID, bloco, História ou portão.
+# v3.67.6 (sprint 8 do garden): a História com letras (H-AA, H-D) não casava com H-\d+ — as rodadas da H-AA foram a "n/a" —,
+# e o ID no nome de um arquivo (scenarios/S8-itens-sem-historia.scn, decisions/S8.md, plan/T-108-texto.md) virava o item
+# da rodada — a pasta com o ID (proof/S6/round-2/) segue valendo: a escrita de cenários dos itens sem História foi contada como validação do sprint (S8).
+$script:WorkIdRe = '(?<![\w-])(Q-S\d+[a-z]?|T-\d+[a-z]?|S\d+-F\d+|F-\d+|B-\d+|H-(?:\d+|[A-Z]{1,3})|S\d+)(?![\w]|-[a-z]|\.\w)'
+function Get-TextWorkId([string]$Text) {
+    if (-not $Text) { return '' }
+    $m = [regex]::Match($Text, $script:WorkIdRe)
+    if ($m.Success) { return $m.Value }
+    return ''
+}
 function Add-ActiveAgent([string]$ProjectDir, [string]$Type, [string]$Description, [string]$Session = '', [string]$Parent = '') {
     # v3.52.2 (note.md item 15): Q-S<n> (correção do portão) também é item de trabalho.
-    $work = ''; $wm = [regex]::Match($Description, '(?<![\w-])(Q-S\d+[a-z]?|T-\d+[a-z]?|S\d+-F\d+|F-\d+|B-\d+|H-\d+|S\d+)(?![\w])'); if ($wm.Success) { $work = $wm.Value }
+    $work = Get-TextWorkId $Description
     $now = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
     # v3.52.2 (note.md itens 2-4): sem "bg" (todo agente é assíncrono); session = sessão que disparou, parent = agente que disparou.
     # v3.53.1: host_pid/host_start = o processo do Claude Code que hospeda o agente (Get-HostProcess).
@@ -476,11 +487,10 @@ function Update-ActiveAgent([string]$ProjectDir, [string]$AgentId, [string]$Type
                 elseif (@($r.children) -contains $AgentId) { $parent = [string]$r.agent_id }
             }
             if ($null -eq $desc) { return }   # agente que nunca parou: o registro dele não é deste hook
-            $wm = [regex]::Match($desc, '(?<![\w-])(Q-S\d+[a-z]?|T-\d+[a-z]?|S\d+-F\d+|F-\d+|B-\d+|H-\d+|S\d+)(?![\w])')
             if (-not $hpRead) { $hp = Get-HostProcess; $hpRead = $true }
             $now = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
             $l += [pscustomobject][ordered]@{ type = $Type; description = "$desc (retomado)"; desde = $now; session = $Session; parent = $parent; agent_id = $AgentId
-                work = $(if ($wm.Success) { $wm.Value } else { '' }); last = ''; at = $now
+                work = (Get-TextWorkId $desc); last = ''; at = $now
                 host_pid = $(if ($hp) { $hp.pid } else { 0 }); host_start = $(if ($hp) { $hp.start } else { '' }) }
             $ix = $l.Count - 1
         }
@@ -613,6 +623,25 @@ function Get-AgentTranscript([object]$HookInput) {
     $cand = Join-Path $dir "subagents/agent-$id.jsonl"
     if (Test-Path -LiteralPath $cand) { return $cand }
     return $null
+}
+# v3.67.6 (sprint 8 do garden, 30/11 11:51): o /clear com um agente em voo troca a sessão, e o Claude Code segue gravando a
+# transcrição do agente numa cópia na pasta da sessão nova — sem o pedido (a primeira mensagem ficou na pasta da sessão
+# antiga) e sem as chamadas de antes do /clear. A G16 lia só a cópia: o Arquiteto dos planos da H-AA (21,5 mi) ficou sem item
+# ("n/a") e com o início errado. Devolve as transcrições do mesmo agente nas outras pastas de sessão do projeto, a mais antiga
+# primeiro, e a dada por último; quem lê dedup as chamadas pelo id da mensagem.
+function Get-AgentTranscriptChain([string]$Transcript, [string]$AgentId) {
+    $out = @()
+    if (-not $Transcript) { return $out }
+    try {
+        $projDir = Split-Path (Split-Path (Split-Path $Transcript))
+        $name = [System.IO.Path]::GetFileName($Transcript)
+        if ($projDir -and $AgentId -and (Test-Path -LiteralPath $projDir)) {
+            $full = [System.IO.Path]::GetFullPath($Transcript)
+            $out = @(Get-ChildItem -Path (Join-Path $projDir "*\subagents\$name") -File -ErrorAction SilentlyContinue |
+                Where-Object { [System.IO.Path]::GetFullPath($_.FullName) -ne $full } | Sort-Object LastWriteTime | ForEach-Object { $_.FullName })
+        }
+    } catch { $out = @() }
+    return @($out + $Transcript)
 }
 # v3.53.1 (G23): contexto da última chamada ao modelo (entrada + cache gravado + cache lido), lido só no fim do transcript
 # (até 256 KB) — o hook roda a cada comando do dev e não pode reler o arquivo inteiro. 0 = sem chamada legível.

@@ -166,9 +166,44 @@ function Select-LiveAgents($Agents, [string]$Id) {
     if ($w -and -not ($w.PSObject.Properties['Detached'] -and $w.Detached)) { return $list }
     return @($list | Where-Object { -not (Test-AgentOnlyWaiting $Root $_) })
 }
+# v3.67.6 (sprint 8 do garden, 30/11 11:48–12:22): o /clear com o Arquiteto dos planos da H-AA em voo, e o next da sessão nova
+# mandou escrever os mesmos planos — dois Arquitetos nos mesmos arquivos por 30 min (21,5 mi + 32,4 mi). O next só olhava
+# executor e dev vivos da Task; o preparo (cenários do QA, planos e divisão do Arquiteto) não olhava ninguém. Agente do
+# preparo = QA ou Arquiteto disparado pela sessão (sem pai: o do executor é GAP de Task em construção), de qualquer sessão,
+# com o item do grupo (a História, uma Task dela, o portão S<n>) ou sem item legível na descrição.
+function Get-AgentKey($A) { if ([string]$A.agent_id) { return [string]$A.agent_id }; return "$(([string]$A.type) -replace '^.*:', '')@$([string]$A.desde)" }
+function Get-PrepLiveAgent([string[]]$Ids) {
+    $live = @(Get-LiveAgents $Root '*' | Where-Object {
+            (([string]$_.type -replace '^.*:', '') -in 'architect', 'quality-assurance') -and
+            -not ($_.PSObject.Properties['parent'] -and [string]$_.parent) -and
+            (-not [string]$_.work -or $Ids -contains [string]$_.work) })
+    if (-not $live.Count) { return $null }
+    return @($live | Sort-Object { [string]$_.at } -Descending)[0]
+}
+function Get-AgentWaitText($A) {
+    return "$(([string]$A.type) -replace '^.*:', '') vivo — $([string]$A.description) (última ação $(if ($A.last) { $A.last } else { 'disparado' }) há $([int]((Get-AgentIdleHours $A) * 60)) min$(if ($A.host_pid) { ", processo $($A.host_pid)" }))"
+}
+# Com agente do preparo vivo: a PRÓXIMA AÇÃO é esperar (exit 3), com o watcher; a sonda (wait) segue o agente pela chave.
+function Assert-NoPrepAgent([string[]]$Ids, [string]$What, [string]$Story) {
+    $a = Get-PrepLiveAgent $Ids
+    if (-not $a) { return }
+    $agTxt = Get-AgentWaitText $a
+    Out "PRÓXIMA AÇÃO: esperar — $What já está com o $agTxt. Não dispare outro QA nem Arquiteto: seriam duas instâncias escrevendo os mesmos arquivos. Dispare o watcher (abaixo) e encerre o turno; a volta do agente (se é desta sessão) ou o aviso do watcher reabre a sessão. Se a sessão dele foi fechada, o registro deixa de valer depois de 20 min sem sinal de vida e o next segue."
+    Say "Preparando $(Get-RunStory $Story): o time já está trabalhando nisso; esperando terminar."
+    Out (Get-WatcherLine "$(([string]$a.type) -replace '^.*:', '') $(Get-AgentKey $a)")
+    Set-NextVerdict $Root 'esperar' "agente:$(Get-AgentKey $a)" "agente do preparo: $agTxt"
+    exit 3
+}
 function Get-WaitState {
     $nv = Get-Marker $Root '.next-verdict'
     $tk = if ($nv) { [string]$nv.task } else { '' }
+    # v3.67.6: a espera do preparo segue um agente (QA ou Arquiteto), não uma Task.
+    if ($tk -like 'agente:*') {
+        $key = $tk.Substring(7)
+        $a = @(Get-LiveAgents $Root '*' | Where-Object { (Get-AgentKey $_) -eq $key }) | Select-Object -First 1
+        if ($a) { return @{ Code = 3; Text = "wait: vivo — $(Get-AgentWaitText $a)" } }
+        return @{ Code = 0; Text = "wait: terminou — o agente do preparo ($key) não está mais em voo; a sessão roda run.ps1 next" }
+    }
     # v3.65.8: sem Task, o next não registrou espera — se registrou uma AÇÃO ("agir"), a linha diz isso; "terminou" sozinho
     # parecia dizer que a medição acabou (garden S6, 19:30).
     if (-not $tk) {
@@ -1955,10 +1990,12 @@ try {
     $extDeps = { param($g) @($g.Group | ForEach-Object { $_.Deps } | Where-Object { $d = $_; $done -notcontains $d -and -not @($g.Group | Where-Object { $_.Id -eq $d }).Count -and @($open | Where-Object { $_.Id -eq $d }).Count }) }
     $stories = @(@($stories | Where-Object { -not @(& $extDeps $_).Count }) + @($stories | Where-Object { @(& $extDeps $_).Count }))
     foreach ($h in $stories) {
+        $hIds = @(@($h.Group | ForEach-Object { [string]$_.Id }) + [string]$h.Name + "S$n")   # v3.67.6: o item do agente do preparo
         # v3.52.2 (C5): a correção do portão (Q-S<n>) não escreve cenário novo — o plano de correção sai dos achados.
         if ($h.Name -eq $script:GateStory) {
             $noPlan = @($h.Group | Where-Object { -not (Get-PlanFull $_ $S) })
             if (-not $noPlan.Count) { $prepared += $h.Name; if (@($h.Group | Where-Object { @(& $blockers $_).Count -eq 0 }).Count) { break }; continue }
+            Assert-NoPrepAgent $hIds 'o plano de correção do portão' $h.Name
             foreach ($t in @($noPlan | Where-Object { $_.Mark -eq $todoMk })) { $mo = Set-Mark $t.Id 'plan' 'Arquiteto · plano de correção (run.ps1 next)'; if ($mo) { Out "  $mo" } }
             Out "PRÓXIMA AÇÃO: plano de correção do portão — $(($noPlan | ForEach-Object { $_.Id }) -join ', ') (Arquiteto)"
             Say 'A revisão final pediu ajustes; o arquiteto está planejando as correções.'
@@ -1972,7 +2009,7 @@ try {
         # preparo; a que está em construção segue.
         $big = $null
         foreach ($bt in @($h.Group | Where-Object { $_.Mark -ne $E.Build -and $_.Mark -ne $E.QA })) { $bp = Get-OversizedPlan $bt; if ($bp) { $big = @{ T = $bt; P = $bp }; break } }
-        if ($big) { Write-SplitAction $big.T $h.Name (Get-Ficha $Root $n $big.T.Id) $big.P; exit 0 }
+        if ($big) { Assert-NoPrepAgent $hIds "o preparo $(if (Test-NoStoryGroup $h.Name) { 'dos itens sem História' } else { "da História $($h.Name)" })" $h.Name; Write-SplitAction $big.T $h.Name (Get-Ficha $Root $n $big.T.Id) $big.P; exit 0 }
         # v3.67.4 (sprint 8 do garden, H-AA): o "(teste)" que o QA declarou no .scn ("# teste: SC-… — <por quê>") vai à coluna
         # Cenários do quadro e ao run-log pelo próprio next — era passo à mão da sessão, que no S8 não o deu: o next leu o quadro,
         # pediu os mesmos 8 cenários ao QA três vezes e a sessão parou o run. Get-SprintTasks já os conta como teste.
@@ -1991,6 +2028,8 @@ try {
         $missScn = if ($hasTargets) { @($h.Group | ForEach-Object { $_.Scenarios } | Where-Object { $defined -notcontains $_ -and -not (& $waiting $_) } | Select-Object -Unique) } else { @() }
         $noPlan = @($h.Group | Where-Object { -not (Get-PlanFull $_ $S) })
         if ($missScn.Count -or $noPlan.Count) {
+            # v3.67.6: antes do contador do pedido repetido de cenários e de qualquer disparo — o agente em voo ainda vai escrever.
+            Assert-NoPrepAgent $hIds "o preparo $(if (Test-NoStoryGroup $h.Name) { 'dos itens sem História' } else { "da História $($h.Name)" })" $h.Name
             foreach ($t in @($h.Group | Where-Object { $_.Mark -eq $todoMk })) { $mo = Set-Mark $t.Id 'plan' 'Arquiteto · preparo (run.ps1 next)'; if ($mo) { Out "  $mo" } }
         }
         if ($missScn.Count) {

@@ -174,6 +174,11 @@ Nada. A v3.67.0 não entra na virada do benchmark (`melhorias/plano-virada.md`, 
 
 **Por quê:** no S7 do garden, 14 Tasks (7,25 dos 13,5 dias) ficaram em seções que nenhum script lia; o quadro disse "8 de 8 prontas · Tudo pronto" e elas só apareceram no portão, como achado. Depois do "Tudo pronto" ainda vieram 6 rodadas do QA, uma correção e a consolidação, que o quadro não mostrava.
 
+### Addendum v3.67.6 — o preparo espera o agente em voo, e a medição acha o item da rodada (SM) — 30/11/2026
+
+**Instrução:** (stakeholder, 30/11/2026) "faz a v3.67.6 com os itens 1 a 3". **Classificação:** instrumento · regra (`sprint-run.md` §Disparo e espera, item 4).
+**Por quê:** no S8 do garden, o `/clear` com o Arquiteto em voo levou a um segundo Arquiteto nos mesmos planos (21,5 mi), e a medição deixou 22,9 mi em "n/a".
+
 ### Addendum v3.67.5 — a coluna Plano com o link na pasta e a dependência da Task dividida (SM) — 30/11/2026
 
 **Instrução:** (stakeholder, 30/11/2026) "aplica no quadro e implementa a v3.67.5". **Classificação:** instrumento · regra (`sprint-run.md` §Plano acima de 30 KB: reapontar a dependência na divisão).
