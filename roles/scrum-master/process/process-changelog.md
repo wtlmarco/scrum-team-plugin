@@ -174,6 +174,18 @@ Nada. A v3.67.0 não entra na virada do benchmark (`melhorias/plano-virada.md`, 
 
 **Por quê:** no S7 do garden, 14 Tasks (7,25 dos 13,5 dias) ficaram em seções que nenhum script lia; o quadro disse "8 de 8 prontas · Tudo pronto" e elas só apareceram no portão, como achado. Depois do "Tudo pronto" ainda vieram 6 rodadas do QA, uma correção e a consolidação, que o quadro não mostrava.
 
+### Addendum v3.67.4 — o "(teste)" do cenário é declarado pelo QA no `.scn` e levado ao quadro pelo `next`; o mesmo pedido de cenários não volta ao QA (SM + QA) — 30/11/2026
+
+**Instrução:** (stakeholder, 30/11/2026) "por qual motivo o time não se resolveu?" (o run do S8 do garden parado); depois, "faça a correção no plugin 3.67.4".
+**Classificação:** instrumento (`run.ps1 next`, `lib.ps1`, `plan.ps1`) · regra (a declaração `(teste)` do QA; a rota do pedido repetido e da massa que nenhuma Task cria).
+
+| Documento | Seção | Mudança |
+|---|---|---|
+| `roles/quality-assurance/README.md` | Preparo | `# teste: SC-… — <por quê>` no `.scn`; cada cenário sai como `scenario`, `# aguarda` ou `# teste:` |
+| `process/sprint-run.md` | Passo 1 | O `next` leva a declaração ao quadro e ao run-log; o pedido repetido vai ao Arquiteto (`raise -Type technical`) |
+| `process/impasse-matrix.md` | Situações | Massa de dados ou id que nenhuma Task cria → `technical`, Arquiteto |
+
+**Por quê:** no S8, o QA classificou 8 cenários da H-AA como teste num comentário do `.scn`, e a marca na coluna Cenários era passo à mão da sessão, que não o deu. O `next` pediu os mesmos cenários três vezes, e a sessão parou e perguntou ao stakeholder.
 ### Addendum v3.67.3 — a pendência do stakeholder vai à §7 pelo script, a recusa da G3 diz como corrigir, e a margem do R7 lê a isenção do arquivo certo (SM) — 29/11/2026
 
 **Instrução:** (stakeholder, sessão do plugin, 29/11/2026) "verifique pq no garden usando o plugin aparece diversos erros PreToolUse:AskUserQuestion hook error"; com o diagnóstico, "faça 1, 2 e 3" (a recusa que aponta a linha fora da §7, o script que grava a pendência, e levar para a §7 as linhas do garden que estavam fora dela).

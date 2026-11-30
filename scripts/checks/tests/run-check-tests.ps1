@@ -982,6 +982,30 @@ Check 'v3.57.7 regra 23: ID sem "(teste)" no plano, declarado "(teste)" no .scn 
 Put $p $pl ([System.IO.File]::ReadAllText((Join-Path $p $pl), $utf8).Replace('SC-014, SC-016, SC-015', 'SC-014, SC-016, SC-015, SC-099'))
 $r = Invoke-Check 'plan.ps1' @('-Plan', $pl, '-Root', $p)
 Check 'v3.57.7 regra 23: ID sem definição nem declaração (teste) no .scn continua reprovando' $r 1 @('\| cenários \| falhou.*sem definição nos \.scn: SC-099 \|')
+# v3.67.4 (sprint 8 do garden, H-AA): a declaração "# teste: SC-… — <por quê>" do QA no .scn basta — o plan.ps1 a aceita.
+Put $p '.team-project/quality-assurance/scenarios/H-014.scn' "# aguarda T-041: SC-016`n# teste: SC-015 — total do export, teste de serviço`nscenario SC-014 Exporta`nlaunch`nassert-exists x`n"
+Put $p $pl ([System.IO.File]::ReadAllText((Join-Path $p $pl), $utf8).Replace(', SC-099', ''))
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl, '-Root', $p)
+Check 'v3.67.4 regra 23: "# teste: SC-015 — …" no .scn vale como a declaração (teste)' $r 0 @('\| cenários \| ok.*SC-015 declarados \(teste\) no \.scn')
+
+# 5d1c. v3.67.4 (sprint 8 do garden): o next leva o "(teste)" do .scn ao quadro e ao run-log, e não repete o mesmo pedido ao QA.
+$p = Join-Path $tmp 'cenarios-teste'; New-Project $p
+Put $p '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x" } } }'
+$sb = Join-Path $p '.team-project/sprints/1/sprint-backlog.md'
+$rl = Join-Path $p '.team-project/sprints/1/run-log.md'
+Edit-File $sb 'SC-014 (novo)' 'SC-014 (novo) · SC-015 · SC-017'
+Put $p '.team-project/quality-assurance/scenarios/H-014.scn' "scenario SC-014 Exporta`nlaunch`nassert-exists x`n"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+Check 'v3.67.4: o pedido ao QA manda declarar "# teste:" no .scn e traz o raise pronto para o 🔺 GAP' $r 0 @('cenários executáveis da História H-014', 'SC-015, SC-017', "# teste: SC-…, SC-… — <por quê>", 'impasse\.ps1 raise -Type technical -Part H-014 -Subject cenarios-h-014 -Origin quality-assurance')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+Check 'v3.67.4: o mesmo pedido pela 2ª vez não volta ao QA — vai ao Arquiteto com o raise' $r 0 @('preparo parado — o QA voltou sem escrever nem declarar SC-015, SC-017', 'não dispare o QA de novo', 'impasse\.ps1 raise -Type technical -Part H-014', 'team:architect', "# aguarda <T-ID>: SC-…", '^(?![\s\S]*team:quality-assurance)')
+Put $p '.team-project/quality-assurance/scenarios/H-014.scn' "# teste: SC-015 — total do export, serviço`n# SC-017 (teste) render real em três tamanhos de letra`nscenario SC-014 Exporta`nlaunch`nassert-exists x`n"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+$bt = [System.IO.File]::ReadAllText($sb, $utf8); $lt = if (Test-Path -LiteralPath $rl) { [System.IO.File]::ReadAllText($rl, $utf8) } else { '' }
+Check 'v3.67.4: com a declaração no .scn, o next marca (teste) no quadro e no run-log e segue aos planos' @{ Code = $r.Code; Out = $r.Out + "`nQUADRO: " + $(if ($bt -match 'SC-015 \(teste\) · SC-017 \(teste\)') { 'marcado' } else { 'sem marca' }) + "`nLOG: " + $lt } 0 @('cenários \(teste\) declarados pelo QA no \.scn: SC-015, SC-017', 'planos da História H-014', 'QUADRO: marcado', 'LOG:[\s\S]*H-014 \| cenários provados por teste, declarados pelo QA no \.scn: SC-015, SC-017[^|]*\| SC-015: total do export, serviço; SC-017: render real')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+$lt2 = [System.IO.File]::ReadAllText($rl, $utf8)
+Check 'v3.67.4: o next seguinte não repete a marca nem a linha do run-log' @{ Code = $r.Code; Out = $r.Out + "`nLINHAS=" + ([regex]::Matches($lt2, 'declarados pelo QA no \.scn')).Count } 0 @('planos da História H-014', 'LINHAS=1\b', '^(?![\s\S]*o next marcou a coluna)')
 
 # 5d2. v3.53 (note.md itens 7 e 8): Task com ficha no breakdown → um Arquiteto por Task, que abre só o recorte da ficha.
 $p = Join-Path $tmp 'ficha'; New-Project $p
