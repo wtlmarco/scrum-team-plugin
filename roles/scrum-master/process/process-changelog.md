@@ -106,7 +106,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 ---
 
-## v3.67 — Uma entrada só para o que o stakeholder pede: o `/po analyze` grava a análise e cria as Histórias, a evolução vai direto ao sprint, a mudança estrutural passa pelo ② e o SDD muda na Task do SDD (SM + PO + Arquiteto + UX) — 27/11/2026
+## v3.67 — Uma entrada só para o que o stakeholder pede: o `/po analyze` grava a análise e cria as Histórias, a evolução vai direto ao sprint, a mudança estrutural passa pelo ② e o SDD muda na Task do SDD (SM + PO + Arquiteto + UX + QA) — 27/11/2026
 
 **Instrução:** (stakeholder, 27/11/2026) "vamos unificar o /po note no /po analyze; o /sm sdd passa a existir somente após o brainstorm e a parte de prepare pega os itens do product backlog para iniciar um novo sprint; importante é que na plan tenha a task de atualizar o sdd". Depois: o `/po bug` também sai; mudança estrutural passa pelo ② técnico, num documento próprio (não ADR); capacidade nova num sistema que já existe vai pelo analyze, sem brainstorm. Plano em `melhorias/plano-v3.67.0-entrada-unica-analyze.md`.
 **Classificação:** regra (R15 reescrita; R12 com a Task do SDD) · formato de documento (análise gravada, índice de pedidos, Delta técnico, Trilha `sdd`) · instrumento (`run.ps1` fila, pré-condição, consolidação e `revert-docs`; `close.ps1` Trilha `sdd`; regra 37 do `plan.ps1`; G20 e G21) · propriedade de artefato (`demand-log.md`, `analysis/`, `architect/deltas/`).
@@ -173,6 +173,11 @@ Nada. A v3.67.0 não entra na virada do benchmark (`melhorias/plano-virada.md`, 
 | `scripts/checks/{lib,close,consumption,run}.ps1` (idem) | leitor do quadro · R20 · preparo | A seção nova e a seção com a tabela no formato do quadro são lidas; a R20 aceita o item sem História; o `.scn` dos itens sai do Critério de pronto |
 
 **Por quê:** no S7 do garden, 14 Tasks (7,25 dos 13,5 dias) ficaram em seções que nenhum script lia; o quadro disse "8 de 8 prontas · Tudo pronto" e elas só apareceram no portão, como achado. Depois do "Tudo pronto" ainda vieram 6 rodadas do QA, uma correção e a consolidação, que o quadro não mostrava.
+
+### Addendum v3.67.7 — a suíte que para de contar é encerrada e repetida uma vez (SM) — 30/11/2026
+
+**Instrução:** (stakeholder, 30/11/2026) "faz a v3.67.7 com a contagem de progresso". **Classificação:** instrumento (`verify.ps1`, `lib.ps1`; `guards.json` → `verify.progress`).
+**Por quê:** no S8 do garden, a suíte parou no teste 3 de 3296 três vezes, 40 min cada até o teto, e cada uma voltou como ambiente; a sonda dizia "vivo" pela CPU do navegador. Junto: o `Get-DeviceKey` só chama o `adb devices` com um servidor do adb vivo (o servidor que ele subia herdava o pipe e prendia quem lia, e a suíte de checagem parou assim); e as suítes do plugin, chamadas sem o `run-all-tests.ps1`, recusam (a conferência desta versão foi rodada pela suíte errada), com um `CLAUDE.md` no clone dizendo como testar.
 
 ### Addendum v3.67.6 — o preparo espera o agente em voo, e a medição acha o item da rodada (SM) — 30/11/2026
 

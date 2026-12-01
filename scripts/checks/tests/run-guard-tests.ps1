@@ -1,5 +1,6 @@
 ﻿# Testes das guardas (fase 1 e fase 2): entrega a cada despachante o JSON que o harness mandaria e confere a decisão.
-# Uso (na raiz do repositório-fonte): powershell -NoProfile -File scripts/checks/tests/run-guard-tests.ps1
+# Uso: pelo run-all-tests.ps1 (-Full -Detach antes do PR; -Suites guard para só esta suíte), que roda os grupos em paralelo.
+# v3.67.7: sem parâmetro e sem o run-all-tests.ps1, recusa (exit 2); em série, só para depurar, com TEAM_SUITE_DIRECT=1.
 # Saída: tabela caso · esperado · obtido · ok; exit 1 se algum caso falhar.
 # v3.66.1 (item C): os casos se dividem nos grupos das seções (# ---------- vX.Y — … ----------; suite-blocks.ps1,
 # Get-GuardGroups), e cada grupo roda num processo com o seu $tmp e o seu projeto falso:
@@ -8,10 +9,14 @@
 #   -CheckGroups [-Workers n] roda cada grupo sozinho e acusa o que só passa depois de outro (o estado que ele herdava
 #                            passa a ser montado no Setup dele — não se juntam grupos para esconder a dependência)
 #   -ResultFile <json>       grava { fail, rows } para o run-all-tests.ps1
-# Sem parâmetro, tudo em série, como antes.
+# Sem parâmetro, tudo em série, como antes (só com TEAM_SUITE_DIRECT=1 ou vindo do run-all-tests.ps1).
 param([string]$Groups = '', [string]$ResultFile = '', [switch]$ListGroups, [switch]$CheckGroups, [int]$Workers = 4)
 
 $ErrorActionPreference = 'Stop'
+if (-not $Groups -and -not $ResultFile -and -not $ListGroups -and -not $CheckGroups -and -not $env:TEAM_SUITE_RUNNER -and -not $env:TEAM_SUITE_DIRECT) {
+    [Console]::Error.WriteLine("run-guard-tests.ps1 não se roda direto — a conferência é o run-all-tests.ps1:`n  powershell -NoProfile -File scripts/checks/tests/run-all-tests.ps1 -Full -Detach   (antes do PR; depois -Wait '<pasta>')`n  powershell -NoProfile -File scripts/checks/tests/run-all-tests.ps1 -Suites guard   (só esta suíte)`nDireto, em série e sem prazo por caso, só para depurar: `$env:TEAM_SUITE_DIRECT = '1'")
+    exit 2
+}
 $root  = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $hooks = Join-Path $root 'hooks'
 $tmp   = Join-Path ([System.IO.Path]::GetTempPath()) ('team-guards-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
