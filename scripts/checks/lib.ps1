@@ -842,6 +842,16 @@ function Get-ProjectApk([string]$Root) {
     if ($cfg) { $f = Find-ConfiguredApk $Root $cfg; if ($f) { return $f } }
     return (Get-LatestApk $Root)
 }
+# v3.67.8 (garden S8, T-119): como gerar o APK antes do accept. targets.android.build (opcional) é o comando do projeto que gera
+# o APK que o accept instala (no garden, o build num container que grava em source/dist/). Sem a chave, a frase manda usar o
+# comando que o projeto declara, sem inventar. '' sem alvo android.
+function Get-ApkBuildHint([string]$Root) {
+    $tc = Get-TargetsConfig $Root
+    if (-not ($tc -and $tc.PSObject.Properties['android'])) { return '' }
+    $cmd = [string](Get-AndroidTargetValue $Root 'build')
+    if ($cmd.Trim()) { return "gere o APK com ``$($cmd.Trim())`` (guards.json → targets.android.build)" }
+    return 'gere o APK pelo comando que o projeto declara (CLAUDE.md, README ou guards.json → targets.android.build; sem comando declarado, não invente: devolva a linha)'
+}
 # (movido do targets/android.ps1 na v3.57.0: o verify full também confere o APK ao fim do build)
 # v3.53.6 (sprint 5 do garden, item 7): o accept reinstala o APK mais novo do disco, mas o APK do disco estava MAIS VELHO que
 # o código (os ids de teste novos não tinham sido construídos) → "tag não encontrada" e um GAP perdido ao Arquiteto. Compara

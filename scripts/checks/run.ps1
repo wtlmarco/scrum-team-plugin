@@ -782,7 +782,8 @@ function Write-GapCut($T, [string]$S, [string]$n) {
 # v3.64.0 (item 2 B): a natureza de uma linha "| R7… | falhou |" do close — quem resolve. vermelha (a prova roda e reprova:
 # código ou teste) · escopo (arquivo fora do plano, ajuste sem trava) · dev (relatório ausente, R12 com documento pendente) ·
 # faltando (a prova não rodou, ou rodou sobre outra árvore: um comando resolve) · colar (sem verify configurado, a saída que só
-# o dev tem) · ambiente (o verify ou o accept pararam no ambiente).
+# o dev tem) · ambiente (o verify ou o accept pararam no ambiente) · reconstruir (v3.67.8: o accept recusou o APK mais
+# velho que o código; um APK novo e o mesmo accept resolvem).
 function Get-EvidenceNature([string]$Line, [string]$TaskId) {
     if ($Line -match '\|\s*R7-verify\s*\|') {
         if ($Line -match 'com falha') {
@@ -794,6 +795,10 @@ function Get-EvidenceNature([string]$Line, [string]$TaskId) {
     }
     if ($Line -match '\|\s*R7-mutação\s*\|') { if ($Line -match 'não pegas') { return 'vermelha' }; return 'faltando' }
     if ($Line -match '\|\s*R7-margem\s*\|') { return 'escopo' }
+    # v3.67.8 (garden S8, T-119): o accept que recusou o APK mais velho que o código diz "Não é falha de ambiente", e o
+    # -match 'ambiente' casava com a negação: a recusa ia à rota de ambiente (reparo e o mesmo accept) e, igual pela 2ª vez,
+    # ao stakeholder. Ela pede um APK novo: reconstruir vem antes de ambiente.
+    if ($Line -match '\|\s*R7-aceite\s*\|' -and $Line -match 'recusou o app do aparelho') { return 'reconstruir' }
     if ($Line -match '\|\s*R7-aceite\s*\|') { if ($Line -match 'ambiente') { return 'ambiente' }; if ($Line -match 'falharam') { return 'vermelha' }; return 'faltando' }
     if ($Line -match '\|\s*R7\s*\|' -and $Line -match 'sem a saída colada') { return 'colar' }
     return 'dev'
@@ -877,7 +882,7 @@ function Write-Handoff($T, [string]$S, [string]$n) {
             # v3.52.3 (note.md item 1): o aceite só com alvo — sem guards.json → targets, o cartão mandava rodar o accept.ps1 e
             # 4 de 5 Tasks do sprint 4 do garden pararam no mesmo 🔺 GAP "accept sem .scn".
             # v3.56.0 (H2): a lista é a do plano quando ele existe (o backlog só antes dele) e o -Scenarios aponta o .scn da História.
-            ("**Cenários$(if ($T.ScenariosFrom -eq 'plano') { ' (do plano)' }):** " + $(if (-not $T.Scenarios.Count) { if ($T.AcceptWaiver) { "o accept não roda nesta Task — o plano declara: $($T.AcceptWaiver); os cenários se provam pelos testes do plano (não rode o accept.ps1)" } else { 'nenhum no alvo' } } elseif (Get-TargetsConfig $Root) { "$($T.Scenarios -join ', ') — ``accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T)``" + $(if ($T.AcceptCommand) { " (v3.62.3: o accept roda o executor do projeto que o plano declara, ``$($T.AcceptCommand)`` — não rode o executor direto: fora do accept a prova não vale)" } else { '' }) } else { "$($T.Scenarios -join ', ') — sem alvo de execução: o accept não roda; os cenários se provam pelos testes do plano" }) + $(if ($T.TestScenarios.Count) { " · por teste do plano, sem accept: $($T.TestScenarios -join ', ')" } else { '' })),
+            ("**Cenários$(if ($T.ScenariosFrom -eq 'plano') { ' (do plano)' }):** " + $(if (-not $T.Scenarios.Count) { if ($T.AcceptWaiver) { "o accept não roda nesta Task — o plano declara: $($T.AcceptWaiver); os cenários se provam pelos testes do plano (não rode o accept.ps1)" } else { 'nenhum no alvo' } } elseif (Get-TargetsConfig $Root) { "$($T.Scenarios -join ', ') — ``accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T)``" + $(if ($bhC = Get-ApkBuildHint $Root) { " (antes dele, $bhC — o accept recusa o APK mais velho que o código, v3.67.8)" } else { '' }) + $(if ($T.AcceptCommand) { " (v3.62.3: o accept roda o executor do projeto que o plano declara, ``$($T.AcceptCommand)`` — não rode o executor direto: fora do accept a prova não vale)" } else { '' }) } else { "$($T.Scenarios -join ', ') — sem alvo de execução: o accept não roda; os cenários se provam pelos testes do plano" }) + $(if ($T.TestScenarios.Count) { " · por teste do plano, sem accept: $($T.TestScenarios -join ', ')" } else { '' })),
             ("**Última entrega:** $last" + $(if ($stop) { " · parou: $((($stop -split "`r?`n")[0]).Trim())" } else { '' })),
             # v3.57.2 (note.md item 22): o done reprovou — o que reprovou vai ao cartão. v3.64.0 (item 2 B, item 5 C): "não mude
             # código" saiu; com a prova vermelha o dev corrige (modo: dev), e "só a evidência" fica para a saída que só ele tem.
@@ -1223,7 +1228,10 @@ try {
         $foreignNow = Save-ForeignSnapshot $Root $S $T.Id   # v3.60.1: o que já estava alterado antes da Task não é dela (close R7-margem)
         $card = Write-Handoff $T $S $n
         Write-ScenarioDivergence $T $S $n
-        $acc = if ($T.Scenarios.Count -and (Get-TargetsConfig $Root)) { " e accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T) no alvo" + $(if ($T.AcceptCommand) { ' (ele roda o executor do projeto do **Aceite:** do plano; não rode o executor direto)' } else { '' }) } else { '' }
+        # v3.67.8 (garden S8, T-119): com alvo android, o APK novo vem antes do accept — o dev rodava o accept sobre o APK de
+        # antes da mudança, o accept recusava (exit 2) e ninguém tinha a ordem de gerar o APK.
+        $bhS = Get-ApkBuildHint $Root
+        $acc = if ($T.Scenarios.Count -and (Get-TargetsConfig $Root)) { $(if ($bhS) { ", depois $bhS (o accept recusa o APK mais velho que o código, exit 2)," } else { '' }) + " e accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T) no alvo" + $(if ($T.AcceptCommand) { ' (ele roda o executor do projeto do **Aceite:** do plano; não rode o executor direto)' } else { '' }) } else { '' }
         # v3.56.0 (H2): o plano manda nos cenários; a ordem do cartão que o contradiga é GAP de processo, não do plano.
         $acc += ". Cenários: o plano manda — ordem do cartão que contradiga o plano é 🔺 GAP de processo (diga 'processo' no GAP), não do plano"
         $blk = if ($Block) { " Bloco $Block." } else { '' }
@@ -1624,6 +1632,22 @@ try {
             $prevSig = $null; if (Test-Path -LiteralPath $sigP) { try { $prevSig = Read-Text $sigP | ConvertFrom-Json } catch { } }
             if ($prevSig -and [string]$prevSig.sig -eq $sig -and [string]$prevSig.tree -eq $treeNow) {
                 $allEnv = -not @($nat | Where-Object { $_ -ne 'ambiente' }).Count
+                # v3.67.8: o APK recusado de novo depois do pedido de reconstrução → Arquiteto (o build é do time, não do
+                # stakeholder — a régua do portão, v3.65.12), com o que conferir: se a recusa procede e, se procede, a causa.
+                if (-not @($nat | Where-Object { $_ -ne 'reconstruir' }).Count) {
+                    $accTxt = (($bad | Select-Object -First 1) -replace '^\|\s*R7-aceite\s*\|\s*falhou\s*\|\s*', '' -replace '\s*\|\s*$', '')
+                    $lApk = Get-ProjectApk $Root
+                    $lTxt = if ($lApk) { "o APK local é $(([string]$lApk).Replace($Root, '').TrimStart('\', '/') -replace '\\', '/') (hash $(Get-FileHash12 $lApk))" } else { 'não há APK local' }
+                    $accRel = ".team-project/accept/$n/$($T.Id)/result.md"
+                    Add-RunLog $S $n $T.Id 'o accept recusou o APK de novo depois do pedido de reconstrução → Arquiteto (o build é do time, não do stakeholder — v3.67.8)' $accTxt $accRel
+                    Out "run: $($T.Id) — o accept recusou o APK de novo, depois do pedido de gerar um novo (v3.67.8): a geração do APK não está levando o código da árvore."
+                    Out "  recusado: $accTxt"
+                    Out "PRÓXIMA AÇÃO: Arquiteto em instância nova (/arc question) — a causa no caminho da fonte ao APK. Não leve ao stakeholder; não dispare dev."
+                    Out "  $(Get-AgentLine 'architect')"
+                    Out "  prompt: `"/arc question — o accept da $($T.Id) recusou o APK duas vezes ($accTxt; $accRel), e o pedido de gerar um APK novo não resolveu; $lTxt. Primeiro confira se a recusa procede: o conteúdo do arquivo citado, e de tudo o que entra no app, mudou depois do APK? (git: a cópia de trabalho contra o último commit, e os commits posteriores ao APK; arquivo de teste não entra no app.) (1) NÃO mudou: a recusa é alarme falso da conferência do plugin. Grave .team-project/apk-attest.json, um objeto JSON com os campos hash (o hash acima), by (architect), why (a prova em uma frase) e at (agora) — vale só para esses bytes —, acrescente a .team-project/note.md um item 'defeito do plugin: o accept recusou como velho um APK com o código da árvore — <a prova>' e rode $plugin/accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T). (2) MUDOU: ache a causa no caminho da fonte ao APK — o comando de build não rodou ou não grava onde o accept lê (guards.json → targets.android.apk e targets.android.build), a fonte que o build lê não é a da árvore (container, pasta montada, cópia), saída ou cache reaproveitados, APK copiado de outro. Conserte o que for do ambiente do build (com o operator para os comandos longos) e declare em targets.android.build o comando que gera o APK, se faltar; mudança de código do projeto vira Plano, não conserto. Depois gere o APK e rode $plugin/accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T). Nos dois casos, nada vai ao stakeholder. Volte em até 10 linhas: qual dos dois, a prova, o que mudou, o hash do APK e a linha de resumo do accept.`""
+                    Out "  depois: run.ps1 done -Task $($T.Id) -Result ok"
+                    exit 0
+                }
                 Add-RunLog $S $n $T.Id "a mesma reprovação do done pela 2ª vez na mesma árvore → $(if ($allEnv) { 'stakeholder (formulário)' } else { 'Arquiteto (/arc question)' }); sem outro dev nem operator" (($bad | Select-Object -First 2) -join ' · ') "sprints/$n/handoff/$($T.Id)-evidencia.md"
                 Out "run: $($T.Id) — o done reprovou IGUAL pela 2ª vez, na mesma árvore (v3.64.0, decisão D4): outro dev ou outra rodada pararia no mesmo ponto."
                 foreach ($b in $bad) { Out "  $b" }
@@ -1644,18 +1668,21 @@ try {
                 exit $rr.Code
             }
             $devNat = @($nat | Where-Object { $_ -in 'vermelha', 'escopo', 'dev' }).Count -gt 0
-            $needOp = @($nat | Where-Object { $_ -eq 'faltando' }).Count -gt 0
+            $needOp = @($nat | Where-Object { $_ -in 'faltando', 'reconstruir' }).Count -gt 0
             if (-not $devNat -and $needOp) {
                 # Prova não rodada (decisão D3): um comando, sem dev — não conta como falha de papel.
+                # v3.67.8: o APK recusado por velho é o mesmo caso — gerar o APK e repetir o accept, sem dev e sem stakeholder.
+                $rebuild = @($nat | Where-Object { $_ -eq 'reconstruir' }).Count -gt 0
                 $cmds = @()
                 if (@($bad | Where-Object { $_ -match '\|\s*R7-verify\s*\|' }).Count) { $cmds += "$plugin/verify.ps1 -Task $($T.Id) -Mode full" }
                 if (@($bad | Where-Object { $_ -match '\|\s*R7-mutação\s*\|' }).Count) { $cmds += "$plugin/verify.ps1 -Task $($T.Id) -Mode mutation" }
-                if (@($bad | Where-Object { $_ -match '\|\s*R7-aceite\s*\|' }).Count) { $cmds += "$plugin/accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T)" }
+                if ($rebuild) { $bh = Get-ApkBuildHint $Root; $cmds += $(if ($bh) { $bh } else { 'gere o APK pelo comando que o projeto declara' }) + ' (o accept recusou o APK mais velho que o código)' }
+                if (@($bad | Where-Object { $_ -match '\|\s*R7-aceite\s*\|' }).Count) { $cmds += "$plugin/accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T)$(if ($rebuild) { ', mesmo com o hash do APK igual ao de antes (o accept confere o APK pelo conteúdo das fontes e recusa sozinho o velho; não decida por ele)' })" }
                 Remove-Item -LiteralPath $evf -Force -ErrorAction SilentlyContinue
-                Add-RunLog $S $n $T.Id 'prova não rodada → operator roda o comando (sem dev; não conta como falha de papel)' (($bad | Select-Object -First 2) -join ' · ') "verify/$n/$($T.Id)/"
+                Add-RunLog $S $n $T.Id $(if ($rebuild) { 'o accept recusou o APK mais velho que o código → operator gera o APK e repete o accept (sem dev nem stakeholder — v3.67.8)' } else { 'prova não rodada → operator roda o comando (sem dev; não conta como falha de papel)' }) (($bad | Select-Object -First 2) -join ' · ') "verify/$n/$($T.Id)/"
                 Out "run: $($T.Id) ainda não fecha — falta RODAR a prova, não escrever nem corrigir (a Task segue em 🟨):"
                 foreach ($b in $bad) { Out "  $b" }
-                Out "PRÓXIMA AÇÃO: operator roda a prova que falta (v3.64.0, decisão D3) — não dispare dev."
+                Out "PRÓXIMA AÇÃO: operator $(if ($rebuild) { 'gera o APK e ' })roda a prova que falta (v3.64.0, decisão D3$(if ($rebuild) { '; v3.67.8: APK velho não é ambiente nem vai ao stakeholder' })) — não dispare dev."
                 Out "  $(Get-AgentLine 'operator')"
                 Out "  prompt: `"Chamador: executor da $($T.Id) — Rode na raiz, nesta ordem: $($cmds -join ' e depois ') (o verify longo segue em processo próprio, v3.62.2). Devolva as linhas de resumo de cada um.`""
                 Out "  depois: run.ps1 done -Task $($T.Id) -Result ok"

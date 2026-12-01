@@ -5181,7 +5181,7 @@ Put $pg10 '.team-project/quality/1/S1/result.json' (@{ id = 'S1'; at = '2026-11-
 $st10 = { param($at) Put $pg10 '.team-project/accept/1/S1/result.json' (@{ task = 'S1'; target = 'android'; at = $at; prod = $prod10; scenariosHash = $scn10; app = 'apk:731dfab5b3fd'; staleApp = 'o app instalado (apk:731dfab5b3fd) é o mesmo da rodada de 2026-11-20 11:10:00, e o código do app mudou desde ela'; environment = $null; passed = 0; total = 0; results = @() } | ConvertTo-Json -Depth 5) }
 & $st10 '2026-11-21 09:00:00'
 $r = & $g63 $pg10
-Check 'v3.65.10: portão com o accept recusado (app de antes do código) → reconstruir e reinstalar pelo build do projeto e repetir o aceite; sem QA nem nova medição por cima' $r 0 @('reconstruir e reinstalar o app, depois repetir o aceite', 'team:operator', 'Gere o APK pelo build do projeto', 'mesmo com o hash igual ao de antes', 'accept\.ps1 -Task S1 -Resume', '^(?![\s\S]*team:quality-assurance)', '^(?![\s\S]*formulário)')
+Check 'v3.65.10: portão com o accept recusado (app de antes do código) → reconstruir e reinstalar pelo build do projeto e repetir o aceite; sem QA nem nova medição por cima' $r 0 @('reconstruir e reinstalar o app, depois repetir o aceite', 'team:operator', 'Gere o APK pelo comando que o projeto declara', 'mesmo com o hash igual ao de antes', 'accept\.ps1 -Task S1 -Resume', '^(?![\s\S]*team:quality-assurance)', '^(?![\s\S]*formulário)')
 # v3.65.12 (garden S6, 22/11): o operator devolveu "o mesmo hash" sem repetir o aceite — o mesmo result.json não pede a mesma
 # reconstrução de novo (era o laço): vai ao Arquiteto, sem formulário.
 $r = & $g63 $pg10
@@ -5199,6 +5199,32 @@ Check 'v3.65.12: recusado ainda depois do Arquiteto (aceite novo) → formulári
 Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/accept') -Recurse -Force
 $r = & $g63 $pg10
 Check 'v3.65.10 B: portão que vai medir o aceite com alvo android sem APK local → o aviso da declaração junto do pedido de medir' $r 0 @('atenção \(guards\.json, do stakeholder; v3\.65\.10\): nenhum APK local', 'medir \(operator')
+
+# ======================= v3.67.8 · o APK recusado por velho na prova da Task =======================
+# Garden S8 (T-119): o accept da Task recusou o APK mais velho que o código. A linha do R7-aceite traz "Não é falha de
+# ambiente", o -match 'ambiente' casava com a negação: rota de ambiente (reparo e o mesmo accept) e, igual pela 2ª vez, o
+# stakeholder. Agora: operator gera o APK e repete o accept; recusado igual de novo → Arquiteto.
+$ph678 = Join-Path $tmp 'v3678-hint'; $ph678b = Join-Path $tmp 'v3678-hint-b'
+Put $ph678 '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x" } } }'
+Put $ph678b '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x", "build": "docker compose run builder" } } }'
+$h678 = & $lib63 "'A=' + (Get-ApkBuildHint '$ph678') + '|B=' + (Get-ApkBuildHint '$ph678b')"
+Check 'v3.67.8: a ordem de gerar o APK — sem targets.android.build, o comando que o projeto declara (sem inventar); com ela, o comando' @{ Code = 0; Out = "$h678" } 0 @('A=gere o APK pelo comando que o projeto declara \(.*sem comando declarado, não invente', '\|B=gere o APK com `docker compose run builder` \(guards\.json → targets\.android\.build\)')
+$p678 = Join-Path $tmp 'v3678-stale'; New-Project $p678
+Remove-Item -LiteralPath (Join-Path $p678 '.team-project/sprints/1/evidence/T-041.md') -Force
+Edit-File (Join-Path $p678 '.team-project/sprints/1/sprint-backlog.md') "| $($e.qa) T-041 |" "| $($e.build) T-041 |"
+Edit-File (Join-Path $p678 '.team-project/sprints/1/burndown.md') "| T-041 | $($e.build) → $($e.qa) | 2026-09-03 15:00 | QA |" ''
+Remove-Line (Join-Path $p678 '.team-project/sprints/1/burndown.md') "| 2 | 2026-09-03 15:00 | T-041 $($e.build) → $($e.qa) | 2 | 2 |"
+Put $p678 '.team-project/guards.json' '{ "verify": { "suite": "echo ok" }, "targets": { "android": { "package": "br.x", "build": "docker compose run builder" } } }'
+Put $p678 'src/a.ts' "export const a = 1`n"
+$ErrorActionPreference = 'Continue'; & git -C $p678 init -q 2>$null; Put $p678 '.gitignore' ".team-project/`n"; & git -C $p678 add -A 2>$null; & git -C $p678 -c user.email=t@t -c user.name=t commit -qm i 2>$null; $ErrorActionPreference = 'Stop'
+$tree678 = ([string](& $lib63 "Get-WorkTree '$p678'")).Trim()
+Put $p678 '.team-project/verify/1/T-041/result.json' (@{ task = 'T-041'; full = @{ at = '2026-11-18 10:05:00'; tree = $tree678; commands = @(@{ key = 'suite'; command = 'echo ok'; exit = 0; environment = $null }) } } | ConvertTo-Json -Depth 5)
+Put $p678 '.team-project/sprints/1/delivery/T-041.md' "## Entrega — T-041`n`nrodei`n`n### Documentos vivos (R12)`n**Estado:** a consolidar`n"
+Put $p678 '.team-project/accept/1/T-041/result.json' (@{ task = 'T-041'; target = 'android'; at = '2026-12-01 09:00:00'; tree = $tree678; staleApp = 'APK mais velho que o código (src/a.ts alterado em 2026-12-01 08:50:00; source/dist/app.apk de 2026-11-28 10:00:00): reconstrua (docker compose run builder) antes do accept. Não é falha de ambiente nem defeito do app — o APK do disco não tem a mudança.'; environment = $null; startState = $null; passed = 0; total = 0; results = @() } | ConvertTo-Json -Depth 5)
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'ok', '-Root', $p678)
+Check 'v3.67.8: o accept da Task recusou o APK velho → operator gera o APK pelo comando declarado e repete o accept; nem rota de ambiente, nem dev, nem stakeholder' $r 0 @('R7-aceite \| falhou \| o último accept recusou o app do aparelho', 'PRÓXIMA AÇÃO: operator gera o APK e roda a prova que falta', 'team:operator', 'gere o APK com `docker compose run builder`.*e depois .*accept\.ps1 -Task T-041.*mesmo com o hash do APK igual', '^(?![\s\S]*-Repair)', '^(?![\s\S]*Rota de ambiente)', '^(?![\s\S]*formulário)', '^(?![\s\S]*run\.ps1 start -Task T-041)')
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'ok', '-Root', $p678)
+Check 'v3.67.8: recusado igual depois do pedido → Arquiteto com o que conferir (a recusa procede? a causa no caminho da fonte ao APK), não o stakeholder' $r 0 @('o accept recusou o APK de novo', 'team:architect', 'Primeiro confira se a recusa procede', 'apk-attest\.json', 'targets\.android\.build', 'nada vai ao stakeholder', '^(?![\s\S]*formulário)', '^(?![\s\S]*team:operator)')
 
 # ======================= v3.65.11 · o app que a correção provou × o app da medição do portão =======================
 # Garden S6 (21/11 21:13 → 22/11 02:21): o aceite do portão rodou com o app de antes da correção (731dfab5); as Q-S6i, j e k

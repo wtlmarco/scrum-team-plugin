@@ -480,7 +480,8 @@ function Invoke-Accept($Blocks, $Cfg, $Health, $Repair) {
         if ($st.Stale) {
             $fr = & $relX $st.File
             $ar = & $relX $st.ApkFull
-            return (Write-AcceptStale $dir "APK mais velho que o código ($fr alterado em $($st.FileTime.ToString('yyyy-MM-dd HH:mm:ss')); $ar de $($st.ApkTime.ToString('yyyy-MM-dd HH:mm:ss'))$(if ($st.Twin) { ', a data da cópia igual mais velha' })): reconstrua ($($st.Task)) antes do accept. Não é falha de ambiente nem defeito do app — o APK do disco não tem a mudança.")
+            $bcmd = ([string](Get-AndroidTargetValue $Root 'build')).Trim()   # v3.67.8: o comando declarado em targets.android.build
+            return (Write-AcceptStale $dir "APK mais velho que o código ($fr alterado em $($st.FileTime.ToString('yyyy-MM-dd HH:mm:ss')); $ar de $($st.ApkTime.ToString('yyyy-MM-dd HH:mm:ss'))$(if ($st.Twin) { ', a data da cópia igual mais velha' })): reconstrua ($(if ($bcmd) { $bcmd } else { $st.Task })) antes do accept. Não é falha de ambiente nem defeito do app — o APK do disco não tem a mudança.")
         }
         if ($st.Note) { [Console]::Out.WriteLine("accept: $($st.Note)") }
         $fresh = Test-AndroidFreshStartDue $Cfg $dir ([bool]$NoRepair)
