@@ -414,6 +414,46 @@ function Format-SuspensionReason($R) {
     $parts = @($sp | ForEach-Object { try { '{0}–{1}' -f ([datetime]::Parse([string]$_.from)).ToString('HH:mm'), ([datetime]::Parse([string]$_.to)).ToString('HH:mm') } catch { $null } } | Where-Object { $_ })
     return "máquina suspensa $($parts -join ', ')"
 }
+# v3.67.7 (garden S8, T-117b, 30/11): a suíte do Karma parou em "Executed 3 of 3296" e ficou 40 min até o teto, três rodadas
+# seguidas; o Chrome sem tela gastava CPU e abria processos filhos, e a sonda dizia "vivo". O que prova avanço é a CONTAGEM de
+# testes que o runner imprime. Padrão: a do Karma; guards.json → verify.progress.pattern troca (grupo 1 = feitos, grupo 2 =
+# total, opcional) e verify.progress.stallMinutes diz quanto tempo acordado a contagem pode ficar parada (padrão 10; 0 desliga).
+# Comando que nunca imprime a contagem (build, lint) não é medido. @{ Re; StallMin } ou $null (desligado).
+function Get-ProgressConfig([string]$Root) {
+    $re = '\bExecuted (\d+) of (\d+)'; $st = 10.0
+    $gj = Join-Path $Root '.team-project/guards.json'
+    if (Test-Path -LiteralPath $gj) {
+        try {
+            $g = Read-Text $gj | ConvertFrom-Json
+            if ($g.PSObject.Properties['verify'] -and $g.verify -and $g.verify.PSObject.Properties['progress'] -and $g.verify.progress) {
+                $pc = $g.verify.progress
+                if ($pc.PSObject.Properties['pattern'] -and [string]$pc.pattern) { $re = [string]$pc.pattern }
+                if ($pc.PSObject.Properties['stallMinutes'] -and $null -ne $pc.stallMinutes) { $st = [double]$pc.stallMinutes }
+            }
+        } catch { }
+    }
+    if ($st -le 0) { return $null }
+    try { $null = [regex]::new($re) } catch { return $null }
+    return [pscustomobject]@{ Re = $re; StallMin = $st }
+}
+# v3.67.7: a última contagem do runner nos últimos $Bytes do log (leitura compartilhada). @{ Done; Total } ou $null.
+function Get-LogProgress([string]$Path, [string]$Re, [int]$Bytes = 65536) {
+    if (-not $Path -or -not $Re -or -not (Test-Path -LiteralPath $Path)) { return $null }
+    $txt = ''
+    $fs = $null
+    try {
+        $fs = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
+        $n = [int][Math]::Min([long]$Bytes, $fs.Length); if ($n -le 0) { return $null }
+        $null = $fs.Seek(-$n, 'End'); $buf = New-Object byte[] $n; $got = $fs.Read($buf, 0, $n)
+        $txt = [System.Text.Encoding]::UTF8.GetString($buf, 0, $got)
+    } catch { return $null } finally { if ($fs) { $fs.Dispose() } }
+    $ms = [regex]::Matches($txt, $Re)
+    if (-not $ms.Count) { return $null }
+    $m = $ms[$ms.Count - 1]
+    $done = 0; if (-not [int]::TryParse($m.Groups[1].Value, [ref]$done)) { return $null }
+    $tot = 0; if ($m.Groups.Count -gt 2) { $null = [int]::TryParse($m.Groups[2].Value, [ref]$tot) }
+    return [pscustomobject]@{ Done = $done; Total = $tot }
+}
 function Read-CommandHeartbeat([string]$Dir) {
     if (-not $Dir) { return $null }
     $p = Join-Path $Dir 'heartbeat.json'
@@ -448,6 +488,9 @@ function Invoke-ProjectCommand([string]$Root, [string]$Key, [string]$Cmd, [strin
     $kaOn = $ka.On -and $limit -gt $ka.MinMinutes
     if ($kaOn) { Set-KeepAwake $true $ka.Display }
     $awake = 0.0; $lastTick = $t0; $lastLen = -1L; $susp = @(); $timedOut = $false
+    # v3.67.7: a contagem de testes do runner (Get-ProgressConfig). Parada por StallMin minutos ACORDADOS, antes do total: a
+    # árvore é encerrada e o resultado diz em que teste parou (stall). Antes de a contagem aparecer, só vale o teto.
+    $prog = Get-ProgressConfig $Root; $pDone = -1; $pTotal = 0; $pAwake = 0.0; $stall = $null
     try {
         while ($true) {
             $ms = [int][Math]::Max(200, [Math]::Min($hbTick * 1000, ($limit - $awake) * 60000))
@@ -456,9 +499,23 @@ function Invoke-ProjectCommand([string]$Root, [string]$Key, [string]$Cmd, [strin
             if ($gapS -gt $hbGap) { $susp += [ordered]@{ from = $lastTick.ToString('yyyy-MM-dd HH:mm:ss'); to = $now.ToString('yyyy-MM-dd HH:mm:ss'); minutes = [Math]::Round($gapS / 60, 1) } } else { $awake += $gapS / 60 }
             $lastTick = $now
             $len = Get-LogLength $Log
-            if ($len -ne $lastLen) { $lastLen = $len; $hb.lastGrowth = $now.ToString('yyyy-MM-dd HH:mm:ss') }
+            $grew = $len -ne $lastLen
+            if ($grew) { $lastLen = $len; $hb.lastGrowth = $now.ToString('yyyy-MM-dd HH:mm:ss') }
+            if ($prog) {
+                if ($grew) {
+                    $lp = Get-LogProgress $Log $prog.Re
+                    if ($lp -and ($lp.Done -ne $pDone -or $lp.Total -ne $pTotal)) {
+                        $pDone = $lp.Done; $pTotal = $lp.Total; $pAwake = $awake
+                        $hb.progressDone = $pDone; $hb.progressTotal = $pTotal; $hb.progressAt = $now.ToString('yyyy-MM-dd HH:mm:ss'); $hb.progressStallMin = $prog.StallMin
+                    }
+                }
+                if ($pDone -ge 0 -and -not ($pTotal -gt 0 -and $pDone -ge $pTotal) -and ($awake - $pAwake) -ge $prog.StallMin) {
+                    $stall = [ordered]@{ at = $pDone; total = $pTotal; minutes = [Math]::Round($awake - $pAwake, 1) }
+                }
+            }
             $hb.at = $now.ToString('yyyy-MM-dd HH:mm:ss'); $hb.logBytes = $lastLen; $hb.suspensions = @($susp)
             Write-CommandHeartbeat $hbPath $hb
+            if ($stall) { break }
             if ($awake -ge $limit) { $timedOut = $true; break }
         }
     } finally {
@@ -466,7 +523,7 @@ function Invoke-ProjectCommand([string]$Root, [string]$Key, [string]$Cmd, [strin
         $hb.done = $true; $hb.at = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); Write-CommandHeartbeat $hbPath $hb
     }
     $kept = @()
-    if ($timedOut) { $null = Stop-ProcessTree $p.Id; $p.WaitForExit(5000) | Out-Null; $code = 124 }
+    if ($timedOut -or $stall) { $null = Stop-ProcessTree $p.Id; $p.WaitForExit(5000) | Out-Null; $code = 124 }
     elseif ($KeepDescendants) { $p.WaitForExit(); $code = $p.ExitCode; $kept = @(Get-DescendantIds $p.Id) }
     else { $p.WaitForExit(); $code = $p.ExitCode; $null = Stop-ProcessTree $p.Id -ChildrenOnly }
     if ($PidFile) { Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue }
@@ -479,17 +536,19 @@ function Invoke-ProjectCommand([string]$Root, [string]$Key, [string]$Cmd, [strin
     # v3.62.1: leitura compartilhada e gravação com espera (Add-LogText) — o daemon órfão do Gradle ainda segura log e .err
     if (Test-Path -LiteralPath "$Log.err") { $err = Read-LogText "$Log.err"; if ($err) { $null = Add-LogText $Log $err }; Remove-Item -LiteralPath "$Log.err" -Force -ErrorAction SilentlyContinue }
     if ($timedOut) { $null = Add-LogText $Log "`nTEMPO ESGOTADO: $limit min — árvore do processo encerrada`n" }
+    if ($stall) { $null = Add-LogText $Log "`nSEM AVANÇO: a contagem de testes parou em $($stall.at)$(if ($stall.total) { " de $($stall.total)" }) por $($stall.minutes) min — árvore do processo encerrada`n" }
     $null = Add-LogText $Log "`nEXIT=$code`n"
     $d = Get-Decisive $Log
     $envFail = if ($suspended) { "suspensão do sistema detectada: o relógio andou $([int]$wallMin) min contra o prazo de $limit min — a rodada não vale como prova (o runner pode ter perdido a conexão); repita" }
                elseif ($timedOut) { "tempo esgotado ($limit min): o comando não devolveu o controle — confira modo de observação ou processo que não termina (tool-hygiene.json)" }
+               elseif ($stall) { $null }   # v3.67.7: quem chama (verify.ps1) repete uma vez e decide entre teste que trava e máquina
                elseif ($code -ne 0) { Get-EnvFailure ([System.IO.File]::ReadAllText($Log, $u8)) } else { $null }
     # v3.63.1 (pedido 8): o navegador da suíte que caiu no meio não é teste reprovado — ambiente, com o ponto em que caiu; o
     # verify.ps1 repete a rodada uma vez e, na 2ª queda, separa o teste que trava o navegador da máquina sem memória.
     $disc = $null
-    if (-not $envFail -and $code -ne 0) { $disc = Get-RunnerDisconnect (Read-LogText $Log) }
+    if (-not $envFail -and -not $stall -and $code -ne 0) { $disc = Get-RunnerDisconnect (Read-LogText $Log) }
     if ($disc) { $envFail = "o navegador da suíte caiu no meio ($($disc.Text))$(if ($disc.At) { " depois do teste $($disc.At) de $($disc.Total)" }) — não é teste reprovado" }
-    $r = [ordered]@{ key = $Key; command = $Cmd; exit = $code; seconds = [int]$sw.Elapsed.TotalSeconds; log = ($Log.Substring($Root.Length + 1) -replace '\\', '/'); lines = $d.Lines; decisive = $d.Decisive; environment = $envFail; hygiene = @($hy.Tools); warnings = @($hy.Warnings); suspended = $suspended; disconnect = $disc; attempt = $Attempt; suspensions = @($susp) }
+    $r = [ordered]@{ key = $Key; command = $Cmd; exit = $code; seconds = [int]$sw.Elapsed.TotalSeconds; log = ($Log.Substring($Root.Length + 1) -replace '\\', '/'); lines = $d.Lines; decisive = $d.Decisive; environment = $envFail; hygiene = @($hy.Tools); warnings = @($hy.Warnings); suspended = $suspended; disconnect = $disc; stall = $stall; attempt = $Attempt; suspensions = @($susp) }
     if ($KeepDescendants) { $r.kept = $kept }
     return $r
 }
@@ -1278,7 +1337,9 @@ function Get-DeviceKey([string]$Root, [string]$Target) {
     if ($env:TEAM_TEST_DEVICE_SERIAL) { return $env:TEAM_TEST_DEVICE_SERIAL }
     $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } elseif ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } elseif ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Android\Sdk' } else { '' }
     $adb = if ($sdk -and (Test-Path -LiteralPath (Join-Path $sdk 'platform-tools\adb.exe'))) { Join-Path $sdk 'platform-tools\adb.exe' } else { $c = Get-Command adb -ErrorAction SilentlyContinue; if ($c) { $c.Source } else { '' } }
-    if ($adb) {
+    # v3.67.7: só pergunta ao adb com um servidor já vivo. Sem servidor, o "adb devices" sobe um (adb fork-server) que herda a
+    # saída de quem chamou e nunca sai — quem lê essa saída por pipe espera para sempre (a suíte de checagem parou assim).
+    if ($adb -and @(Get-AdbServerPorts).Count -gt 0) {
         try {
             $r = Invoke-Bounded $Root "& '$($adb -replace "'", "''")' devices" 15
             $on = @(([string]$r.out -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^(\S+)\s+device$' } | ForEach-Object { ($_ -split '\s+')[0] })
@@ -1645,7 +1706,7 @@ function Get-WaitPulse([int]$ProcId, [string]$Desde = '', [string]$Dir = '') {
     # v3.66.2 (item C): com o pulso do comando (heartbeat.json, gravado a cada 30 s pelo Invoke-ProjectCommand), a última
     # saída vem do tamanho real do log, e o tempo conta da rodada em curso. Na T-100 do garden (24/11) a sonda somou as duas
     # rodadas ("vivo há ~92 min") e leu a 2ª, recomeçada do zero, como a 1ª voltando a andar.
-    $hbT = ''; $hbUsed = $false
+    $hbT = ''; $hbUsed = $false; $progStalled = $false
     $hb = Read-CommandHeartbeat $Dir
     if ($hb -and -not $hb.done) {
         try {
@@ -1657,6 +1718,15 @@ function Get-WaitPulse([int]$ProcId, [string]$Desde = '', [string]$Dir = '') {
                 if ([int]$hb.attempt -ge 2) { $hbT = " · $([int]$hb.attempt)ª rodada de $([string]$hb.key) desde $($hbStart.ToString('HH:mm')): recomeçou do zero$(if ($hb.reason) { " ($([string]$hb.reason))" })" }
                 $spx = @($hb.suspensions)
                 if ($spx.Count) { $hbT += " · máquina suspensa nesta rodada: $(@($spx | ForEach-Object { try { '{0}–{1}' -f ([datetime]::Parse([string]$_.from)).ToString('HH:mm'), ([datetime]::Parse([string]$_.to)).ToString('HH:mm') } catch { } }) -join ', ')" }
+                # v3.67.7: a contagem de testes do runner — o que prova avanço (CPU e processo filho do navegador não provam).
+                if ($hb.PSObject.Properties['progressAt'] -and [string]$hb.progressAt) {
+                    $pgD = [int]$hb.progressDone; $pgT = [int]$hb.progressTotal
+                    $pgMin = [Math]::Max(0, ($now - [datetime]::Parse([string]$hb.progressAt)).TotalMinutes)
+                    $hbT += " · testes: $pgD$(if ($pgT) { " de $pgT" }) (último avanço há $(if ($pgMin -lt 60) { "$([int][Math]::Floor($pgMin)) min" } else { '{0}h{1:00}' -f [int][Math]::Floor($pgMin / 60), [int][Math]::Floor($pgMin % 60) }))"
+                    # O verify encerra a rodada no stallMinutes; 2 min depois disso sem ele agir, a sonda acusa.
+                    $pgLim = if ($hb.PSObject.Properties['progressStallMin'] -and [double]$hb.progressStallMin -gt 0) { [double]$hb.progressStallMin + 2 } else { 12 }
+                    if (-not ($pgT -gt 0 -and $pgD -ge $pgT) -and $pgMin -ge $pgLim) { $progStalled = $true }
+                }
             }
         } catch { }
     }
@@ -1671,6 +1741,7 @@ function Get-WaitPulse([int]$ProcId, [string]$Desde = '', [string]$Dir = '') {
     $fmt = { param($m) if ($m -lt 60) { "$([int][Math]::Floor($m)) min" } else { '{0}h{1:00}' -f [int][Math]::Floor($m / 60), [int][Math]::Floor($m % 60) } }
     $txt = "há $(& $fmt $min) · CPU $([int][Math]::Round($cpu)) s" + $(if ($leaf) { " · esperando: $leaf" } else { '' }) + $(if ($null -ne $spawnMin -and $spawnMin -lt 10) { " · processo filho novo há $(& $fmt $spawnMin)" } else { '' }) + $(if ($null -ne $wmin) { $(if ($hbUsed) { " · saída do comando há $(& $fmt $wmin)" } else { " · último arquivo há $(& $fmt $wmin)" }) } elseif ($Dir) { ' · nenhum arquivo gravado' } else { '' }) + $hbT
     if ($stalled) { $txt += " · $([char]0x26A0) POSSÍVEL TRAVAMENTO (sem CPU, processo filho nem arquivo novo há 10 min ou mais)" }
+    elseif ($progStalled) { $stalled = $true; $txt += " · $([char]0x26A0) POSSÍVEL TRAVAMENTO (a contagem de testes não anda, e o verify não encerrou a rodada)" }
     return [pscustomobject]@{ Min = $min; CpuS = $cpu; Leaf = $leaf; WriteMin = $wmin; SpawnMin = $spawnMin; Stalled = $stalled; Text = $txt }
 }
 

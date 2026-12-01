@@ -208,8 +208,30 @@ function Invoke-Logged([string]$Key, [string]$Cmd, [string]$Log) {
             }
         }
     }
+    # v3.67.7 (garden S8, T-117b, 30/11): a contagem de testes parou (Invoke-ProjectCommand, verify.progress) — a suíte ficou
+    # em "Executed 3 of 3296" até o teto de 40 min, três rodadas seguidas, e cada uma voltou como queda de ambiente: dev novo,
+    # mesma suíte, mesmo ponto. Agora a parada é repetida UMA vez. Parou de novo no MESMO teste: um teste trava a suíte — o
+    # código, sem ambiente (exit 1, com o ponto). Em pontos diferentes: a máquina (exit 4).
+    if ($r.Contains('stall') -and $r.stall) {
+        $s1 = $r.stall
+        if ($r.Contains('kept')) { $script:daemonPids += @($r.kept) }
+        $where1 = "no teste $($s1.at)$(if ($s1.total) { " de $($s1.total)" })"
+        [Console]::Out.WriteLine("verify: $Key — a contagem de testes parou $where1 por $($s1.minutes) min; árvore encerrada — repetindo a rodada uma vez")
+        $r = Invoke-ProjectCommand $Root $Key $Cmd $Log $tmo ([pscustomobject]$extra) -KeepDescendants:$daemon -PidFile $pidFile -Attempt 2 -AttemptReason "a contagem de testes parou $where1"
+        if (-not ($r.Contains('stall') -and $r.stall)) { $r.warnings = @($r.warnings) + @("$Key`: a contagem de testes parou $where1 na 1ª rodada — rodada repetida$(if ([int]$r.exit -eq 0) { ' e válida' })") }
+        else {
+            $s2 = $r.stall
+            if ([int]$s1.at -eq [int]$s2.at) {
+                $r.environment = $null
+                $r.decisive = @($r.decisive) + @("a suíte parou duas vezes no MESMO ponto (depois do teste $($s2.at)$(if ($s2.total) { " de $($s2.total)" }), sem avançar por $($s2.minutes) min): o teste seguinte a esse na ordem da suíte, ou o código que ele chama, trava a suíte — não é ambiente; rode esse teste sozinho no focused para achá-lo")
+            } else {
+                $r.environment = "a contagem de testes parou nas 2 rodadas em pontos diferentes (no teste $($s1.at) e no $($s2.at)$(if ($s2.total) { " de $($s2.total)" })): não é um teste que trava — carga da máquina ou o runner; repita o verify com a máquina livre"
+            }
+        }
+    }
     } finally { if ($heavyMine) { Exit-HeavyLock } }
     if ($r.Contains('disconnect')) { $r.Remove('disconnect') }
+    if ($r.Contains('stall')) { if (-not $r.stall) { $r.Remove('stall') } }
     $r.Remove('suspended')
     foreach ($w in @($r.warnings)) { if ($w -and $script:hygieneWarnings -notcontains $w) { $script:hygieneWarnings += $w } }
     $r.Remove('warnings')
@@ -307,7 +329,7 @@ $script:inconclusiveBase = @(
     '(?m)^\s*(#|ℹ)\s*tests 0\b', "(?i)\bCould not find '",
     # v3.58.2: o comando que estourou o prazo (Invoke-ProjectCommand) e a rodada em observação que não terminou ou perdeu o runner
     # não provam nada — antes, o exit 124 do tempo esgotado contava como "o teste reprovou"; e o bundle do esbuild que falhou.
-    '(?m)^TEMPO ESGOTADO:', '(?m)^OBSERVAÇÃO ENCERRADA:', '(?i)\bbundle generation failed\b')
+    '(?m)^TEMPO ESGOTADO:', '(?m)^SEM AVANÇO:', '(?m)^OBSERVAÇÃO ENCERRADA:', '(?i)\bbundle generation failed\b')
 
 function Get-Inconclusive([string]$Log) { return (Get-InconclusiveText ([System.IO.File]::ReadAllText($Log, $utf8))) }
 function Get-InconclusiveText([string]$text) {
