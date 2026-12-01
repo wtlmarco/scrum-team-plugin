@@ -226,7 +226,7 @@ function Invoke-GateStep {
         Say 'A revisão final parou porque o app instalado no aparelho de teste é de antes das últimas correções. Estou gerando o app de novo e retomando os testes.'
         Out "  recusado: $whyS"
         Out "  $(Get-AgentLine 'operator')"
-        Out "  prompt: `"Chamador: sessão $sid — O aceite recusou o app do aparelho: $whyS. Gere o APK pelo build do projeto (o comando que o CLAUDE.md, o README ou o guards.json do projeto declaram para gerar o APK; sem comando declarado, não invente: devolva a linha), instale-o no aparelho e rode $plugin/accept.ps1 -Task $sid -Resume, mesmo com o hash igual ao de antes (o accept confere o app pelo conteúdo das fontes e recusa sozinho o velho; não decida por ele). Devolva o caminho do APK, o hash, o caminho do result.md e a linha de resumo.`""
+        Out "  prompt: `"Chamador: sessão $sid — O aceite recusou o app do aparelho: $whyS. $(([string](Get-ApkBuildHint $Root)) -replace '^g', 'G'), instale-o no aparelho e rode $plugin/accept.ps1 -Task $sid -Resume, mesmo com o hash igual ao de antes (o accept confere o app pelo conteúdo das fontes e recusa sozinho o velho; não decida por ele). Devolva o caminho do APK, o hash, o caminho do result.md e a linha de resumo.`""
         Out "  depois: run.ps1 next"
         exit 0
     }

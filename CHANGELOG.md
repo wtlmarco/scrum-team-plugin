@@ -13,6 +13,18 @@
 
 ---
 
+## v3.67.8 — 2026-12-01
+**Branch:** `fix/v3.67.8` a partir de `develop` (`8b78923`) · **Origem:** pedido do stakeholder (01/12): "Por qual motivo o sistema para para testar uma versão que está desatualizada no emulador?"; depois, "sim, implemente a v3.67.8" · **Processo:** addendum v3.67.8 (APK velho na prova da Task)
+
+**O caso.** No S8 do garden, o `accept -Task T-119` recusou o APK de `source/dist/` (de 28/11), porque o `lote-sementeira.service.ts` mudou depois dele. A recusa estava certa, mas ninguém mandou gerar o APK: o cartão do dev pedia o `accept` sem o build antes, e o `verify full` só avisava "não regerou o APK". No `done`, a linha do R7-aceite traz "Não é falha de ambiente", e o `Get-EvidenceNature` casava `-match 'ambiente'` com a negação. A recusa ia à rota de ambiente (reparo e o mesmo accept) e, igual pela 2ª vez (D4), ao stakeholder, num formulário. A rota de reconstruir só existia no portão (v3.65.10/v3.65.12).
+
+- **A recusa por APK velho tem natureza própria** (`run.ps1`, `Get-EvidenceNature`): `reconstruir`, conferida antes de `ambiente`.
+- **1ª recusa: o operator gera o APK e repete o accept** (`run.ps1 done`), sem dev, sem rota de ambiente e sem stakeholder, a mesma régua do portão: o `accept` roda mesmo com o hash igual, e ele mesmo recusa o APK velho.
+- **A mesma recusa de novo, na mesma árvore: o Arquiteto** (`/arc question`), não o stakeholder. Ele confere se a recusa procede (alarme falso → `apk-attest.json` e item no `note.md`) ou acha a causa no caminho da fonte ao APK, e declara o comando do build se faltar.
+- **O comando que gera o APK** (`guards.json` → `targets.android.build`, opcional; `lib.ps1`, `Get-ApkBuildHint`): o cartão e a ordem de início do dev mandam gerar o APK antes do `accept` quando há alvo android. O operator da Task e o do portão usam o comando declarado; sem a chave, o que o `CLAUDE.md` ou o `README` do projeto declaram, sem inventar. A mensagem de recusa do `accept` cita o comando.
+- **Não mudou:** o aviso do `verify full` sobre o APK não regerado segue como `atenção:`. Reprovar o verify pararia também a Task sem cenário no alvo, que não precisa do APK.
+- **Documentos:** `deliverables/team-project/guards.json` (`targets.android.build`), `how-to.md`.
+
 ## v3.67.7 — 2026-11-30
 **Branch:** `fix/v3.67.7` a partir de `develop` (`93ea398`) · **Origem:** pedido do stakeholder (30/11): "vamos trabalhar no item 'Decidir o C3 R17'" e no defeito da T-117b do garden; depois, "faz a v3.67.7 com a contagem de progresso" · **Processo:** addendum v3.67.7 (suíte que para de contar); título do bloco v3.67 com o QA (R17)
 
