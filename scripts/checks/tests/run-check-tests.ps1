@@ -1,8 +1,15 @@
 ﻿# Testes das conferências C1 (close.ps1) e C2 (project.ps1): monta no temp um projeto falso com um sprint
-# completo e confere o caminho feliz e as falhas. Uso: powershell -NoProfile -File scripts/checks/tests/run-check-tests.ps1
-# (O projeto falso é gerado aqui, e não versionado, para o plugin não carregar pastas .team-project/ — R31.)
+# completo e confere o caminho feliz e as falhas. (O projeto falso é gerado aqui, e não versionado, para o plugin não carregar
+# pastas .team-project/ — R31.)
+# Não se roda direto: a suíte é rodada pelo run-all-tests.ps1 (-Full -Detach antes do PR; -Suites check para só esta), que a
+# divide em blocos paralelos, põe prazo em cada caso e desconta a suspensão. v3.67.7: chamada direto, recusa (exit 2); a forma
+# direta em série, só para depurar, é com TEAM_SUITE_DIRECT=1.
 
 $ErrorActionPreference = 'Stop'
+if (-not $env:TEAM_SUITE_RUNNER -and -not $env:TEAM_SUITE_DIRECT) {
+    [Console]::Error.WriteLine("run-check-tests.ps1 não se roda direto — a conferência é o run-all-tests.ps1:`n  powershell -NoProfile -File scripts/checks/tests/run-all-tests.ps1 -Full -Detach   (antes do PR; depois -Wait '<pasta>')`n  powershell -NoProfile -File scripts/checks/tests/run-all-tests.ps1 -Suites check   (só esta suíte)`nDireto, em série e sem prazo por caso, só para depurar: `$env:TEAM_SUITE_DIRECT = '1'")
+    exit 2
+}
 $checks = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $e = @{ ok = [char]::ConvertFromUtf32(0x2705); build = [char]::ConvertFromUtf32(0x1F7E8); qa = [char]::ConvertFromUtf32(0x1F7EA)
         plan = [char]::ConvertFromUtf32(0x1F7E6); todo = [char]::ConvertFromUtf32(0x2B1C) }
@@ -607,6 +614,33 @@ Put $p '.team-project/guards.json' '{ "verify": { "build": "Write-Output \"Build
 $r = & $kr 'diff'
 Check 'v3.64.0 item 7 A: queda em pontos diferentes com a máquina ocupada (CPU, emulador e adb de outro projeto) → "máquina ocupada", sem mandar abrir Task de configuração' $r 4 @('FALHA DE AMBIENTE em 1 comando', 'máquina ocupada quando o navegador da suíte caiu', 'CPU 91%', 'emulador\(es\) ligado\(s\): horta-api35, bench-a01-api29', '2 servidores do adb \(portas 5037, 5557\)', 'outro projeto com trava viva: setup-android de C:\\outro', 'não abra Task', '^(?![\s\S]*vão por Task)')
 $env:TEAM_TEST_MACHINE_LOAD = $mlKeep
+# ----- v3.67.7: a contagem de testes que para (garden S8, T-117b: "Executed 3 of 3296" por 40 min, três rodadas) -----
+# A suíte falsa imprime a contagem e para (SMODE: once = para só na 1ª rodada · same = para nas 2 no mesmo teste · diff = em
+# pontos diferentes). verify.progress.stallMinutes 0,05 (3 s) e o pulso a cada 1 s (TEAM_TEST_HEARTBEAT_SEC).
+$ps = Join-Path $tmp 'karma-parada'; New-Project $ps
+$ErrorActionPreference = 'Continue'; & git -C $ps init -q 2>$null; Put $ps 'src/a.ts' "x`n"; Put $ps '.gitignore' "coverage/`n.team-project/`n"; & git -C $ps add -A 2>$null; & git -C $ps -c user.email=t@t -c user.name=t commit -qm init 2>$null; $ErrorActionPreference = 'Stop'
+Put $ps '.team-project/karma-stall.ps1' @'
+$c = '.team-project/sn.txt'; $n = 1 + [int](Get-Content $c -ErrorAction SilentlyContinue); Set-Content $c $n
+if ($env:SMODE -eq 'once' -and $n -gt 1) { 'Chrome Headless 158.0 (Windows 10): Executed 50 of 50 SUCCESS (2 secs / 2 secs)'; 'Tests: 50 passed'; New-Item -ItemType Directory -Force coverage | Out-Null; Set-Content coverage/l.info x; exit 0 }
+$at = if ($env:SMODE -eq 'same') { 3 } else { 2 + $n }
+for ($i = 1; $i -le $at; $i++) { "Chrome Headless 158.0 (Windows 10): Executed $i of 50 SUCCESS (0 secs / 0.1 secs)" }
+# o navegador segue vivo e escrevendo, sem a contagem andar
+for ($k = 0; $k -lt 40; $k++) { "Chrome Headless 158.0 (Windows 10): Executed $at of 50 SUCCESS (0 secs / 0.1 secs)"; Start-Sleep -Milliseconds 500 }
+New-Item -ItemType Directory -Force coverage | Out-Null; Set-Content coverage/l.info x; exit 0
+'@
+Put $ps '.team-project/guards.json' '{ "verify": { "build": "Write-Output \"Build succeeded. 0 Warning(s)\"", "minFreeMB": 0, "progress": { "stallMinutes": 0.05 }, "suite": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/karma-stall.ps1" } }'
+$hbKeep = $env:TEAM_TEST_HEARTBEAT_SEC; $env:TEAM_TEST_HEARTBEAT_SEC = '1'
+$sr = { param($mode) Remove-Item -LiteralPath (Join-Path $ps '.team-project/sn.txt') -Force -ErrorAction SilentlyContinue; $env:SMODE = $mode; $x = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Fresh', '-Root', $ps); Remove-Item Env:\SMODE -ErrorAction SilentlyContinue; $x }
+$r = & $sr 'once'
+Check 'v3.67.7: a contagem de testes para na 1ª rodada (o runner segue escrevendo a mesma linha) → o verify encerra a rodada, repete uma vez, passa e registra a parada' $r 0 @('verify: suite — a contagem de testes parou no teste 3 de 50 por [\d,.]+ min; árvore encerrada — repetindo a rodada uma vez', 'tudo exit 0', 'atenção: suite: a contagem de testes parou no teste 3 de 50 na 1ª rodada — rodada repetida e válida')
+$r = & $sr 'same'
+Check 'v3.67.7: a contagem para nas 2 rodadas no MESMO teste → um teste trava a suíte: exit 1 com o ponto, sem FALHA DE AMBIENTE (antes: 40 min até o teto e queda de ambiente)' $r 1 @('1 comando\(s\) com falha', 'suite: exit 124 .* parou duas vezes no MESMO ponto \(depois do teste 3 de 50', '^(?![\s\S]*FALHA DE AMBIENTE)')
+$r = & $sr 'diff'
+Check 'v3.67.7: a contagem para nas 2 rodadas em pontos diferentes → FALHA DE AMBIENTE (exit 4), não um teste' $r 4 @('FALHA DE AMBIENTE em 1 comando', 'ambiente \(suite\): a contagem de testes parou nas 2 rodadas em pontos diferentes \(no teste 3 e no 4 de 50\)')
+Put $ps '.team-project/guards.json' '{ "verify": { "build": "Write-Output \"Build succeeded. 0 Warning(s)\"", "minFreeMB": 0, "progress": { "stallMinutes": 0 }, "suite": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/karma-stall.ps1" } }'
+$r = & $sr 'same'
+Check 'v3.67.7: verify.progress.stallMinutes 0 desliga a medição — a suíte roda até sair sozinha (exit 0)' $r 0 @('tudo exit 0', '^(?![\s\S]*contagem de testes parou)')
+if ($null -eq $hbKeep) { Remove-Item Env:\TEAM_TEST_HEARTBEAT_SEC -ErrorAction SilentlyContinue } else { $env:TEAM_TEST_HEARTBEAT_SEC = $hbKeep }
 Put $p '.team-project/guards.json' '{ "verify": { "build": "Write-Output \"Build succeeded. 0 Warning(s)\"", "minFreeMB": 0, "suite": { "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/karma-fake.ps1", "inputs": ["src/**"] } } }'
 Remove-Item -LiteralPath (Join-Path $p '.team-project/kn.txt') -Force -ErrorAction SilentlyContinue; $env:KMODE = 'once'
 $r = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Root', $p)
@@ -3659,7 +3693,8 @@ $lk = Join-Path $tp 'verify\7\T-2\verify.lock'
 "5 " + (W)
 "6 verdict-intacto=" + ((Get-Content (Join-Path $tp '.next-verdict') -Raw) -match '"motivo":"x"')
 function WF([int]$For) { $o = (& powershell -NoProfile -ExecutionPolicy Bypass -File $Run wait -For $For -Every 1 -Root $Proj 2>&1 | ForEach-Object { "$_" }) -join ' '; return "exit=$LASTEXITCODE $o" }
-"7 " + (WF 3)
+# v3.67.7: 8 s, não 3 — com a máquina cheia (6 blocos em paralelo) cada conferência passa de 1,5 s e em 3 s cabia uma só.
+"7 " + (WF 8)
 $fim = Start-Process powershell -ArgumentList '-NoProfile', '-Command', ('Start-Sleep 2; Remove-Item -LiteralPath ''' + $lk + ''' -Force') -PassThru -WindowStyle Hidden
 "8 " + (WF 20)
 $old = (Get-Date).AddMinutes(-15).ToString('yyyy-MM-dd HH:mm:ss')
@@ -3683,7 +3718,7 @@ try { Stop-Process -Id $pa.Id -Force } catch { }
 try { Stop-Process -Id $sl.Id -Force } catch { }
 '@, $utf8)
 $wo = (& powershell -NoProfile -ExecutionPolicy Bypass -File $wt -Run (Join-Path $checks 'run.ps1') -Proj (Join-Path $tmp 'wait-proj') 2>&1 | ForEach-Object { "$_" }) -join "`n"
-Check 'v3.57.0 protocolo: run.ps1 wait — nada registrado/nada em espera = 0, dev vivo = 3, comando 15 min sem CPU nem arquivo = 5 (POSSÍVEL TRAVAMENTO), o mesmo com 1 min = 3, e o .next-verdict fica intacto; v3.57.1: -For espera dentro do script (vivo o prazo todo = 3 com várias conferências; terminou no meio = 0 e para cedo); waitSignals do projeto: build no container com alive = vivo, sem arquivo nem alive há 15 min = 5, arquivo novo = vivo' @{ Code = 0; Out = $wo } 0 @('1 exit=0 wait: terminou — nenhuma espera registrada', '2 exit=0 wait: terminou — a T-2 não tem agente nem comando', '3 exit=3 wait: vivo — T-2 · developer vivo', '4 exit=5 wait: POSSÍVEL TRAVAMENTO — T-2 · verify full', '5 exit=3 wait: vivo — T-2 · verify full', '6 verdict-intacto=True', '7 exit=3 wait: vivo — T-2 · verify full.*\(conferido [2-4] vez\(es\) em [2-6] s\)', '8 exit=0 wait: terminou — a T-2 não tem agente nem comando.*\(conferido \d vez\(es\) em [1-6] s\)', '9 exit=3 wait: vivo — T-2 · developer vivo \(última ação .*alvo:apk.* há 1[56] min\) · sinal do projeto \(alvo:apk\) · nenhum arquivo nas pastas declaradas · alive: rodando', '10 exit=5 wait: POSSÍVEL TRAVAMENTO — T-2 .*alive: sem saída \(sem ação do agente, sem arquivo novo e sem o alive há 10 min ou mais\)', '11 exit=3 wait: vivo — T-2 .*último arquivo em out/www há 0 min · alive: sem saída', '12 exit=3 wait: vivo — T-2 · verify full .*há 1[56] min · CPU \d s .*processo filho novo há 0 min')
+Check 'v3.57.0 protocolo: run.ps1 wait — nada registrado/nada em espera = 0, dev vivo = 3, comando 15 min sem CPU nem arquivo = 5 (POSSÍVEL TRAVAMENTO), o mesmo com 1 min = 3, e o .next-verdict fica intacto; v3.57.1: -For espera dentro do script (vivo o prazo todo = 3 com várias conferências; terminou no meio = 0 e para cedo); waitSignals do projeto: build no container com alive = vivo, sem arquivo nem alive há 15 min = 5, arquivo novo = vivo' @{ Code = 0; Out = $wo } 0 @('1 exit=0 wait: terminou — nenhuma espera registrada', '2 exit=0 wait: terminou — a T-2 não tem agente nem comando', '3 exit=3 wait: vivo — T-2 · developer vivo', '4 exit=5 wait: POSSÍVEL TRAVAMENTO — T-2 · verify full', '5 exit=3 wait: vivo — T-2 · verify full', '6 verdict-intacto=True', '7 exit=3 wait: vivo — T-2 · verify full.*\(conferido [2-9] vez\(es\) em (?:[6-9]|1\d) s\)', '8 exit=0 wait: terminou — a T-2 não tem agente nem comando.*\(conferido \d vez\(es\) em [1-9] s\)', '9 exit=3 wait: vivo — T-2 · developer vivo \(última ação .*alvo:apk.* há 1[56] min\) · sinal do projeto \(alvo:apk\) · nenhum arquivo nas pastas declaradas · alive: rodando', '10 exit=5 wait: POSSÍVEL TRAVAMENTO — T-2 .*alive: sem saída \(sem ação do agente, sem arquivo novo e sem o alive há 10 min ou mais\)', '11 exit=3 wait: vivo — T-2 .*último arquivo em out/www há 0 min · alive: sem saída', '12 exit=3 wait: vivo — T-2 · verify full .*há 1[56] min · CPU \d s .*processo filho novo há 0 min')
 # v3.58.1: o comando do watcher cabe no limite da ferramenta — o -For do roteiro não passa do teto do run.ps1 (90 s), a
 # chamada leva timeout explícito, e o roteiro do SM cita o mesmo comando (a v3.57.1 escolheu 150 s contra um limite de 180 s
 # que não existia: toda chamada passava dos 120 s e ia para segundo plano, às vezes com a saída vazia).
@@ -4796,8 +4831,10 @@ Put $pB '.team-project/guards.json' '{ "targets": { "android": { "package": "br.
 $r = & { $o = & $lib63 "`$m = Enter-TargetLock '$pB' 'android' 'accept T-2'; 'M=' + `$(if (`$m) { `$m } else { 'tomou' }); 'ROOT=' + ((Get-Content -Raw '$dlk' | ConvertFrom-Json).root)"; @{ Code = 0; Out = "$o" } }
 Check 'v3.63.2: trava do aparelho de um dono morto é assumida pelo outro projeto' $r 0 @('M=tomou', 'ROOT=.*v3632-proj-b')
 Remove-Item -LiteralPath $dlk, (Join-Path $pB '.team-project/.target-lock') -Force -ErrorAction SilentlyContinue
-$r = & { $o = & $lib63 "`$env:TEAM_TEST_DEVICE_SERIAL = ''; 'WEB=' + (Get-DeviceKey '$pg64' 'web') + '|'; 'SERIAL=' + (Get-DeviceKey '$pB' 'android')"; @{ Code = 0; Out = "$o" } }
-Check 'v3.63.2: o alvo web não tem trava de aparelho (cada projeto sobe o seu site); sem serial nem aparelho único, o aparelho padrão da máquina' $r 0 @('WEB=\|', 'SERIAL=\S+')
+$r = & { $o = & $lib63 "`$env:TEAM_TEST_DEVICE_SERIAL = ''; `$env:TEAM_TEST_ADB_PORTS = ','; 'WEB=' + (Get-DeviceKey '$pg64' 'web') + '|'; 'SERIAL=' + (Get-DeviceKey '$pB' 'android')"; @{ Code = 0; Out = "$o" } }
+# v3.67.7: sem servidor do adb vivo (TEAM_TEST_ADB_PORTS = ',' → nenhuma porta; '' apagaria a variável no 5.1), o Get-DeviceKey não chama o adb — o "adb devices" subiria o
+# servidor, que herda o pipe desta leitura e a suíte parava aqui para sempre.
+Check 'v3.63.2/v3.67.7: o alvo web não tem trava de aparelho; sem serial e sem servidor do adb vivo, o aparelho padrão da máquina (sem chamar o adb)' $r 0 @('WEB=\|', 'SERIAL=android\b')
 
 $rdx64 = "`$d = Read-AcceptDiagnosis '$(Join-Path $pg64 $dg64)' '$(Join-Path $ad64 'result.json')'; if (`$d) { 'D=' + `$d.Verdict + '/' + `$d.Owner + '/' + `$d.Element + '/' + `$d.Where } else { 'D=nenhum' }"
 $d1 = & $lib63 $rdx64
@@ -5652,6 +5689,11 @@ $r = & $raR ($frA + @('-Suites', 'guard', '-NoRelease'))
 Check 'v3.66.1 C: o run-all-tests.ps1 roda cada grupo das guardas num processo, em paralelo' $r 0 @('3 casos · 0 falharam', 'bloco: guard-1 ', 'bloco: guard-2 ', 'bloco: guard-3 ')
 $oL = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run-guard-tests.ps1') -ListGroups 2>&1 | Out-String
 Check 'v3.66.1 C: a suíte real das guardas — a soma dos grupos é a lista inteira, cada caso num grupo só' @{ Code = $LASTEXITCODE; Out = $oL } 0 @('(\d+) casos nos \d+ grupos · a lista tem \1 · cada caso num grupo só')
+# v3.67.7: as duas suítes chamadas direto (sem a marca do run-all-tests.ps1) recusam e apontam o run-all-tests.ps1.
+foreach ($sd in @(@('run-check-tests.ps1', 'check'), @('run-guard-tests.ps1', 'guard'))) {
+    $rD = & { $ErrorActionPreference = 'Continue'; $o = & powershell -NoProfile -ExecutionPolicy Bypass -Command "Remove-Item Env:\TEAM_SUITE_RUNNER, Env:\TEAM_SUITE_DIRECT -ErrorAction SilentlyContinue; & '$(Join-Path $PSScriptRoot $sd[0])'; exit `$LASTEXITCODE" 2>&1 | Out-String; @{ Code = $LASTEXITCODE; Out = $o } }
+    Check "v3.67.7: $($sd[0]) chamado direto recusa e aponta o run-all-tests.ps1" $rD 2 @("$([regex]::Escape($sd[0])) não se roda direto", 'run-all-tests\.ps1 -Full -Detach', "-Suites $($sd[1])", 'TEAM_SUITE_DIRECT')
+}
 # E · processos pela máquina
 $prE = Join-Path $tmp 'v3661-workers.ps1'
 [System.IO.File]::WriteAllText($prE, ". '$sbF'`nforeach (`$p in @(@(16, 32), @(4, 32), @(16, 7.5), @(16, 3), @(2, 32))) { `$w = Get-DefaultWorkers `$p[0] `$p[1]; 'W' + `$p[0] + '/' + `$p[1] + '=' + `$w.Workers + `$(if (`$w.Busy) { ' ocupada' }) }`n", (New-Object System.Text.UTF8Encoding($true)))
@@ -5762,6 +5804,27 @@ try { Stop-Process -Id $sl.Id -Force } catch { }
 '@, $bom62)
 $v62co = (& powershell -NoProfile -ExecutionPolicy Bypass -File $v62c -Lib (Join-Path $checks 'lib.ps1') -D (Join-Path $tmp 'v3662-pulso') 2>&1 | ForEach-Object { "$_" }) -join "`n"
 Check 'v3.66.2 item C: a sonda lê o pulso — há 3 min (da 2ª rodada, não da 1ª), "recomeçou do zero" com o motivo, a suspensão da rodada, "saída do comando há 1 min"; sem crescer há 15 min, travado; pulso encerrado não vale; o motivo da 2ª rodada em palavras' @{ Code = 0; Out = $v62co } 0 @('(?m)^1 há 3 min .*saída do comando há 1 min · 2ª rodada de suite desde \d\d:\d\d: recomeçou do zero \(máquina suspensa 06:52–07:53\) · máquina suspensa nesta rodada: 06:52–07:53', '2 parado=True há 20 min .*saída do comando há 15 min.*POSSÍVEL TRAVAMENTO', '(?m)^3 há 1h35 (?!.*recomeçou)', '4 motivo=máquina suspensa 06:52–07:53', '5 motivo=suspensão do sistema')
+
+# v3.67.7: a sonda lê a contagem de testes do pulso — com o navegador vivo (processo filho novo), a contagem parada além do
+# stallMinutes + 2 é POSSÍVEL TRAVAMENTO; contagem andando, ou no total, não é.
+$v677p = Join-Path $tmp 'v3677-pulso.ps1'
+[System.IO.File]::WriteAllText($v677p, @'
+param([string]$Lib, [string]$D)
+. $Lib
+New-Item -ItemType Directory -Force $D | Out-Null
+$f = { param([int]$m) (Get-Date).AddMinutes(-$m).ToString('yyyy-MM-dd HH:mm:ss') }
+$sl = Start-Process powershell -ArgumentList '-NoProfile', '-Command', 'Start-Process powershell -ArgumentList ''-NoProfile'',''-Command'',''Start-Sleep 60'' -WindowStyle Hidden; Start-Sleep 60' -PassThru -WindowStyle Hidden
+Start-Sleep 2
+function Set-Hb([int]$Done, [int]$Total, [int]$ProgAgo) { [System.IO.File]::WriteAllText((Join-Path $D 'heartbeat.json'), (([ordered]@{ key = 'suite'; attempt = 1; reason = ''; started = (& $f 40); at = (& $f 0); pid = $sl.Id; logBytes = 900; lastGrowth = (& $f 0); suspensions = @(); done = $false; progressDone = $Done; progressTotal = $Total; progressAt = (& $f $ProgAgo); progressStallMin = 10 }) | ConvertTo-Json -Depth 4 -Compress), (New-Object System.Text.UTF8Encoding($false))) }
+Set-Hb 3 3296 38; $p1 = Get-WaitPulse $sl.Id (& $f 40) $D; "1 parado=$($p1.Stalled) " + $p1.Text
+Set-Hb 1200 3296 1; $p2 = Get-WaitPulse $sl.Id (& $f 40) $D; "2 parado=$($p2.Stalled) " + $p2.Text
+Set-Hb 3296 3296 38; $p3 = Get-WaitPulse $sl.Id (& $f 40) $D; "3 parado=$($p3.Stalled) " + $p3.Text
+Set-Hb 3 3296 11; $p4 = Get-WaitPulse $sl.Id (& $f 40) $D; "4 parado=$($p4.Stalled)"
+Get-CimInstance Win32_Process -Filter "ParentProcessId=$($sl.Id)" | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force } catch { } }
+try { Stop-Process -Id $sl.Id -Force } catch { }
+'@, $bom62)
+$v677po = (& powershell -NoProfile -ExecutionPolicy Bypass -File $v677p -Lib (Join-Path $checks 'lib.ps1') -D (Join-Path $tmp 'v3677-pulso') 2>&1 | ForEach-Object { "$_" }) -join "`n"
+Check 'v3.67.7: a sonda mostra a contagem de testes e acusa a parada mesmo com processo filho novo e saída crescendo; contagem andando, no total ou dentro do prazo do verify (stallMinutes + 2) não' @{ Code = 0; Out = $v677po } 0 @('1 parado=True .*testes: 3 de 3296 \(último avanço há 38 min\).*POSSÍVEL TRAVAMENTO \(a contagem de testes não anda', '(?m)^2 parado=False .*testes: 1200 de 3296 \(último avanço há 1 min\)', '(?m)^3 parado=False .*testes: 3296 de 3296', '(?m)^4 parado=False')
 
 # O laço do Invoke-ProjectCommand grava o pulso e pede a máquina acordada só com prazo maior que keepAwakeMinMinutes e com
 # keepAwake ligado (TEAM_TEST_KEEPAWAKE_LOG registra o pedido no lugar do Windows).

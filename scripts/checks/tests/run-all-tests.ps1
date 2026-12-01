@@ -128,6 +128,8 @@ if ($Workers -le 0) {
     if ($dw.Busy) { Say "máquina ocupada: $Workers processos; a rodada fica mais lenta" }
 }
 $env:TEAM_TEST_CHECK_TIMEOUT_S = [string]$CheckTimeoutSec   # os blocos e os grupos das guardas herdam
+# v3.67.7: a marca de que a suíte veio por aqui — chamadas direto, run-check-tests.ps1 e run-guard-tests.ps1 recusam (exit 2).
+$env:TEAM_SUITE_RUNNER = '1'
 $Suites = @($Suites | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
 $cf = if ($CheckSuite) { (Resolve-Path -LiteralPath $CheckSuite).Path } else { Join-Path $here 'run-check-tests.ps1' }
 $gf = if ($GuardSuite) { (Resolve-Path -LiteralPath $GuardSuite).Path } else { Join-Path $here 'run-guard-tests.ps1' }
