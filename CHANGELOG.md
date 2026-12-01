@@ -13,6 +13,17 @@
 
 ---
 
+## v3.67.9 — 2026-12-01
+**Branch:** `fix/v3.67.9` a partir de `develop` (`e5474c8`) · **Origem:** pedido do stakeholder (01/12): "o que está acontecendo, estamos travados de novo?" e "mas pq tantas sondas foram usadas para acompanhar?"; depois, "sim, junta as quatro na v3.67.9" · **Processo:** addendum v3.67.9 (a espera depois da suspensão)
+
+**O caso.** No S8 do garden (T-120), o `verify full` abriu às 16:57 e a máquina dormiu das 17:05 às 17:43. A sonda mostrou "há 48 min" e "testes: 864 de 3353 (último avanço há 4 min)". A sessão concluiu que o teto de 40 min já devia ter encerrado a rodada, mas o teto conta só o tempo acordado (uns 10 min). Às 17:49 o Karma caiu (tinha perdido o Chrome durante a suspensão), e o verify repetiu a rodada com o motivo "o navegador da suíte caiu no meio", sem citar a suspensão. Antes disso, o watcher `af2216` rodou 105 min (15:11–16:56) e só parou no limite de 12 chamadas: as 12 foram a segundo plano aos 180 s, apesar do `timeout: 570000`. Cada ida encerrava o turno dele, a SubagentStop o tirava do registro, e a volta o re-registrava como "retomado" com `desde` = agora. A idade zerava e o teto de 60 min nunca chegava. A sessão passou a conferir à mão, a ~115 mil tokens de contexto por consulta.
+
+- **A sonda mostra o tempo acordado contra o teto** (`lib.ps1`): o pulso (`heartbeat.json`) grava `awakeMin`, `limitMin` e `progressAwake`. A sonda acrescenta "tempo acordado 10 de 40 min do teto do comando" e, com a contagem parada, "sem avanço, o verify encerra a rodada em ~6 min acordado". O "há N min" segue sendo relógio. Pulso antigo, sem os campos, aparece como antes.
+- **A 2ª rodada cita a suspensão** (`verify.ps1`): a queda do navegador e a contagem parada numa rodada com suspensão medida levam ", depois da máquina suspensa 17:05–17:43" ao motivo, à linha do console e ao aviso da rodada repetida. A régua de 2 quedas ou paradas (mesmo ponto = teste, pontos diferentes = ambiente) não mudou.
+- **O teto do watcher chega** (`hooks/common.ps1`, `Update-ActiveAgent`): o agente retomado volta ao registro com o `desde` do início da 1ª rodada dele (`usage.jsonl` → `start`), não o de agora. A idade sem sinal segue pelo `at`.
+- **A chamada do watcher cabe nos 180 s** (`run.ps1`, `agents/watcher.md`, `sprint-run.md`): `wait -For 150` com `timeout: 175000` (eram 540 s e 570000), e o limite de segurança passa de 12 para 30 chamadas, com o teto de 60 min chegando perto da 24ª. O corte aos 180 s foi medido em watcher, executor e operator desde 28/11; o developer, com chamadas de 480 s e `timeout: 600000`, não foi cortado. O mecanismo não está documentado, então a chamada do watcher fica abaixo dele.
+- **Teste:** `TEAM_TEST_SUSPENSION_ONCE=<chave>` (só nos testes) põe um trecho medido de suspensão na 1ª rodada do comando.
+
 ## v3.67.8 — 2026-12-01
 **Branch:** `fix/v3.67.8` a partir de `develop` (`8b78923`) · **Origem:** pedido do stakeholder (01/12): "Por qual motivo o sistema para para testar uma versão que está desatualizada no emulador?"; depois, "sim, implemente a v3.67.8" · **Processo:** addendum v3.67.8 (APK velho na prova da Task)
 

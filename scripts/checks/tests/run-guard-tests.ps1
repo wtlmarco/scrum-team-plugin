@@ -739,8 +739,8 @@ $cases = @(
        Payload = @{ tool_name = 'Agent'; tool_input = @{ subagent_type = 'team:watcher'; description = 'Watcher da espera da T-2'; prompt = 'x' } } },
     # v3.57.1: o comando do roteiro do watcher passa pela G14 (é conferência do plugin); o laço antigo com Start-Sleep, não —
     # no sprint 5 do garden os 5 disparos reais foram negados assim e voltaram em ~8 s sem conferir nada.
-    @{ Name = 'v3.57.1 watcher: o comando exato do roteiro (v3.66.2: run.ps1 wait -For 540, com timeout 570000) é liberado pela G14 durante o run'; Script = 'pre-tool.ps1'; Expect = 0; ExpectOut = '"permissionDecision":"allow"'
-       Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:watcher'; agent_id = 'wt0000001'; tool_input = @{ command = "powershell -NoProfile -File `"$root/scripts/checks/run.ps1`" wait -For 540"; timeout = 570000 } } },
+    @{ Name = 'v3.57.1 watcher: o comando exato do roteiro (v3.67.9: run.ps1 wait -For 150, com timeout 175000) é liberado pela G14 durante o run'; Script = 'pre-tool.ps1'; Expect = 0; ExpectOut = '"permissionDecision":"allow"'
+       Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:watcher'; agent_id = 'wt0000001'; tool_input = @{ command = "powershell -NoProfile -File `"$root/scripts/checks/run.ps1`" wait -For 150"; timeout = 175000 } } },
     @{ Name = 'v3.57.1 watcher: o laço da v3.57.0 (Start-Sleep no comando) continua negado pela G14 com runCommands, como no garden — por isso a espera foi para dentro do script'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'espera com Start-Sleep'
        Setup = { $g = Join-Path $proj '.team-project/guards.json'; Copy-Item -LiteralPath $g (Join-Path $tmp 'guards-antes-watcher.json') -Force -ErrorAction SilentlyContinue
                  Set-Content -LiteralPath $g '{ "runCommands": ["npm test"] }' -Encoding UTF8 }
@@ -1385,6 +1385,17 @@ $cases = @(
        Setup = { Remove-Item -LiteralPath (Join-Path $proj '.team-project/.active-agents') -Force -ErrorAction SilentlyContinue }
        Check = { -not (Test-Path -LiteralPath (Join-Path $proj '.team-project/.active-agents')) }
        Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:developer'; agent_id = 'dev359nunca'; session_id = 'sessA'; tool_input = @{ command = 'git status' } } },
+    # v3.67.9 (garden S8, 01/12): o watcher retomado (a chamada foi a segundo plano, a SubagentStop o tirou do registro) volta com
+    # o 'desde' do início da 1ª rodada dele no usage.jsonl — com 'desde' = agora, o teto do watcher nunca chegava (rodou 105 min).
+    @{ Name = 'v3.67.9: agente retomado volta ao registro com o desde do início da 1ª rodada (usage.jsonl → start), não o de agora'; Script = 'pre-tool.ps1'; Expect = 0
+       Setup = { Remove-Item -LiteralPath (Join-Path $proj '.team-project/.active-agents') -Force -ErrorAction SilentlyContinue
+                 $u = Join-Path $proj '.team-project/usage.jsonl'
+                 $b70 = (Get-Date).AddMinutes(-70); $s1 = $b70.ToString('yyyy-MM-ddTHH:mm:ss'); $s2 = (Get-Date).AddMinutes(-30).ToString('yyyy-MM-ddTHH:mm:ss'); $tz = (Get-Date).AddMinutes(-27).ToString('yyyy-MM-ddTHH:mm:ss')
+                 $script:w679 = $b70.ToString('yyyy-MM-dd HH:mm:ss')
+                 Add-Content -LiteralPath $u ('{"ts":"' + $tz + '","agent_id":"wt36791","role":"watcher","description":"Watcher da espera","start":"' + $s2 + '","children":[]}') -Encoding UTF8
+                 Add-Content -LiteralPath $u ('{"ts":"' + $tz + '","agent_id":"wt36791","role":"watcher","description":"Watcher da espera","start":"' + $s1 + '","children":[]}') -Encoding UTF8 }
+       Check = { $a = @(Get-Content -LiteralPath (Join-Path $proj '.team-project/.active-agents') -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ }); $a.Count -eq 1 -and $a[0].agent_id -eq 'wt36791' -and ([string]$a[0].desde).StartsWith($script:w679) -and ([datetime]::Parse([string]$a[0].at) -gt (Get-Date).AddMinutes(-2)) }
+       Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:watcher'; agent_id = 'wt36791'; session_id = 'sessA'; tool_input = @{ command = "powershell -NoProfile -File `"$root/scripts/checks/run.ps1`" wait -For 150"; timeout = 175000 } } },
     # ---------- v3.66.0 — R36: a G24 em toda sessão, o stakeholder-request pela frase dele, a G26 no fim de turno ----------
     @{ Name = 'v3.66.0 G24: fora do run, com a rota do impasse.ps1 raise (tipo que sobe), o formulário passa'; Script = 'pre-tool.ps1'; Expect = 0
        Setup = { foreach ($f in '.active-run', '.run-session') { Remove-Item -LiteralPath (Join-Path $proj ".team-project/$f") -Force -ErrorAction SilentlyContinue }

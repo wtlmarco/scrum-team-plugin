@@ -482,7 +482,9 @@ function Invoke-ProjectCommand([string]$Root, [string]$Key, [string]$Cmd, [strin
     $hbPath = Join-Path (Split-Path -Parent $Log) 'heartbeat.json'
     $hbTick = if ($env:TEAM_TEST_HEARTBEAT_SEC) { [double]$env:TEAM_TEST_HEARTBEAT_SEC } else { 30.0 }
     $hbGap = [Math]::Max(120.0, $hbTick * 4)
-    $hb = [ordered]@{ key = $Key; attempt = $Attempt; reason = $AttemptReason; started = $t0.ToString('yyyy-MM-dd HH:mm:ss'); at = $t0.ToString('yyyy-MM-dd HH:mm:ss'); pid = $p.Id; logBytes = -1; lastGrowth = $t0.ToString('yyyy-MM-dd HH:mm:ss'); suspensions = @(); done = $false }
+    # v3.67.9 (garden S8, T-120, 01/12): a sonda dizia "há 48 min" (relógio) com 38 min de máquina suspensa, e a sessão concluiu
+    # que o teto de 40 min já tinha passado. O pulso grava o tempo ACORDADO (awakeMin) e o teto (limitMin) — a régua do laço.
+    $hb = [ordered]@{ key = $Key; attempt = $Attempt; reason = $AttemptReason; started = $t0.ToString('yyyy-MM-dd HH:mm:ss'); at = $t0.ToString('yyyy-MM-dd HH:mm:ss'); pid = $p.Id; logBytes = -1; lastGrowth = $t0.ToString('yyyy-MM-dd HH:mm:ss'); suspensions = @(); done = $false; awakeMin = 0.0; limitMin = $limit }
     Write-CommandHeartbeat $hbPath $hb
     $ka = Get-KeepAwakeConfig $Root
     $kaOn = $ka.On -and $limit -gt $ka.MinMinutes
@@ -506,14 +508,14 @@ function Invoke-ProjectCommand([string]$Root, [string]$Key, [string]$Cmd, [strin
                     $lp = Get-LogProgress $Log $prog.Re
                     if ($lp -and ($lp.Done -ne $pDone -or $lp.Total -ne $pTotal)) {
                         $pDone = $lp.Done; $pTotal = $lp.Total; $pAwake = $awake
-                        $hb.progressDone = $pDone; $hb.progressTotal = $pTotal; $hb.progressAt = $now.ToString('yyyy-MM-dd HH:mm:ss'); $hb.progressStallMin = $prog.StallMin
+                        $hb.progressDone = $pDone; $hb.progressTotal = $pTotal; $hb.progressAt = $now.ToString('yyyy-MM-dd HH:mm:ss'); $hb.progressStallMin = $prog.StallMin; $hb.progressAwake = [Math]::Round($pAwake, 2)
                     }
                 }
                 if ($pDone -ge 0 -and -not ($pTotal -gt 0 -and $pDone -ge $pTotal) -and ($awake - $pAwake) -ge $prog.StallMin) {
                     $stall = [ordered]@{ at = $pDone; total = $pTotal; minutes = [Math]::Round($awake - $pAwake, 1) }
                 }
             }
-            $hb.at = $now.ToString('yyyy-MM-dd HH:mm:ss'); $hb.logBytes = $lastLen; $hb.suspensions = @($susp)
+            $hb.at = $now.ToString('yyyy-MM-dd HH:mm:ss'); $hb.logBytes = $lastLen; $hb.suspensions = @($susp); $hb.awakeMin = [Math]::Round($awake, 2)
             Write-CommandHeartbeat $hbPath $hb
             if ($stall) { break }
             if ($awake -ge $limit) { $timedOut = $true; break }
@@ -1728,11 +1730,20 @@ function Get-WaitPulse([int]$ProcId, [string]$Desde = '', [string]$Dir = '') {
                 if ([int]$hb.attempt -ge 2) { $hbT = " · $([int]$hb.attempt)ª rodada de $([string]$hb.key) desde $($hbStart.ToString('HH:mm')): recomeçou do zero$(if ($hb.reason) { " ($([string]$hb.reason))" })" }
                 $spx = @($hb.suspensions)
                 if ($spx.Count) { $hbT += " · máquina suspensa nesta rodada: $(@($spx | ForEach-Object { try { '{0}–{1}' -f ([datetime]::Parse([string]$_.from)).ToString('HH:mm'), ([datetime]::Parse([string]$_.to)).ToString('HH:mm') } catch { } }) -join ', ')" }
+                # v3.67.9: o teto do comando conta o tempo ACORDADO — o "há N min" acima é relógio e inclui a suspensão.
+                $hbAw = -1.0; if ($hb.PSObject.Properties['awakeMin'] -and $null -ne $hb.awakeMin) { $hbAw = [double]$hb.awakeMin }
+                if ($hbAw -ge 0 -and $hb.PSObject.Properties['limitMin'] -and [double]$hb.limitMin -gt 0) { $hbT += " · tempo acordado $([int][Math]::Floor($hbAw)) de $([int][Math]::Round([double]$hb.limitMin)) min do teto do comando" }
                 # v3.67.7: a contagem de testes do runner — o que prova avanço (CPU e processo filho do navegador não provam).
                 if ($hb.PSObject.Properties['progressAt'] -and [string]$hb.progressAt) {
                     $pgD = [int]$hb.progressDone; $pgT = [int]$hb.progressTotal
                     $pgMin = [Math]::Max(0, ($now - [datetime]::Parse([string]$hb.progressAt)).TotalMinutes)
                     $hbT += " · testes: $pgD$(if ($pgT) { " de $pgT" }) (último avanço há $(if ($pgMin -lt 60) { "$([int][Math]::Floor($pgMin)) min" } else { '{0}h{1:00}' -f [int][Math]::Floor($pgMin / 60), [int][Math]::Floor($pgMin % 60) }))"
+                    # v3.67.9: quanto falta, em tempo acordado, para o verify encerrar a rodada sem avanço (a sessão do garden
+                    # leu "parado há 4 min" como travado e propôs encerrar à mão).
+                    if ($hbAw -ge 0 -and $hb.PSObject.Properties['progressAwake'] -and $null -ne $hb.progressAwake -and [double]$hb.progressStallMin -gt 0 -and -not ($pgT -gt 0 -and $pgD -ge $pgT)) {
+                        $pgLeft = [double]$hb.progressStallMin - ($hbAw - [double]$hb.progressAwake)
+                        $hbT += $(if ($pgLeft -gt 0) { " · sem avanço, o verify encerra a rodada em ~$([int][Math]::Ceiling($pgLeft)) min acordado" } else { ' · sem avanço além do prazo: o verify encerra a rodada agora' })
+                    }
                     # O verify encerra a rodada no stallMinutes; 2 min depois disso sem ele agir, a sonda acusa.
                     $pgLim = if ($hb.PSObject.Properties['progressStallMin'] -and [double]$hb.progressStallMin -gt 0) { [double]$hb.progressStallMin + 2 } else { 12 }
                     if (-not ($pgT -gt 0 -and $pgD -ge $pgT) -and $pgMin -ge $pgLim) { $progStalled = $true }
