@@ -13,6 +13,17 @@
 
 ---
 
+## v3.67.11 — 2026-12-02
+**Branch:** `fix/v3.67.11` a partir de `develop` (`1fdfb83`) · **Origem:** pedido do stakeholder (02/12), ao analisar o consumo do S8 do garden: "Mas explique melhor o que eram as fichas e por qual motivo sumiram no S8?"; depois, "sim crie a próxima fix a partir de develop" · **Processo:** addendum v3.67.11 (a Task sem ficha ganha a ficha antes do plano)
+
+**O caso.** No S8 do garden, o Arquiteto no Opus custou US$ 61,77 dos US$ 86,48 dos agentes, e US$ 52,70 foram as quatro rodadas de plano em lote. A quebra da Planning (`breakdown/S8.md`) veio sem nenhuma `### Ficha`. O pedido que a sessão escreveu ao Arquiteto não citou o modelo `breakdown.md`, e os itens sem História diziam "fichas de S7 mantidas (`breakdown/S7.md:178-292`)", referência que o `Get-Ficha` não segue. Sem ficha, o `run.ps1 next` caiu calado no plano por História: os 12 itens numa instância (126 chamadas, contexto até 463 mil, US$ 19,56) e a H-AA noutra (US$ 18,76). No S7, com ficha, cada plano custou ~US$ 1,3. A instância longa foi também a que o `/clear` interrompeu, de onde veio o segundo Arquiteto (US$ 11,88, já corrigido na v3.67.6).
+
+- **Fichas antes dos planos** (`run.ps1 next`): a Task sem ficha no `breakdown/S<n>.md` não vai mais direto ao plano por História. O next pede ao Arquiteto, numa instância curta e sem plano, as fichas que faltam, no modelo `breakdown.md`, com a faixa do código de hoje. O next seguinte segue pela ficha, um Arquiteto por Task.
+- **Ficha de outro sprint se copia:** o pedido diz que ficha ou plano de sprint anterior se copia para a seção do sprint, com caminhos e faixas conferidos; referência a outro arquivo não vale.
+- **Saída se o Arquiteto voltar sem as fichas:** o mesmo pedido pela 2ª vez (`handoff/prep-ficha-<grupo>.json`) segue o plano por História, como antes, com a linha "preparo sem ficha" no `run-log.md`.
+- **Documentos:** `workflow-sprint.md` (Planning, passo 4: o pedido ao Arquiteto cita o modelo; ficha copiada, nunca por referência), `sprint-run.md`, `roles/architect/README.md`, `templates/breakdown.md`, `templates/implementation-plan.md` (regra 25).
+- **Fora desta entrega:** nenhuma conferência na própria Planning. O next pega a falta no primeiro preparo, antes de qualquer plano, e a instância curta custa menos do que a quebra pela segunda vez.
+
 ## v3.67.10 — 2026-12-02
 **Branch:** `fix/v3.67.10` a partir de `develop` (`dc23d2a`) · **Origem:** pedido do stakeholder (02/12): "Pq um erro operacional do time subiu pra mim? Não haveria como o Arquiteto resolver?", "O emulador estava aberto e na tela inicial, pq foi diagnosticado como ambiente?"; depois, "Sim" à correção · **Processo:** addendum v3.67.10 (a falha do script do projeto vai ao Arquiteto)
 

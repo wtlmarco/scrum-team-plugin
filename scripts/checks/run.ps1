@@ -29,7 +29,8 @@
 # v3.52.2: a construção de cada Task é do executor de Task (team:task-runner) — o next o dispara; start e done são dele.
 # O next também lê .interrupted (retomada após queda), mede a sessão (SESSÃO:) e abre a correção do portão como Q-S<n>.
 # v3.53: Task com ficha no architect/breakdown/S<n>.md é planejada por um Arquiteto só dela, a partir do recorte da ficha
-# (sprints/<n>/handoff/<T-ID>-ficha.md); sem ficha, a História segue numa instância. v3.60.0: o recorte traz os trechos que
+# (sprints/<n>/handoff/<T-ID>-ficha.md); sem ficha, o Arquiteto escreve as fichas antes (v3.67.11) e, só se voltar sem
+# elas, a História segue numa instância. v3.60.0: o recorte traz os trechos que
 # a ficha aponta (faixas de linhas e seções, com o número da linha) e o guia de escrita gerado do template — o Arquiteto lê
 # um arquivo e escreve, em vez de explorar; faixa fora do arquivo se corrige antes, como o caminho que não existe.
 # v3.53.4: com guards.json → "run": { "planner": "external", "tasks": [] }, o plano da Task com ficha sai do Claude — o
@@ -2216,8 +2217,36 @@ try {
             Out "  depois: plan.ps1 -Plan <caminho> (exit 1 volta à mesma instância se ela respondeu há menos de 5 min; senão instância nova) e run.ps1 next$(if ($rest.Count) { " — faltam $($rest -join ', ')" })"
             exit 0
         }
+        # v3.67.11 (garden S8): a Task sem ficha não cai calada no plano por História. No S8 a quebra da Planning veio sem
+        # nenhuma "### Ficha" — o pedido da sessão não citou o modelo, e os itens sem História diziam "fichas de S7 mantidas",
+        # referência que o Get-Ficha não segue (lê só o S<n>.md). Os 12 itens foram planejados numa instância (126 chamadas,
+        # contexto até 463 mil, US$ 19,56) e a H-AA noutra (US$ 18,76), contra ~US$ 1,3 por plano pela ficha no S7. Primeiro o
+        # Arquiteto escreve as fichas que faltam, numa instância curta e sem plano; o next seguinte segue pela ficha, um
+        # Arquiteto por Task. Se ele voltar sem elas (o mesmo pedido pela 2ª vez), segue o plano por História, com o run-log.
         if ($noPlan.Count) {
-            Out "PRÓXIMA AÇÃO: preparo da construção — planos $(if (Test-NoStoryGroup $h.Name) { 'dos itens sem História' } else { "da História $($h.Name)" }) numa instância do Arquiteto (regra 25)"
+            $fGrp = if (Test-NoStoryGroup $h.Name) { 'dos itens sem História' } else { "da História $($h.Name)" }
+            $fKey = if (Test-NoStoryGroup $h.Name) { "S$n-itens-sem-historia" } else { $h.Name }
+            $fIds = @($noPlan | ForEach-Object { [string]$_.Id })
+            $fSt = Join-Path $S "handoff/prep-ficha-$fKey.json"
+            $fSig = "$($h.Name)|$(@($fIds | Sort-Object) -join ',')"
+            $fN = 1
+            if (Test-Path -LiteralPath $fSt) { try { $fo = Read-Text $fSt | ConvertFrom-Json; if ([string]$fo.sig -eq $fSig) { $fN = [int]$fo.count + 1 } } catch { } }
+            if ($fN -le 2) {
+                $null = New-Item -ItemType Directory -Force -Path (Split-Path $fSt)
+                [System.IO.File]::WriteAllText($fSt, ([ordered]@{ sig = $fSig; count = $fN; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') } | ConvertTo-Json -Compress), $utf8)
+            }
+            $bdRel = ".team-project/architect/breakdown/S$n.md"
+            $fSec = if (Test-NoStoryGroup $h.Name) { "'## Itens sem História'" } else { "da $($h.Name) ('## $($h.Name) …')" }
+            if ($fN -eq 1) {
+                Out "PRÓXIMA AÇÃO: preparo da construção — fichas que faltam no breakdown antes dos planos $fGrp ($($fIds -join ', ')): Arquiteto, instância curta, sem plano"
+                Say "Preparando $(Get-RunStory $h.Name): o arquiteto está anotando o que cada tarefa precisa ler, para planejar uma de cada vez."
+                Out "  $(Get-AgentLine 'architect')"
+                Out "  prompt: `"Em $bdRel, na seção $fSec (crie o arquivo ou a seção se faltar), escreva a '### Decisões comuns' do grupo se faltar e uma '### Ficha <T-ID> — <título>' para cada uma de $($fIds -join ', '), no modelo `${CLAUDE_PLUGIN_ROOT}/roles/architect/templates/breakdown.md (Regras da ficha 1 a 10): **Código a ler:** com a faixa do código de hoje (caminho:a-b) e o porquê, **Fontes:** com a seção, **Nomes comuns:**, **Arquivos previstos:** (acima de 6, diga na volta) e **Comandos implicados:**. Ficha ou plano de sprint anterior: copie para cá o que ainda vale e confira caminhos e faixas no código de hoje — referência a outro arquivo não vale, o run lê só esta seção. Não escreva plano nem código. Volte em até 5 linhas.`""
+                Out "  depois: run.ps1 next — com as fichas, um Arquiteto por Task (regra 25)"
+                exit 0
+            }
+            if ($fN -eq 2) { Add-RunLog $S $n $h.Name "preparo sem ficha: o Arquiteto voltou sem escrever as fichas de $($fIds -join ', ') → planos $fGrp numa instância (regra 25)" 'o pedido das fichas pela 2ª vez não muda a volta; o plano por História é o caminho de antes da v3.53' $bdRel }
+            Out "PRÓXIMA AÇÃO: preparo da construção — planos $fGrp numa instância do Arquiteto (regra 25)"
             Say "Planejando $(Get-RunStory $h.Name): o arquiteto está escrevendo o passo a passo da construção."
             Out "  $(Get-AgentLine 'architect')"
             Out "  prompt: `"Escreva os Planos de Implementação de $(($noPlan | ForEach-Object { $_.Id }) -join ', ') (História $($h.Name)) em .team-project/sprints/$n/plan/<T-ID>-<slug>.md, no template enxuto (regras 22 a 25: cite em vez de copiar, sem cortar por tamanho, **Cenários:** com os da Task, **Risco:**, **Layout novo:**). Leia o SDD, os standards citados e o código uma vez para todas. Rode plan.ps1 em cada plano e corrija até passar — menos o 'tamanho' (acima de $($script:PlanMaxKb) KB): esse plano fica como está e a Task se divide no run.ps1 next; atualize a coluna Plano do quadro pela sessão. Volte em até 15 linhas.`""
