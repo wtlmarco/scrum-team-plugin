@@ -145,6 +145,18 @@ function Write-AcceptConfig([string]$Dir, [string]$Msg, $Results) {
     [Console]::Out.WriteLine("accept $Task · CONFIGURAÇÃO DO ALVO ($script:Tgt): $Msg · não é defeito do app nem queda do alvo — o reparo não resolve; vai ao stakeholder (guards.json e build são dele) · $rel/result.md")
     return 4
 }
+# v3.67.10 (garden S8, T-119): FERRAMENTA DO PROJETO (Get-AcceptTooling, lib.ps1) — exit 4 (o caminho do "done -Result env"), com o campo tooling no result.json: o run.ps1 done leva ao Arquiteto, sem reparo
+# do alvo e sem somar queda.
+function Write-AcceptTooling([string]$Dir, [string]$Msg, $Results) {
+    New-Item -ItemType Directory -Force $Dir | Out-Null
+    $rs = @($Results | Where-Object { $_ })
+    $ok = @($rs | Where-Object { $_.status -eq 'PASSOU' }).Count
+    [System.IO.File]::WriteAllText((Join-Path $Dir 'result.md'), "# Aceite $Task · alvo $script:Tgt · $(Get-Date -Format 'yyyy-MM-dd HH:mm')`n`n$ok de $($rs.Count) cenário(s) passaram; **interrompido na FERRAMENTA DO PROJETO:** $Msg.`n`nO alvo respondeu ao pré-voo logo depois: não é ambiente, e o reparo não resolve. Quem decide a correção do script é o Arquiteto (no plano da Task).`n", $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $Dir 'result.json'), ([ordered]@{ task = $Task; target = $script:Tgt; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); tree = (Get-WorkTree $Root); environment = "FERRAMENTA DO PROJETO: $Msg"; tooling = $Msg; startState = $null; passed = $ok; total = $rs.Count; results = $rs } | ConvertTo-Json -Depth 6), $utf8)
+    $rel = ($Dir.Substring($Root.Length + 1) -replace '\\', '/')
+    [Console]::Out.WriteLine("accept $Task · FERRAMENTA DO PROJETO ($script:Tgt): $Msg · o alvo responde: não é ambiente nem defeito do app — o script do projeto falhou; vai ao Arquiteto, sem reparo · $rel/result.md")
+    return 4
+}
 # v3.65.10: o app no aparelho (ou o APK do disco) é de antes do código — nem ambiente nem defeito do app: exit 2, reconstruir.
 # Grava result.json com staleApp (sem resultados), para o portão mandar reconstruir em vez de medir de novo ou julgar a rodada
 # anterior; o -Resume não reaproveita nada dela.
@@ -518,6 +530,7 @@ function Invoke-Accept($Blocks, $Cfg, $Health, $Repair) {
         if ($appApk) { $ie = Install-AndroidApk $appApk; if ($ie) { [Console]::Out.WriteLine("accept: $ie"); return 2 }; $script:Installed = $true; [Console]::Out.WriteLine("accept: $($script:Pkg) instalado de $($appApk.Replace($Root, '').TrimStart('\', '/'))" + $(if ($script:InstallNote) { " — atenção: $($script:InstallNote)" } else { ' (por cima: dados do app mantidos)' })) }
         # v3.54.2: o estado de partida declarado, depois da instalação.
         $be = Invoke-AcceptBaseline
+        if ($be) { $tl = Get-AcceptTooling $be $Health; if ($tl) { return (Write-AcceptTooling $dir "estado de partida (targets.android.baseline): $tl" @()) } }   # v3.67.10
         if ($be) { [Console]::Out.WriteLine("accept: FALHA DE AMBIENTE ($script:Tgt) — $be. Não é defeito do app."); return 4 }
         if ($Cfg -and $Cfg.PSObject.Properties['baseline'] -and $Cfg.baseline) { [Console]::Out.WriteLine("accept: estado de partida aplicado (targets.android.baseline '$([string]$Cfg.baseline)')") }
         # v3.62.0: pré-voo do localizador. v3.62.3: com o executor do projeto, a tela é dele — sem o pré-voo do localizador.
@@ -590,6 +603,8 @@ function Invoke-Accept($Blocks, $Cfg, $Health, $Repair) {
             }
         }
     }
+    # v3.67.10: a massa pedida no cenário (seed, ou o baseline depois do reset) falhou com o alvo respondendo → FERRAMENTA.
+    if ($envFail -and -not $startState) { $tl = Get-AcceptTooling $envFail $Health; if ($tl) { if ($script:Tgt -eq 'web') { Stop-WebServer }; return (Write-AcceptTooling $dir $tl $results) } }
     if ($script:Tgt -eq 'web') { Stop-WebServer }
 
     $ok = @($results | Where-Object { $_.status -eq 'PASSOU' }).Count
@@ -674,6 +689,7 @@ try {
     # v3.63.1: com a pasta do accept — o sinal de vida do alvo preso lê o progress.json dela, e o -Kill reconhece o processo.
     $lock = Enter-TargetLock $Root $Target "accept $Task" 3 ((Get-VerifyDir $Root $Task) -replace '[\\/]verify[\\/]', '/accept/')
     if ($lock) { [Console]::Out.WriteLine("accept: FALHA DE AMBIENTE — $lock"); exit 4 }
+    foreach ($ol in @(Stop-OrphanTestBrowsers)) { [Console]::Out.WriteLine("accept: $ol") }   # v3.67.10
     try { $code = Invoke-Accept $blocks $cfg $health $repair | Select-Object -Last 1 }
     finally {
         if ($Target -eq 'android' -and $script:Locator -eq 'cdp') { try { $null = Clear-AndroidCdpForwards } catch { } }   # v3.62.0

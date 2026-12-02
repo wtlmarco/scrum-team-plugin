@@ -1198,6 +1198,55 @@ function Invoke-TargetSeed([string]$Root, [string]$Target, $Cfg, [string]$Name, 
     $tail = @($r.out -split "`r?`n" | Where-Object { $_.Trim() -and $_ -notmatch '^#< CLIXML|^<Objs\b' } | Select-Object -Last 2) -join ' / '
     return "massa de dados '$Name' não carregou (exit $($r.exit))$(if ($tail) { ": $tail" })"
 }
+# v3.67.10 (garden S8, T-119): a massa que saiu com exit ≠ 4 é o SCRIPT do projeto que quebrou — no garden, o capturar.mjs com
+# a porta 9222 fixa, presa por um Chrome do Karma órfão; o emulador estava na tela inicial. Tratada como ambiente, ela reiniciou
+# um emulador sadio, somou quedas e chegou ao stakeholder pela rota do vaivém. Exit 4 é o script dizendo "ambiente" (contrato
+# de targets.<alvo>.seeds) e o prazo estourado segue ambíguo: os dois continuam ambiente. Devolve o trecho da falha ou ''.
+# Quem chama confere o alvo: respondendo, é FERRAMENTA DO PROJETO (o Arquiteto decide no plano), sem reparo.
+function Get-SeedToolingFailure([string]$Text) {
+    $m = [regex]::Match([string]$Text, "massa de dados '[^']+' não carregou \(exit (-?\d+)\)[^\r\n]*")
+    if (-not $m.Success -or [int]$m.Groups[1].Value -eq 4) { return '' }
+    return $m.Value.Trim()
+}
+# O accept parou na massa: $Health é o pré-voo do alvo ($null = de pé). Devolve o trecho da falha quando é FERRAMENTA, ou ''
+# (não é massa, exit 4, prazo estourado, ou o alvo também não responde: segue ambiente).
+function Get-AcceptTooling([string]$EnvText, [scriptblock]$Health) {
+    $sf = Get-SeedToolingFailure $EnvText
+    if (-not $sf) { return '' }
+    $h = $null; try { $h = & $Health } catch { $h = $_.Exception.Message }
+    if ($h) { return '' }
+    return $sf
+}
+# v3.67.10: navegador de teste ÓRFÃO — o processo principal de um Chrome, Edge ou Firefox com a pasta de perfil temporária de
+# um executor de testes (karma-<n>, puppeteer_dev_*profile-*, playwright_*profile-*) cujo pai já saiu. Fica com a porta do
+# DevTools (9222 no Karma) e a máquina cheia; no garden, um assim, de uma suíte das 19:48, segurou a 9222 por quase um dia.
+# Exceção declarada à regra "processo que o run não iniciou não é tocado": sem pai vivo, ninguém o controla, e o perfil
+# temporário diz que é de teste. $Procs = Win32_Process (ProcessId, ParentProcessId, Name, CommandLine, CreationDate).
+$script:TestBrowserProfileRe = '(?i)[\\/](karma-\d+|puppeteer_dev_(?:chrome_)?profile-[\w.-]+|playwright_[a-z]+dev_profile-[\w.-]+)'
+function Get-OrphanTestBrowsers($Procs) {
+    $byId = @{}; foreach ($p in @($Procs)) { $byId[[int]$p.ProcessId] = $p }
+    $out = @()
+    foreach ($p in @($Procs)) {
+        $cl = [string]$p.CommandLine
+        if ([string]$p.Name -notmatch '^(?i)(chrome|msedge|chromium|firefox)(\.exe)?$' -or $cl -match '--type=') { continue }
+        $m = [regex]::Match($cl, $script:TestBrowserProfileRe); if (-not $m.Success) { continue }
+        $par = $byId[[int]$p.ParentProcessId]
+        # Pai vivo e nascido antes dele: o executor de testes ainda o controla. PID do pai reaproveitado (nasceu depois) = órfão.
+        if ($par -and (-not $par.CreationDate -or -not $p.CreationDate -or $par.CreationDate -le $p.CreationDate)) { continue }
+        $out += [pscustomobject]@{ Pid = [int]$p.ProcessId; Profile = $m.Groups[1].Value; Since = $(if ($p.CreationDate) { ([datetime]$p.CreationDate).ToString('yyyy-MM-dd HH:mm') } else { '' }) }
+    }
+    return @($out)
+}
+# Encerra os órfãos (a árvore de cada um) e devolve uma linha por navegador encerrado, para quem chama mostrar.
+function Stop-OrphanTestBrowsers {
+    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Select-Object ProcessId, ParentProcessId, Name, CommandLine, CreationDate)
+    $lines = @()
+    foreach ($o in @(Get-OrphanTestBrowsers $all)) {
+        $k = Stop-ProcessTree $o.Pid
+        $lines += "navegador de teste órfão encerrado: PID $($o.Pid) (perfil $($o.Profile), desde $($o.Since), $k processo(s) filho(s)) — o executor de testes que o abriu já tinha saído"
+    }
+    return @($lines)
+}
 
 # Plano externo (v3.53.4): guards.json → "run": { "planner": "external", "tasks": [] }. $null sem a chave ou com outro
 # planner (o padrão é "claude": o Arquiteto Opus planeja); senão o objeto com Tasks = a lista do piloto (vazia = todas).
