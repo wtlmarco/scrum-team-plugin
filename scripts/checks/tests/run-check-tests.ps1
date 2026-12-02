@@ -975,7 +975,7 @@ $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 Check 'run next: sem .scn, o preparo começa pelos cenários executáveis da História (QA)' $r 0 @('preparo da construção — cenários executáveis da História H-014', 'SC-014', 'team:quality-assurance')
 Put $p '.team-project/quality-assurance/scenarios/H-014.scn' "scenario SC-014 Exporta`nlaunch`n"
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
-Check 'run next: com os cenários, os planos que faltam da História numa instância do Arquiteto' $r 0 @('planos da História H-014 numa instância do Arquiteto', 'T-041a', 'team:architect')
+Check 'run next: com os cenários e sem ficha no breakdown, o Arquiteto escreve antes as fichas que faltam (v3.67.11)' $r 0 @('fichas que faltam no breakdown antes dos planos da História H-014 \(T-041a\)', 'team:architect', 'Não escreva plano')
 Put $p '.team-project/sprints/1/plan/T-041a-x.md' "# Plano`n"
 Edit-File (Join-Path $p '.team-project/sprints/1/sprint-backlog.md') '[`plan/T-041a-x.md`](plan/)' '[`plan/T-041a-x.md`](plan/T-041a-x.md)'
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
@@ -993,7 +993,7 @@ Edit-File $sb 'SC-014 (novo)' 'SC-014 (novo) · SC-015 (teste)'
 Edit-File $sb 'nenhum aplicável — refatoração interna' 'SC-016'
 Put $p '.team-project/quality-assurance/scenarios/H-014.scn' "# aguarda T-041: SC-016`nscenario SC-014 Exporta`nlaunch`nassert-exists x`n"
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
-Check 'v3.53.2: (teste) e "aguarda" não travam o preparo — segue aos planos sem pedir .scn' @{ Code = $r.Code; Out = $r.Out + $(if ($r.Out -match 'cenários executáveis') { "`nPEDIU-SCN" } else { '' }) } 0 @('planos da História H-014 numa instância do Arquiteto', '^(?![\s\S]*PEDIU-SCN)')
+Check 'v3.53.2: (teste) e "aguarda" não travam o preparo — segue aos planos sem pedir .scn' @{ Code = $r.Code; Out = $r.Out + $(if ($r.Out -match 'cenários executáveis') { "`nPEDIU-SCN" } else { '' }) } 0 @('fichas que faltam no breakdown antes dos planos da História H-014', '^(?![\s\S]*PEDIU-SCN)')
 $r = Invoke-Check 'run.ps1' @('handoff', '-Task', 'T-041', '-Root', $p)
 $card = Join-Path $p '.team-project/sprints/1/handoff/T-041.md'
 Check 'v3.53.2: cartão — accept só do cenário de tela; o (teste) aparece como prova pelo plano' @{ Code = $r.Code; Out = $(if (Test-Path -LiteralPath $card) { [System.IO.File]::ReadAllText($card, $utf8) } else { 'sem cartão' }) } 0 @('accept\.ps1 -Task T-041 -Scenarios \.team-project/quality-assurance/scenarios/H-014\.scn -Only SC-014`', 'por teste do plano, sem accept: SC-015')
@@ -1045,6 +1045,18 @@ Check 'v3.67.4: com a declaração no .scn, o next marca (teste) no quadro e no 
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 $lt2 = [System.IO.File]::ReadAllText($rl, $utf8)
 Check 'v3.67.4: o next seguinte não repete a marca nem a linha do run-log' @{ Code = $r.Code; Out = $r.Out + "`nLINHAS=" + ([regex]::Matches($lt2, 'declarados pelo QA no \.scn')).Count } 0 @('planos da História H-014', 'LINHAS=1\b', '^(?![\s\S]*o next marcou a coluna)')
+
+# 5d1d. v3.67.11 (garden S8): "fichas de S0 mantidas" no breakdown do sprint não é ficha — o run lê só o S<n>.md; com a ficha
+# copiada para cá, o preparo segue por Task.
+$pfr = Join-Path $tmp 'ficha-ref'; New-Project $pfr
+Put $pfr '.team-project/architect/breakdown/S0.md' $bdText.Replace('Sprint 1', 'Sprint 0')
+Put $pfr '.team-project/architect/breakdown/S1.md' "# Quebra — Sprint 1`n`n## H-014 Exportar`n`nFichas de S0 mantidas (``breakdown/S0.md``).`n"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pfr)
+Check 'v3.67.11: ficha "mantida" por referência a outro sprint conta como faltando → pedido das fichas' $r 0 @('fichas que faltam no breakdown antes dos planos da História H-014 \(T-041a\)', '^(?![\s\S]*numa instância do Arquiteto)')
+Put $pfr '.team-project/architect/breakdown/S1.md' $bdText
+Put $pfr 'src/a.ts' ((1..60 | ForEach-Object { "export const v$_ = $_" }) -join "`n"); Put $pfr 'docs/sdd/03-architecture.md' "# Arquitetura`n`n## 4. Camadas`nX`n"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pfr)
+Check 'v3.67.11: com a ficha escrita no breakdown do sprint, o next segue pela ficha, um Arquiteto por Task' $r 0 @('plano da T-041a \(História H-014\) pela ficha, um Arquiteto por Task', '^(?![\s\S]*fichas que faltam)')
 
 # 5d2. v3.53 (note.md itens 7 e 8): Task com ficha no breakdown → um Arquiteto por Task, que abre só o recorte da ficha.
 $p = Join-Path $tmp 'ficha'; New-Project $p
@@ -1158,7 +1170,14 @@ Remove-Item -LiteralPath (Join-Path $p '.team-project/architect/breakdown/S1.md'
 # v3.67.5: o plano da T-041a no disco já conta como plano (link do quadro na pasta) — o caso é o preparo sem plano.
 Remove-Item -LiteralPath (Join-Path $p $pl) -Force
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
-Check 'v3.53: sem ficha no breakdown, o preparo volta a ser por História (regra 25)' $r 0 @('planos da História H-014 numa instância do Arquiteto')
+# v3.67.11 (garden S8): sem ficha, o preparo não cai calado no plano por História — no S8 a quebra veio sem nenhuma ficha
+# ("fichas de S7 mantidas", referência que o run não lê) e os 19 planos saíram em duas instâncias do Opus (~US$ 38).
+Check 'v3.67.11: sem ficha no breakdown → o Arquiteto escreve antes as fichas que faltam (modelo breakdown.md, faixa de hoje, sem referência a outro sprint, sem plano)' $r 0 @('PRÓXIMA AÇÃO: preparo da construção — fichas que faltam no breakdown antes dos planos da História H-014 \(T-041a\): Arquiteto, instância curta, sem plano', 'team:architect', "Em \.team-project/architect/breakdown/S1\.md, na seção da H-014", "### Ficha <T-ID> — <título>' para cada uma de T-041a", 'roles/architect/templates/breakdown\.md', 'referência a outro arquivo não vale', 'Não escreva plano nem código', 'um Arquiteto por Task', '^(?![\s\S]*numa instância do Arquiteto)')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+$rl1167 = Join-Path $p '.team-project/sprints/1/run-log.md'
+Check 'v3.67.11: o Arquiteto voltou sem as fichas (mesmo pedido pela 2ª vez) → planos da História numa instância, com a linha no run-log' @{ Code = $r.Code; Out = $r.Out + "`nLOG: " + $(if (Test-Path -LiteralPath $rl1167) { [System.IO.File]::ReadAllText($rl1167, $utf8) } else { '' }) } 0 @('planos da História H-014 numa instância do Arquiteto \(regra 25\)', 'LOG:[\s\S]*H-014 \| preparo sem ficha: o Arquiteto voltou sem escrever as fichas de T-041a', '^(?![\s\S]*fichas que faltam no breakdown)')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+Check 'v3.67.11: depois da 2ª volta, o next segue no plano por História sem repetir a linha do run-log' @{ Code = $r.Code; Out = $r.Out + "`nLINHAS=" + ([regex]::Matches([System.IO.File]::ReadAllText($rl1167, $utf8), 'preparo sem ficha')).Count } 0 @('planos da História H-014 numa instância do Arquiteto', 'LINHAS=1\b')
 # v3.67.6 (garden S8, 30/11 11:48–12:22): o /clear com o Arquiteto dos planos em voo, e o next da sessão nova mandou escrever os
 # mesmos planos — dois Arquitetos nos mesmos arquivos. Agente do preparo vivo (de qualquer sessão, disparado pela sessão) segura o next.
 $n676 = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'; $hs676 = (Get-Process -Id $PID).StartTime.ToString('yyyy-MM-dd HH:mm:ss')
@@ -1558,6 +1577,8 @@ Check 'v3.67.2: ⚠️ com a Decisão do PO e a consolidação feita → as duas
 $dl672 = & $lib63 ". '$(Join-Path $checks 'plain.ps1')'; 'A=' + (Get-PlainDeadlineLine ([pscustomobject]@{ State = 'pronto' }) @(Get-SprintPhases '$S672')); 'B=' + (Get-PlainDeadlineLine ([pscustomobject]@{ State = 'pronto' }))"
 Check 'v3.67.2: partes prontas com a apresentação por fazer → o Prazo diz o que falta, não "Tudo pronto"; sem as etapas, como antes' @{ Code = 0; Out = $dl672 } 0 @('A=🟨 Partes prontas — falta apresentação do que foi feito \(Review\)\.', 'B=✅ Tudo pronto')
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+Check 'run next: o pedido das fichas lista só T-041a, sem IDs repetidos (garden 13; v3.67.11)' $r 0 @('para cada uma de T-041a, no modelo')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)   # v3.67.11: o Arquiteto voltou sem as fichas → o plano por História
 Check 'run next: plano da História H-014 lista só T-041a, sem IDs repetidos (garden 13)' $r 0 @('Implementação de T-041a \(História H-014\)')
 
 # 11b. kanban.ps1 -Init cria o consumption.md do sprint; rodadas rateadas entre as Tasks citadas, fase pelo marcador, pausa e

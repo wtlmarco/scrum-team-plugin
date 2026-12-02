@@ -149,6 +149,11 @@ Nada. A v3.67.0 não entra na virada do benchmark (`melhorias/plano-virada.md`, 
 
 ### Addenda v3.67.1 e v3.67.2 — relocados, íntegros, para [`process-changelog-archive.md`](process-changelog-archive.md) (R17: o bloco v3.67 chegou à barreira) — 02/12/2026
 
+### Addendum v3.67.11 — a Task sem ficha ganha a ficha antes do plano (SM + Arquiteto) — 02/12/2026
+
+**Instrução:** (stakeholder, 02/12/2026) "Mas explique melhor o que eram as fichas e por qual motivo sumiram no S8?"; depois, "sim crie a próxima fix a partir de develop". **Classificação:** instrumento (`run.ps1`) e processo (Planning passo 4, regra 25).
+**Por quê:** no S8 do garden, a quebra veio sem ficha (o pedido da sessão não citou o modelo; "fichas de S7 mantidas" por referência), e o `next` caiu calado no plano por História: 19 planos em duas instâncias do Opus, ~US$ 38, contra ~US$ 1,3 por plano pela ficha no S7. Agora o `next` pede antes as fichas que faltam, numa instância curta; o lote só segue se o Arquiteto voltar sem elas, com a linha no `run-log.md`.
+
 ### Addendum v3.67.10 — a falha do script do projeto vai ao Arquiteto, não ao stakeholder (SM) — 02/12/2026
 
 **Instrução:** (stakeholder, 02/12/2026) "Pq um erro operacional do time subiu pra mim? Não haveria como o Arquiteto resolver?"; depois, "Sim" à correção. **Classificação:** instrumento (`accept.ps1`, `run.ps1`, `lib.ps1`, `verify.ps1`, `mark.ps1`; matriz §6).
