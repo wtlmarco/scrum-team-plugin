@@ -174,6 +174,11 @@ Nada. A v3.67.0 não entra na virada do benchmark (`melhorias/plano-virada.md`, 
 
 **Por quê:** no S7 do garden, 14 Tasks (7,25 dos 13,5 dias) ficaram em seções que nenhum script lia; o quadro disse "8 de 8 prontas · Tudo pronto" e elas só apareceram no portão, como achado. Depois do "Tudo pronto" ainda vieram 6 rodadas do QA, uma correção e a consolidação, que o quadro não mostrava.
 
+### Addendum v3.67.9 — a espera depois da suspensão (SM) — 01/12/2026
+
+**Instrução:** (stakeholder, 01/12/2026) "sim, junta as quatro na v3.67.9". **Classificação:** instrumento.
+**Por quê:** no garden, a sonda disse "há 48 min" com 38 de suspensão; a sessão deu o teto de 40 min por vencido. O watcher passou 105 min sem o teto de 60: ia a segundo plano aos 180 s e voltava com a idade zerada no registro.
+
 ### Addendum v3.67.8 — o APK velho na prova da Task: gerar e repetir, sem o stakeholder (SM) — 01/12/2026
 
 **Instrução:** (stakeholder, 01/12/2026) "sim, implemente a v3.67.8". **Classificação:** instrumento (`run.ps1`, `lib.ps1`, `accept.ps1`, `gate.ps1`; `guards.json` → `targets.android.build`).

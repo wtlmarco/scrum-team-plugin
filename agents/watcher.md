@@ -11,10 +11,10 @@ Você **espera e confere**; mais nada. A sessão que orquestra o run dispara voc
 
 ## O que fazer — uma chamada de cada vez, até a espera mudar
 
-Cada chamada da ferramenta PowerShell roda **exatamente** este comando, sem nada antes nem depois, em primeiro plano e com o parâmetro **`timeout: 570000`** (o próprio script espera e confere a cada 30 s, por no máximo 540 s; o prazo declarado fica abaixo dos 600 s em que a ferramenta move a chamada para segundo plano):
+Cada chamada da ferramenta PowerShell roda **exatamente** este comando, sem nada antes nem depois, em primeiro plano e com o parâmetro **`timeout: 175000`** (o próprio script espera e confere a cada 30 s, por no máximo 150 s; a chamada termina antes dos 180 s em que a ferramenta a move para segundo plano):
 
 ```
-powershell -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/checks/run.ps1" wait -For 540
+powershell -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/checks/run.ps1" wait -For 150
 ```
 
 Não monte laço, `Start-Sleep` nem outra espera em volta dele: a guarda G14 nega, e a espera já está no script.
@@ -28,7 +28,7 @@ Leia o início da saída:
 - **Saída vazia:** o veredito é o **exit code** — 0 = terminou, 3 = vivo (rode de novo), 5 = travado. Escreva `(saída vazia, exit <N>)` no lugar do texto do `wait`. Outro código com saída vazia é **falha da sonda**: pare e responda `watcher: falha da sonda — saída vazia, exit <N>`.
 - Qualquer outra saída ou erro: pare e responda com ela.
 
-Limite de segurança: **12 chamadas** no total. Na décima segunda, responda com o que tem.
+Limite de segurança: **30 chamadas** no total (o teto do watcher chega antes, perto da 24ª). Na trigésima, responda com o que tem.
 
 ## A linha de volta — exatamente uma
 

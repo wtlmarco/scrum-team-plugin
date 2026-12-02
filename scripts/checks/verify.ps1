@@ -156,6 +156,12 @@ function Invoke-Logged([string]$Key, [string]$Cmd, [string]$Log) {
     }
     try {
     $r = Invoke-ProjectCommand $Root $Key $Cmd $Log $tmo ([pscustomobject]$extra) -KeepDescendants:$daemon -ClockSkewMin $skew -PidFile $pidFile
+    # v3.67.9: TEAM_TEST_SUSPENSION_ONCE=<chave> só existe nos testes — um trecho medido de suspensão (17:05–17:43) na 1ª rodada
+    # desse comando, como o laço do Invoke-ProjectCommand o registra quando a máquina dorme.
+    if ($env:TEAM_TEST_SUSPENSION_ONCE -and $env:TEAM_TEST_SUSPENSION_ONCE -eq $Key -and -not $script:suspInjected) {
+        $script:suspInjected = $true; $dd = (Get-Date).ToString('yyyy-MM-dd')
+        $r.suspensions = @(@($r.suspensions) + @([ordered]@{ from = "$dd 17:05:00"; to = "$dd 17:43:00"; minutes = 38 }))
+    }
     # Suspensão do sistema no meio do comando: a rodada não vale como prova — repete UMA vez (protocolo de espera, regra 5) e
     # registra a suspensão. Suspensa de novo, fica como falha de ambiente (exit 4): não é defeito do código.
     if ($r.suspended) {
@@ -170,14 +176,17 @@ function Invoke-Logged([string]$Key, [string]$Cmd, [string]$Log) {
     # com a memória conferida antes (abaixo de verify.minFreeMB, o emulador local que a suíte não usa é desligado). Caiu de
     # novo: no MESMO ponto (o mesmo "Executed N of M") é um teste que trava o navegador — o código, sem ambiente (exit 1);
     # em pontos diferentes é carga ou memória da máquina — ambiente (exit 4), com a memória medida e o que é do projeto.
+    # v3.67.9 (garden S8, T-120, 01/12): a máquina dormiu 17:05–17:43, o Karma perdeu o Chrome e a 2ª rodada saiu com o motivo
+    # "o navegador da suíte caiu no meio" — a sessão foi procurar teste que trava. Com suspensão medida na rodada, o motivo a cita.
+    $suspOf = { param($R) if ($R -and $R.Contains('suspensions') -and @($R.suspensions).Count) { ", depois da $(Format-SuspensionReason $R)" } else { '' } }
     if ($r.Contains('disconnect') -and $r.disconnect) {
-        $d1 = $r.disconnect; $first = [string]$r.environment
+        $d1 = $r.disconnect; $first = [string]$r.environment + (& $suspOf $r)
         if ($r.Contains('kept')) { $script:daemonPids += @($r.kept) }
         $minF = if ($verify -and $verify.PSObject.Properties['minFreeMB'] -and $null -ne $verify.minFreeMB) { [int]$verify.minFreeMB } else { 6144 }
         $free1 = Get-FreeMemoryMB; $relT = ''
         if ($minF -gt 0 -and $free1 -ge 0 -and $free1 -lt $minF) { $rel = Invoke-TargetRelease $Root; if ($rel.Ran) { $relT = " · alvo: $($rel.Text)" }; if ($rel.Freed) { Start-Sleep -Seconds 3 } }
         [Console]::Out.WriteLine("verify: $Key — $first; memória livre $free1 MB$relT — repetindo a rodada uma vez")
-        $r = Invoke-ProjectCommand $Root $Key $Cmd $Log $tmo ([pscustomobject]$extra) -KeepDescendants:$daemon -PidFile $pidFile -Attempt 2 -AttemptReason 'o navegador da suíte caiu no meio'
+        $r = Invoke-ProjectCommand $Root $Key $Cmd $Log $tmo ([pscustomobject]$extra) -KeepDescendants:$daemon -PidFile $pidFile -Attempt 2 -AttemptReason "o navegador da suíte caiu no meio$(& $suspOf $r)"
         if (-not ($r.Contains('disconnect') -and $r.disconnect)) { $r.warnings = @($r.warnings) + @("$Key`: $first — rodada repetida e válida") }
         else {
             $d2 = $r.disconnect; $free2 = Get-FreeMemoryMB; $top = Get-TopMemoryText 5
@@ -215,9 +224,10 @@ function Invoke-Logged([string]$Key, [string]$Cmd, [string]$Log) {
     if ($r.Contains('stall') -and $r.stall) {
         $s1 = $r.stall
         if ($r.Contains('kept')) { $script:daemonPids += @($r.kept) }
-        $where1 = "no teste $($s1.at)$(if ($s1.total) { " de $($s1.total)" })"
-        [Console]::Out.WriteLine("verify: $Key — a contagem de testes parou $where1 por $($s1.minutes) min; árvore encerrada — repetindo a rodada uma vez")
-        $r = Invoke-ProjectCommand $Root $Key $Cmd $Log $tmo ([pscustomobject]$extra) -KeepDescendants:$daemon -PidFile $pidFile -Attempt 2 -AttemptReason "a contagem de testes parou $where1"
+        $where1 = "no teste $($s1.at)$(if ($s1.total) { " de $($s1.total)" })"; $sp1 = & $suspOf $r
+        [Console]::Out.WriteLine("verify: $Key — a contagem de testes parou $where1 por $($s1.minutes) min$sp1; árvore encerrada — repetindo a rodada uma vez")
+        $r = Invoke-ProjectCommand $Root $Key $Cmd $Log $tmo ([pscustomobject]$extra) -KeepDescendants:$daemon -PidFile $pidFile -Attempt 2 -AttemptReason "a contagem de testes parou $where1$sp1"
+        $where1 += $sp1
         if (-not ($r.Contains('stall') -and $r.stall)) { $r.warnings = @($r.warnings) + @("$Key`: a contagem de testes parou $where1 na 1ª rodada — rodada repetida$(if ([int]$r.exit -eq 0) { ' e válida' })") }
         else {
             $s2 = $r.stall
