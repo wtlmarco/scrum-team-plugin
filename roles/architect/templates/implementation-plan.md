@@ -198,7 +198,7 @@ Salvo em `.team-project/sprints/<n>/plan/<T-ID>-<slug>.md` (sem sprint corrente,
 | **infraestrutura** (scaffold, configuração, build) | o que prova que sobe e compila | `sem prova:` | — |
 
   O freio é o portão do QA: cobertura medida com limiar de 80 % por unidade implantável (`implementation-principles.md` §5).
-25. **Quem planeja.** Task com **ficha** no `.team-project/architect/breakdown/S<n>.md` é planejada por um Arquiteto só dela (regra 28). Task sem ficha é planejada junto das outras da História, numa instância que lê o SDD, os standards e o código uma vez. Cada plano num arquivo próprio, com a sua lista fechada.
+25. **Quem planeja.** Task com **ficha** no `.team-project/architect/breakdown/S<n>.md` é planejada por um Arquiteto só dela (regra 28). Task sem ficha ganha antes a ficha, escrita por uma instância curta (v3.67.11); só se ela voltar sem a ficha a Task é planejada junto das outras da História, numa instância que lê o SDD, os standards e o código uma vez. Cada plano num arquivo próprio, com a sua lista fechada.
 26. ✓ **O plano prova o que afirma**, na `### Premissas` da §6:
     - **Contagem:** toda contagem ou inventário é `- Contagem: `<regex>` em `<glob>` → <n>` (glob relativo à raiz, `;` separa vários, regex sensível a maiúsculas; o script reconta nos arquivos versionados). Número de ocorrências fora dessa forma não se escreve.
     - **Premissa:** `- P<k> · <afirmação> · medido: <comando ou job> → <resultado>` ou `- P<k> · <afirmação> · não exercitada: <motivo> · verifica: <papel> em <passo>`; "não validado" solto reprova.
