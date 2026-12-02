@@ -237,7 +237,10 @@ function Get-WaitState {
 # v3.66.2: o watcher paciente chama com -For 540 e o prazo da ferramenta declarado (timeout 570000), abaixo dos 600 s em que o
 # Claude Code move a chamada para segundo plano; o teto passou de 90 para 540. Vivo com o watcher disparado há mais de
 # run.watcherMaxMinutes: a linha traz "teto do watcher" e a chamada sai (exit 3) — o watcher devolve e o next o redispara.
-$script:waitMaxFor = 540
+# v3.67.9 (garden S8, T-120, 01/12): a chamada do watcher, com timeout 570000, foi a segundo plano aos 180 s — as 12 do watcher
+# af2216 e as de outros watchers, executores e operators desde 28/11. Cada ida encerrava o turno dele, a SubagentStop o tirava do
+# registro e a volta o retomava. O teto passou de 540 para 150 s, com timeout 175000 no roteiro: a chamada termina antes dos 180 s.
+$script:waitMaxFor = 150
 if ($Action -eq 'wait') {
     if ($For -gt $script:waitMaxFor) { $For = $script:waitMaxFor }
     $every = [Math]::Max(1, $Every)

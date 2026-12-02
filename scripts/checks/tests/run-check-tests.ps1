@@ -603,6 +603,9 @@ Put $p '.team-project/guards.json' '{ "verify": { "build": "Write-Output \"Build
 $kr = { param($mode) Remove-Item -LiteralPath (Join-Path $p '.team-project/kn.txt') -Force -ErrorAction SilentlyContinue; $env:KMODE = $mode; $x = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Fresh', '-Root', $p); Remove-Item Env:\KMODE -ErrorAction SilentlyContinue; $x }
 $r = & $kr 'once'
 Check 'v3.63.1 pedido 8: o navegador da suíte cai na 1ª rodada (Karma: no message in 120000 ms) → o verify repete uma vez, passa e registra a queda' $r 0 @('verify: suite — o navegador da suíte caiu no meio \(.*Disconnected \(0 times\) because no message in 120000 ms.*\) depois do teste 1831 de 2926 .* repetindo a rodada uma vez', 'tudo exit 0', 'atenção: suite: o navegador da suíte caiu no meio .* rodada repetida e válida')
+# v3.67.9 (garden S8, T-120): a máquina dormiu na rodada em que o navegador caiu — o motivo da 2ª rodada cita a suspensão.
+$env:TEAM_TEST_SUSPENSION_ONCE = 'suite'; $r = & $kr 'once'; Remove-Item Env:\TEAM_TEST_SUSPENSION_ONCE -ErrorAction SilentlyContinue
+Check 'v3.67.9: queda do navegador numa rodada com a máquina suspensa → o motivo da repetição e o aviso citam a suspensão' $r 0 @('verify: suite — o navegador da suíte caiu no meio .*, depois da máquina suspensa 17:05–17:43; memória livre .* repetindo a rodada uma vez', 'tudo exit 0', 'atenção: suite: o navegador da suíte caiu no meio .*, depois da máquina suspensa 17:05–17:43 — rodada repetida e válida')
 $r = & $kr 'diff'
 Check 'v3.63.1 pedido 8: caiu nas 2 rodadas em pontos diferentes → FALHA DE AMBIENTE (exit 4) com a memória medida e o que é configuração do projeto' $r 4 @('FALHA DE AMBIENTE em 1 comando', 'ambiente \(suite\): o navegador da suíte caiu nas 2 rodadas .* em pontos diferentes \(depois do teste 1831 e do 1832 de 2926\)', 'memória livre -?\d+ MB', 'browserNoActivityTimeout', 'não é defeito do código')
 $r = & $kr 'same'
@@ -633,6 +636,8 @@ $hbKeep = $env:TEAM_TEST_HEARTBEAT_SEC; $env:TEAM_TEST_HEARTBEAT_SEC = '1'
 $sr = { param($mode) Remove-Item -LiteralPath (Join-Path $ps '.team-project/sn.txt') -Force -ErrorAction SilentlyContinue; $env:SMODE = $mode; $x = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Fresh', '-Root', $ps); Remove-Item Env:\SMODE -ErrorAction SilentlyContinue; $x }
 $r = & $sr 'once'
 Check 'v3.67.7: a contagem de testes para na 1ª rodada (o runner segue escrevendo a mesma linha) → o verify encerra a rodada, repete uma vez, passa e registra a parada' $r 0 @('verify: suite — a contagem de testes parou no teste 3 de 50 por [\d,.]+ min; árvore encerrada — repetindo a rodada uma vez', 'tudo exit 0', 'atenção: suite: a contagem de testes parou no teste 3 de 50 na 1ª rodada — rodada repetida e válida')
+$env:TEAM_TEST_SUSPENSION_ONCE = 'suite'; $r = & $sr 'once'; Remove-Item Env:\TEAM_TEST_SUSPENSION_ONCE -ErrorAction SilentlyContinue
+Check 'v3.67.9: a contagem para numa rodada com a máquina suspensa → a repetição e o aviso citam a suspensão' $r 0 @('verify: suite — a contagem de testes parou no teste 3 de 50 por [\d,.]+ min, depois da máquina suspensa 17:05–17:43; árvore encerrada', 'atenção: suite: a contagem de testes parou no teste 3 de 50, depois da máquina suspensa 17:05–17:43 na 1ª rodada — rodada repetida e válida')
 $r = & $sr 'same'
 Check 'v3.67.7: a contagem para nas 2 rodadas no MESMO teste → um teste trava a suíte: exit 1 com o ponto, sem FALHA DE AMBIENTE (antes: 40 min até o teto e queda de ambiente)' $r 1 @('1 comando\(s\) com falha', 'suite: exit 124 .* parou duas vezes no MESMO ponto \(depois do teste 3 de 50', '^(?![\s\S]*FALHA DE AMBIENTE)')
 $r = & $sr 'diff'
@@ -3728,11 +3733,12 @@ $rps = Get-Content -LiteralPath (Join-Path $checks 'run.ps1') -Raw -Encoding UTF
 $wFor = if ($wmd -match 'run\.ps1" wait -For (\d+)') { [int]$Matches[1] } else { -1 }
 $wCap = if ($rps -match '\$script:waitMaxFor = (\d+)') { [int]$Matches[1] } else { -1 }
 $wRot = $srm.Contains('wait -For ' + $wFor + '`')
-# v3.66.2 (item B): o watcher paciente — -For 540 com timeout 570000, abaixo dos 600 s em que a ferramenta move a chamada
-# para segundo plano; o teto do run.ps1 acompanha.
+# v3.66.2 (item B): o watcher paciente — confere até a espera mudar; o teto do run.ps1 acompanha o -For do roteiro.
+# v3.67.9 (garden S8, 01/12): o limite de 180 s existe para o watcher — as 12 chamadas do watcher af2216 (-For 540, timeout
+# 570000) foram a segundo plano aos 180 s. -For 150 com timeout 175000: a chamada inteira cabe abaixo dos 180 s.
 $wTo = if ($wmd -match 'timeout: (\d+)') { [int]$Matches[1] } else { -1 }
-$wOut = "for=$wFor cap=$wCap cabe=$($wFor -gt 0 -and $wFor -le $wCap -and $wCap -le 540) timeout=$($wTo -gt ($wFor * 1000) -and $wTo -lt 600000) roteiro=$wRot vazia=$($wmd -match 'Saída vazia') paciente=$($wmd -match 'rode o comando \*\*de novo\*\*' -and $wmd -match 'teto do watcher')"
-Check 'v3.58.1/v3.66.2: o watcher roda wait -For <= teto do run.ps1 (<= 540 s), com timeout explícito entre o -For e os 600 s da ferramenta, o roteiro cita o mesmo -For, a saída vazia tem regra e o vivo sem teto roda de novo (paciente)' @{ Code = 0; Out = $wOut } 0 @('cabe=True', 'timeout=True', 'roteiro=True', 'vazia=True', 'paciente=True')
+$wOut = "for=$wFor cap=$wCap cabe=$($wFor -gt 0 -and $wFor -le $wCap -and $wCap -le 150) timeout=$($wTo -gt ($wFor * 1000) -and $wTo -lt 180000) roteiro=$wRot vazia=$($wmd -match 'Saída vazia') paciente=$($wmd -match 'rode o comando \*\*de novo\*\*' -and $wmd -match 'teto do watcher')"
+Check 'v3.58.1/v3.66.2/v3.67.9: o watcher roda wait -For <= teto do run.ps1 (<= 150 s), com timeout explícito entre o -For e os 180 s em que a chamada vai a segundo plano, o roteiro cita o mesmo -For, a saída vazia tem regra e o vivo sem teto roda de novo (paciente)' @{ Code = 0; Out = $wOut } 0 @('cabe=True', 'timeout=True', 'roteiro=True', 'vazia=True', 'paciente=True')
 
 # v3.57.1 (note.md item 11) — "## Agora" para quem acompanha: papel com nome de gente, título da Task (a linha com marcador,
 # não a tabela de Histórias; a frase em negrito vira o nome), o que faz numa frase simples e horários fixos (sem "Há N min").
@@ -5852,6 +5858,28 @@ try { Stop-Process -Id $sl.Id -Force } catch { }
 $v677po = (& powershell -NoProfile -ExecutionPolicy Bypass -File $v677p -Lib (Join-Path $checks 'lib.ps1') -D (Join-Path $tmp 'v3677-pulso') 2>&1 | ForEach-Object { "$_" }) -join "`n"
 Check 'v3.67.7: a sonda mostra a contagem de testes e acusa a parada mesmo com processo filho novo e saída crescendo; contagem andando, no total ou dentro do prazo do verify (stallMinutes + 2) não' @{ Code = 0; Out = $v677po } 0 @('1 parado=True .*testes: 3 de 3296 \(último avanço há 38 min\).*POSSÍVEL TRAVAMENTO \(a contagem de testes não anda', '(?m)^2 parado=False .*testes: 1200 de 3296 \(último avanço há 1 min\)', '(?m)^3 parado=False .*testes: 3296 de 3296', '(?m)^4 parado=False')
 
+# v3.67.9 (garden S8, T-120): a sonda disse "há 48 min" com 38 min de máquina suspensa e a sessão leu o teto de 40 min como
+# vencido. O pulso traz o tempo acordado e o teto; a sonda os mostra e diz quanto falta para o verify encerrar sem avanço.
+$v679p = Join-Path $tmp 'v3679-pulso.ps1'
+[System.IO.File]::WriteAllText($v679p, @'
+param([string]$Lib, [string]$D)
+. $Lib
+New-Item -ItemType Directory -Force $D | Out-Null
+$f = { param([int]$m) (Get-Date).AddMinutes(-$m).ToString('yyyy-MM-dd HH:mm:ss') }
+$sl = Start-Process powershell -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru -WindowStyle Hidden
+Start-Sleep 1
+function Set-Hb($Extra) { $h = [ordered]@{ key = 'suite'; attempt = 1; reason = ''; started = (& $f 48); at = (& $f 0); pid = $sl.Id; logBytes = 900; lastGrowth = (& $f 2); suspensions = @([ordered]@{ from = (& $f 40); to = (& $f 2); minutes = 38 }); done = $false; progressDone = 864; progressTotal = 3353; progressAt = (& $f 2); progressStallMin = 10 }; foreach ($k in $Extra.Keys) { $h[$k] = $Extra[$k] }; [System.IO.File]::WriteAllText((Join-Path $D 'heartbeat.json'), ($h | ConvertTo-Json -Depth 4 -Compress), (New-Object System.Text.UTF8Encoding($false))) }
+Set-Hb @{ awakeMin = 10.4; limitMin = 40; progressAwake = 6.2 }; "1 " + (Get-WaitPulse $sl.Id (& $f 48) $D).Text
+Set-Hb @{ awakeMin = 17; limitMin = 40; progressAwake = 6 }; "2 " + (Get-WaitPulse $sl.Id (& $f 48) $D).Text
+Set-Hb @{}; "3 " + (Get-WaitPulse $sl.Id (& $f 48) $D).Text
+Set-Hb @{ awakeMin = 12; limitMin = 40; progressAwake = 6; progressDone = 3353 }; "4 " + (Get-WaitPulse $sl.Id (& $f 48) $D).Text
+try { Stop-Process -Id $sl.Id -Force } catch { }
+'@, $bom62)
+$v679po = (& powershell -NoProfile -ExecutionPolicy Bypass -File $v679p -Lib (Join-Path $checks 'lib.ps1') -D (Join-Path $tmp 'v3679-pulso') 2>&1 | ForEach-Object { "$_" }) -join "`n"
+Check 'v3.67.9: a sonda mostra o tempo acordado contra o teto do comando (não só o relógio) e quanto falta para o verify encerrar sem avanço; pulso antigo, sem os campos, segue como antes; contagem completa não tem prazo' @{ Code = 0; Out = $v679po } 0 @('(?m)^1 há 48 min .*máquina suspensa nesta rodada: \d\d:\d\d–\d\d:\d\d · tempo acordado 10 de 40 min do teto do comando · testes: 864 de 3353 \(último avanço há 2 min\) · sem avanço, o verify encerra a rodada em ~6 min acordado', '(?m)^2 .*tempo acordado 17 de 40 min .*sem avanço além do prazo: o verify encerra a rodada agora', '(?m)^3 há 48 min (?!.*tempo acordado)(?!.*encerra a rodada)', '(?m)^4 .*testes: 3353 de 3353')
+$v679l4 = @($v679po -split "`n" | Where-Object { $_ -match '^4 ' })
+Check 'v3.67.9: com a contagem completa, a sonda não anuncia prazo de encerramento' @{ Code = 0; Out = "linha4=$($v679l4.Count) sem-prazo=$($v679l4.Count -eq 1 -and $v679l4[0] -notmatch 'encerra a rodada')" } 0 @('linha4=1 sem-prazo=True')
+
 # O laço do Invoke-ProjectCommand grava o pulso e pede a máquina acordada só com prazo maior que keepAwakeMinMinutes e com
 # keepAwake ligado (TEAM_TEST_KEEPAWAKE_LOG registra o pedido no lugar do Windows).
 $v62d = Join-Path $tmp 'v3662-laco.ps1'
@@ -5871,7 +5899,7 @@ function Invoke-Case([string]$Guards, [double]$Tmo) {
     $mid = (Receive-Job $j -Wait) -join ' '; Remove-Job $j -Force
     $hb = Get-Content (Join-Path $Rt '.team-project/verify/heartbeat.json') -Raw | ConvertFrom-Json
     $k = if (Test-Path -LiteralPath $ka) { (Get-Content $ka) -join ' ' } else { '' }
-    return "exit=$($r.exit) attempt=$($r.attempt) done=$($hb.done) bytes=$([int]($hb.logBytes -gt 0)) ka=[$k] meio=[$mid]"
+    return "exit=$($r.exit) attempt=$($r.attempt) done=$($hb.done) bytes=$([int]($hb.logBytes -gt 0)) ka=[$k] acordado=$([double]$hb.awakeMin -gt 0) teto=$($hb.limitMin) meio=[$mid]"
 }
 "1 " + (Invoke-Case '{ "machine": { "keepAwakeMinMinutes": 0.01 } }' 1)
 "2 " + (Invoke-Case '{ "machine": { "keepAwake": false, "keepAwakeMinMinutes": 0.01 } }' 1)
@@ -5879,7 +5907,7 @@ function Invoke-Case([string]$Guards, [double]$Tmo) {
 "4 " + (Invoke-Case '{ "machine": { "keepAwakeMinMinutes": 0.01, "keepAwakeDisplay": true } }' 1)
 '@, $bom62)
 $v62do = (& powershell -NoProfile -ExecutionPolicy Bypass -File $v62d -Lib (Join-Path $checks 'lib.ps1') -Rt (Join-Path $tmp 'v3662-laco') 2>&1 | ForEach-Object { "$_" }) -join "`n"
-Check 'v3.66.2 itens C e D: o laço do comando grava o pulso (a sonda no meio lê "2ª rodada" e a saída), fecha com done e o tamanho do log; a máquina acordada liga e desliga só com keepAwake e prazo acima do mínimo (padrão 5 min), e a tela só com keepAwakeDisplay' @{ Code = 0; Out = $v62do } 0 @('1 exit=0 attempt=2 done=True bytes=1 ka=\[0x80000001 0x80000000\] meio=\[.*2ª rodada de suite.*recomeçou do zero \(teste\)', '2 exit=0 attempt=2 done=True bytes=1 ka=\[\]', '3 exit=0 .* ka=\[\]', '4 exit=0 .* ka=\[0x80000003 0x80000000\]')
+Check 'v3.66.2 itens C e D: o laço do comando grava o pulso (a sonda no meio lê "2ª rodada" e a saída), fecha com done e o tamanho do log; a máquina acordada liga e desliga só com keepAwake e prazo acima do mínimo (padrão 5 min), e a tela só com keepAwakeDisplay' @{ Code = 0; Out = $v62do } 0 @('1 exit=0 attempt=2 done=True bytes=1 ka=\[0x80000001 0x80000000\] acordado=True teto=1 meio=\[.*2ª rodada de suite.*recomeçou do zero \(teste\).*tempo acordado 0 de 1 min do teto do comando', '2 exit=0 attempt=2 done=True bytes=1 ka=\[\]', '3 exit=0 .* ka=\[\]', '4 exit=0 .* ka=\[0x80000003 0x80000000\]')
 
 # Conversa enxuta: -Check (exit 3 com algo a aplicar), -Apply junta sem apagar nada do projeto, -Off tira só o que gravou.
 $v62e = Join-Path $tmp 'v3662-enxuta'

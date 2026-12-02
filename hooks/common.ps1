@@ -479,17 +479,24 @@ function Update-ActiveAgent([string]$ProjectDir, [string]$AgentId, [string]$Type
             if (-not $AgentId) { return }
             $p = Join-Path $ProjectDir '.team-project/usage.jsonl'
             if (-not (Test-Path -LiteralPath $p)) { return }
-            $desc = $null; $parent = ''
+            # v3.67.9 (garden S8, 01/12): o 'desde' do retomado é o início da 1ª rodada dele (usage.jsonl → start), não agora. O
+            # watcher cuja chamada vai a segundo plano para a cada volta e é retomado no aviso: com 'desde' = agora, a idade zerava
+            # e o teto do watcher (run.ps1, Get-WatcherAgeMinutes) nunca chegava — ele rodou 105 min, até o limite de chamadas.
+            $desc = $null; $parent = ''; $first = $null
             foreach ($line in [System.IO.File]::ReadLines($p)) {
                 if ($line.IndexOf($AgentId) -lt 0) { continue }
                 try { $r = $line | ConvertFrom-Json } catch { continue }
-                if ([string]$r.agent_id -eq $AgentId) { $desc = [string]$r.description }
+                if ([string]$r.agent_id -eq $AgentId) {
+                    $desc = [string]$r.description
+                    if ($r.PSObject.Properties['start'] -and [string]$r.start) { try { $st = [datetime]::Parse([string]$r.start); if (-not $first -or $st -lt $first) { $first = $st } } catch { } }
+                }
                 elseif (@($r.children) -contains $AgentId) { $parent = [string]$r.agent_id }
             }
             if ($null -eq $desc) { return }   # agente que nunca parou: o registro dele não é deste hook
             if (-not $hpRead) { $hp = Get-HostProcess; $hpRead = $true }
             $now = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
-            $l += [pscustomobject][ordered]@{ type = $Type; description = "$desc (retomado)"; desde = $now; session = $Session; parent = $parent; agent_id = $AgentId
+            $since = if ($first -and $first -le (Get-Date)) { $first.ToString('yyyy-MM-dd HH:mm:ss') } else { $now }
+            $l += [pscustomobject][ordered]@{ type = $Type; description = "$desc (retomado)"; desde = $since; session = $Session; parent = $parent; agent_id = $AgentId
                 work = (Get-TextWorkId $desc); last = ''; at = $now
                 host_pid = $(if ($hp) { $hp.pid } else { 0 }); host_start = $(if ($hp) { $hp.start } else { '' }) }
             $ix = $l.Count - 1
