@@ -147,32 +147,12 @@ Agora cada pedido tem um A-ID num índice, a evolução comum vai do analyze ao 
 ### Pendente do stakeholder
 Nada. A v3.67.0 não entra na virada do benchmark (`melhorias/plano-virada.md`, 3.66.2) sem decisão sua.
 
-### Addendum v3.67.1 — o ⚠️ já decidido vai ao PO, não a outra rodada do QA (SM) — 29/11/2026
+### Addenda v3.67.1 e v3.67.2 — relocados, íntegros, para [`process-changelog-archive.md`](process-changelog-archive.md) (R17: o bloco v3.67 chegou à barreira) — 02/12/2026
 
-**Instrução:** (stakeholder, `/review` itens 31 e 32, 29/11/2026) item 32 do `note.md`. O sprint 7 do garden deu o mesmo ⚠️ nas rodadas 4, 5 e 6, sem achado aberto, e o `next` pediu a 7ª. Decisões (formulário): pedir a confirmação do PO, em formulário já preenchido, sem aceite automático pelo `Resolution: debt`; nenhuma rodada repetida.
-**Classificação:** etapa de fluxo (portão do sprint) · instrumento (`gate.ps1`, a rota do ⚠️ sem achado aberto).
+### Addendum v3.67.10 — a falha do script do projeto vai ao Arquiteto, não ao stakeholder (SM) — 02/12/2026
 
-| Documento | Seção | Mudança |
-|---|---|---|
-| `process/sprint-run.md` | Veredito e decisão do PO | ⚠️ sem achado aberto, com a prova que a última rodada julgou, vai ao formulário do PO com os achados em `debt`/`wontfix`; o `Resolution: debt` não substitui a linha **Decisão do PO:**; prova nova ou ❌ seguem para a rodada |
-| `scripts/checks/gate.ps1` (proposta do `/review`, aplicada pelo stakeholder na `fix/v3.67.1`) | rota final do portão | A rota "nenhum achado aberto, veredito ainda não aprovado" deixa de chamar a rodada focada com ⚠️ e prova igual; imprime `formulário ao PO — confirmar o aceite com dívida` e grava a linha no `run-log.md` |
-
-**Por quê:** a regra já exigia a linha da Decisão do PO para o ⚠️, mas essa rota do `next` não a pedia (as rotas com achado aberto pediam). Cada rodada do QA julgava a mesma prova e devolvia o mesmo ⚠️; a decisão do stakeholder estava em `gate/S7-F1.md`, onde o portão não a procura.
-
-### Addendum v3.67.2 — nenhuma Task fora do quadro, e as etapas depois das Tasks à vista desde a Planning (SM) — 29/11/2026
-
-**Instrução:** (stakeholder, `/review` item 31, 29/11/2026) "a tarefa de qa tb não aparece no sprint, na realidade existem diversas tasks que não estão sendo consideradas no controle da fase de construção do sprint". Decisões (formulário): ler toda seção do quadro e ter no modelo uma seção para itens sem História, **mudando a R20** (conflito com a regra vigente, decidido pelo stakeholder); as etapas depois das Tasks fixas no quadro, sem entrar no backlog nem na estimativa.
-**Classificação:** regra (R20: item sem História) · formato de documento (Sprint Backlog, kanban, Review) · instrumento (leitor do quadro; etapas do sprint).
-
-| Documento | Seção | Mudança |
-|---|---|---|
-| `process/working-rules.md` R20 · `working-rules-index.md` · `workflow.md` · `artifact-ownership.md` | R20 · §1 | Exceção declarada: o **item sem História** fica em `## Itens sem História`, com a linha de origem do Product Backlog; entra no ③, no quadro, no burndown e no portão; não tem cópia congelada nem aceite por História |
-| `process/workflow-sprint.md` | Planning passo 4 · Review | A Planning põe o item sem História na seção própria, nunca numa seção com outro nome; a Review o lista com o veredito do portão, sem pergunta de aceite |
-| `templates/sprint-backlog.md` · `templates/sprint-review.md` · `templates/retrospective.md` | seção nova · tabela nova · R20 | `## Itens sem História` com a coluna Origem; "Itens sem História" na Review; o achado R20 da retrospectiva exclui a seção |
-| `templates/kanban.md` · `scripts/checks/{lib,kanban,plain}.ps1` (proposta do `/review`, aplicada pelo stakeholder na `fix/v3.67.2`) | Depois das Tasks · Resumo | As três etapas (revisão final, documentos, apresentação) com o estado de cada uma; "Tudo pronto" só com as três |
-| `scripts/checks/{lib,close,consumption,run}.ps1` (idem) | leitor do quadro · R20 · preparo | A seção nova e a seção com a tabela no formato do quadro são lidas; a R20 aceita o item sem História; o `.scn` dos itens sai do Critério de pronto |
-
-**Por quê:** no S7 do garden, 14 Tasks (7,25 dos 13,5 dias) ficaram em seções que nenhum script lia; o quadro disse "8 de 8 prontas · Tudo pronto" e elas só apareceram no portão, como achado. Depois do "Tudo pronto" ainda vieram 6 rodadas do QA, uma correção e a consolidação, que o quadro não mostrava.
+**Instrução:** (stakeholder, 02/12/2026) "Pq um erro operacional do time subiu pra mim? Não haveria como o Arquiteto resolver?"; depois, "Sim" à correção. **Classificação:** instrumento (`accept.ps1`, `run.ps1`, `lib.ps1`, `verify.ps1`, `mark.ps1`; matriz §6).
+**Por quê:** no S8 do garden, a massa de dados da T-119 falhou porque o `capturar.mjs` fixava a porta 9222, presa por um Chrome do Karma órfão. O emulador estava na tela inicial. Toda falha de massa era ambiente: o reparo reiniciou um emulador sadio, o diagnóstico só tinha AMBIENTE × PROVA, e o vaivém levou ao stakeholder "deixar bloqueado?". Agora a massa com exit diferente de 4 e o alvo de pé é FERRAMENTA DO PROJETO: vai ao Arquiteto, sem reparo, sem queda e sem formulário.
 
 ### Addendum v3.67.9 — a espera depois da suspensão (SM) — 01/12/2026
 

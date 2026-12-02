@@ -2812,6 +2812,24 @@ $null = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason'
 Put $p '.team-project/accept/1/T-041a/result.json' '{ "environment": "x", "passed": 0, "total": 2, "results": [ { "id": "SC-014", "status": "FALHOU", "detail": "tag não encontrada: tab [tela: br.x/.Intro · ids: nenhum · textos: Bem-vindo]", "shot": ".team-project/accept/1/T-041a/shots/SC-014-falha.png" } ] }'
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 Check 'v3.54.2: Task já reaberta uma vez e de volta a 🔴 → o next não reabre; formulário com a última falha' @{ Code = $r.Code; Out = $r.Out + $(if ($r.Out -match 'team:operator.*accept\.ps1 -Task T-041a') { "`nREABRIU" } else { '' }) } 0 @('T-041a 🔴: já reaberta pelo alvo de volta', 'última falha: SC-014 — tag não encontrada: tab \[tela: br\.x/\.Intro', 'captura \.team-project/accept/1/T-041a/shots/SC-014-falha\.png', '^(?![\s\S]*REABRIU)')
+# v3.67.10 (garden S8, T-119): o vaivém cuja última parada é a massa de dados (exit ≠ 4) com o alvo de pé não vai ao stakeholder —
+# FERRAMENTA DO PROJETO: sai de 🔴 pelo replan do roteiro, e o Arquiteto corrige o script antes do dev.
+Put $p '.team-project/accept/1/T-041a/result.json' ('{ "environment": "massa de dados ''lote-saldo'' não carregou (exit 1): adb.exe: error: cannot bind to 127.0.0.1:9222 (10048)", "passed": 0, "total": 0, "results": [] }')
+Put $p '.team-project/guards.json' '{ "targets": { "web": { "url": "http://127.0.0.1:9", "startTimeoutSec": 3 } } }'
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+Check 'v3.67.10: vaivém com a massa falhando e o alvo FORA → segue o formulário do vaivém (é ambiente)' $r 0 @('T-041a 🔴: já reaberta pelo alvo de volta', '^(?![\s\S]*FERRAMENTA DO PROJETO)')
+$port = Get-Random -Minimum 41000 -Maximum 49000
+$srv = Start-Job -ArgumentList $port -ScriptBlock { param($port)
+    $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $port); $l.Start()
+    try { for ($i = 0; $i -lt 20; $i++) { while (-not $l.Pending()) { Start-Sleep -Milliseconds 100 }; $c = $l.AcceptTcpClient(); $s = $c.GetStream(); $buf = New-Object byte[] 4096; $null = $s.Read($buf, 0, 4096)
+        $b = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: 2`r`nConnection: close`r`n`r`nok"); $s.Write($b, 0, $b.Length); $s.Flush(); $c.Close() } } finally { $l.Stop() } }
+$sw = [Diagnostics.Stopwatch]::StartNew()
+while ($sw.Elapsed.TotalSeconds -lt 20) { try { $tc = New-Object System.Net.Sockets.TcpClient('127.0.0.1', $port); $tc.Close(); break } catch { Start-Sleep -Milliseconds 300 } }
+Put $p '.team-project/guards.json' ('{ "targets": { "web": { "url": "http://127.0.0.1:' + $port + '/", "startTimeoutSec": 3 } } }')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+Stop-Job $srv -ErrorAction SilentlyContinue; Remove-Job $srv -Force -ErrorAction SilentlyContinue
+$rpF = Join-Path $p '.team-project/sprints/1/handoff/T-041a-replan.md'
+Check 'v3.67.10: vaivém com a massa falhando e o alvo DE PÉ → FERRAMENTA DO PROJETO: sai de 🔴 pelo replan do roteiro (sem formulário), a decisão não é atribuída ao stakeholder' @{ Code = $r.Code; Out = "$($r.Out)`nRP=$(if (Test-Path -LiteralPath $rpF) { [System.IO.File]::ReadAllText($rpF, $utf8) -replace '\s+', ' ' } else { 'SEM-REPLAN' })" } 0 @('FERRAMENTA DO PROJETO, não vaivém do alvo', 'mark: T-041a 🔴 → ', 'RP=# Replanejar a T-041a — decisão do roteiro, sem o stakeholder', 'RP=.*cannot bind to 127\.0\.0\.1:9222', '^(?![\s\S]*já reaberta pelo alvo de volta)')
 # done -Result env com o accept parado por ambiente → a rota do bloqueio com a etiqueta.
 $p = Join-Path $tmp 'env-alvo'; New-Project $p
 Put $p '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x" } } }'
@@ -3025,6 +3043,27 @@ $sc = '{ "seeds": { "ok": "if ($env:ACCEPT_TARGET -eq ''android'' -and $env:ACCE
 $sr = & { . (Join-Path $checks 'lib.ps1'); @{ s1 = (Invoke-TargetSeed $p 'android' $sc 'ok' @{ ACCEPT_PACKAGE = 'br.x' }); s2 = (Invoke-TargetSeed $p 'android' $sc 'ruim'); s3 = (Invoke-TargetSeed $p 'android' $sc 'nenhuma') } }
 $s1 = $sr.s1; $s2 = $sr.s2; $s3 = $sr.s3; $e = $e0
 Check 'v3.53.7: Invoke-TargetSeed — carregou (com o ambiente), falhou (exit e saída) e não declarada' @{ Code = 0; Out = "S1=[$s1]`nS2=[$s2]`nS3=[$s3]" } 0 @('S1=\[\]', "S2=\[massa de dados 'ruim' não carregou \(exit 3\): tabela canteiros nao existe\]", "S3=\[massa de dados 'nenhuma' não declarada")
+# v3.67.10 (garden S8, T-119): a massa que falhou com o alvo de pé é FERRAMENTA DO PROJETO; exit 4, prazo estourado ou alvo fora seguem ambiente.
+$bind = "massa de dados 'lote-saldo' não carregou (exit 1): adb.exe: error: cannot bind to 127.0.0.1:9222 (10048)"
+$tr = & { . (Join-Path $checks 'lib.ps1'); $up = { $null }; $down = { 'nenhum emulador ou aparelho disponível' }
+    @{ a = (Get-AcceptTooling $bind $up); b = (Get-AcceptTooling $bind $down); c = (Get-AcceptTooling "massa de dados 'x' não carregou (exit 4): app nao abriu em 60 s" $up)
+       d = (Get-AcceptTooling "massa de dados 'x' sem resposta em 300 s (targets.android.seedTimeoutSec)" $up); f = (Get-AcceptTooling ('estado de partida (targets.android.baseline): ' + $bind) $up); g = (Get-AcceptTooling 'adb offline' $up) } }
+$e = $e0
+Check 'v3.67.10: massa com exit ≠ 4 e o alvo de pé → FERRAMENTA; alvo fora, exit 4 (o script diz ambiente), prazo estourado e falha que não é de massa → ambiente' @{ Code = 0; Out = "A=[$($tr.a)]`nB=[$($tr.b)]`nC=[$($tr.c)]`nD=[$($tr.d)]`nF=[$($tr.f)]`nG=[$($tr.g)]" } 0 @("A=\[massa de dados 'lote-saldo' não carregou \(exit 1\): adb\.exe: error: cannot bind to 127\.0\.0\.1:9222 \(10048\)\]", 'B=\[\]', 'C=\[\]', 'D=\[\]', "F=\[massa de dados 'lote-saldo'", 'G=\[\]')
+# O navegador de teste órfão: perfil temporário de executor de testes e pai que já saiu (ou PID do pai reaproveitado).
+$t0 = [datetime]'2026-12-01 19:48:42'
+$fk = @(
+    [pscustomobject]@{ ProcessId = 10; ParentProcessId = 999; Name = 'chrome.exe'; CreationDate = $t0; CommandLine = 'chrome.exe --user-data-dir="C:\Temp\karma-91258144" --headless --remote-debugging-port=9222' },
+    [pscustomobject]@{ ProcessId = 11; ParentProcessId = 10; Name = 'chrome.exe'; CreationDate = $t0; CommandLine = 'chrome.exe --type=renderer --user-data-dir="C:\Temp\karma-91258144"' },
+    [pscustomobject]@{ ProcessId = 20; ParentProcessId = 21; Name = 'chrome.exe'; CreationDate = $t0; CommandLine = 'chrome.exe --user-data-dir="C:\Temp\karma-555" --headless' },
+    [pscustomobject]@{ ProcessId = 21; ParentProcessId = 1; Name = 'node.exe'; CreationDate = $t0.AddSeconds(-5); CommandLine = 'node karma start' },
+    [pscustomobject]@{ ProcessId = 30; ParentProcessId = 31; Name = 'chrome.exe'; CreationDate = $t0; CommandLine = 'chrome.exe --user-data-dir="C:\Temp\puppeteer_dev_chrome_profile-AbC1"' },
+    [pscustomobject]@{ ProcessId = 31; ParentProcessId = 1; Name = 'explorer.exe'; CreationDate = $t0.AddHours(2); CommandLine = 'explorer.exe' },
+    [pscustomobject]@{ ProcessId = 40; ParentProcessId = 999; Name = 'chrome.exe'; CreationDate = $t0; CommandLine = 'chrome.exe --profile-directory=Default' },
+    [pscustomobject]@{ ProcessId = 50; ParentProcessId = 999; Name = 'node.exe'; CreationDate = $t0; CommandLine = 'node C:\Temp\karma-1\x.js' })
+$ob = & { . (Join-Path $checks 'lib.ps1'); @(Get-OrphanTestBrowsers $fk | ForEach-Object { "$($_.Pid):$($_.Profile)" }) -join ',' }
+$e = $e0
+Check 'v3.67.10: navegador de teste órfão — o principal com perfil de karma/puppeteer e pai morto ou PID reaproveitado; filho, runner vivo, Chrome do usuário e node ficam' @{ Code = 0; Out = "OB=[$ob]" } 0 @('OB=\[10:karma-91258144,30:puppeteer_dev_chrome_profile-AbC1\]')
 
 $p = Join-Path $tmp 'v3537-plano'; New-Project $p
 Put $p 'src/a.ts' "bar`nqux`n"
@@ -5342,6 +5381,23 @@ Put $pB14 '.team-project/operator/1/T-041-ambiente.md' "Veredito: AMBIENTE`nCaus
 $r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'env', '-Root', $pB14)
 $arB14 = Join-Path $pB14 '.team-project/.ask-route'; $arT14 = if (Test-Path -LiteralPath $arB14) { [System.IO.File]::ReadAllText($arB14, $utf8) } else { 'SEM-ROTA' }
 Check 'v3.65.14 A: 2º AMBIENTE → 🔴 sem reabertura automática e formulário pela rota ambiente-repetido, com o texto simples' @{ Code = $r.Code; Out = "$($r.Out)`nROTA=$arT14" } 0 @('AMBIENTE pela 2ª vez', 'ambiente instável', 'ROTA=.*"rota":"ambiente-repetido"', 'ROTA=.*"plain":"O teste no aparelho', '^(?![\s\S]*dev em instância NOVA: run\.ps1 start)')
+# ---- v3.67.10 (garden S8, T-119): FERRAMENTA DO PROJETO → Arquiteto, sem reparo, sem queda e sem stakeholder ----
+$pT10 = Join-Path $tmp 'v36710-tool'; New-Project $pT10
+Put $pT10 '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x" } } }'
+Put $pT10 '.team-project/accept/1/T-041/result.json' ('{ "environment": "FERRAMENTA DO PROJETO: x", "tooling": "massa de dados ''lote-saldo'' não carregou (exit 1): cannot bind to 127.0.0.1:9222 (10048)", "startState": null, "results": [] }')
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'env', '-Root', $pT10)
+$stT10 = [System.IO.File]::ReadAllText((Join-Path $pT10 '.team-project/sprints/1/handoff/T-041-env.json'), $utf8)
+$arT10 = Join-Path $pT10 '.team-project/.ask-route'
+Check 'v3.67.10: done -Result env com tooling no result.json do accept → /arc question corrige o script no plano; sem reparo, sem queda contada e sem rota ao stakeholder' @{ Code = $r.Code; Out = "$($r.Out)`nST=$stT10`nROTA=$(if (Test-Path -LiteralPath $arT10) { [System.IO.File]::ReadAllText($arT10, $utf8) } else { 'nenhuma' })" } 0 @('FERRAMENTA DO PROJETO: massa de dados .lote-saldo. não carregou', 'team:architect', 'adb forward tcp:0', 'depois: dev em instância NOVA', 'sem precisar de você', 'ST=.*"drops":0', 'ROTA=nenhuma', '^(?![\s\S]*-Repair)', '^(?![\s\S]*mark\.ps1 -Task T-041 -To blocked)')
+# O diagnóstico do operator ganha FERRAMENTA (o script do projeto com o alvo de pé) → Arquiteto, como o PROVA.
+$pU10 = Join-Path $tmp 'v36710-diag'; New-Project $pU10
+Put $pU10 '.team-project/sprints/1/delivery/T-041.md' "## Entrega — T-041`n`nparou: seed exit 1`n"
+1..3 | ForEach-Object { $null = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'env', '-Root', $pU10) }
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'env', '-Root', $pU10)
+Check 'v3.67.10: o pedido de diagnóstico das quedas repetidas oferece FERRAMENTA e diz que o emulador morto no reparo não prova AMBIENTE' $r 0 @('Veredito: FERRAMENTA', 'não prova AMBIENTE', 'PROVA ou FERRAMENTA → Arquiteto')
+Put $pU10 '.team-project/operator/1/T-041-ambiente.md' "Veredito: FERRAMENTA`nCausa: o capturar.mjs fixa a porta 9222 e o adb forward não consegue o bind`n"
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'env', '-Root', $pU10)
+Check 'v3.67.10: veredito FERRAMENTA → /arc question corrige o script no plano; nada de reparo nem de stakeholder' $r 0 @('FERRAMENTA DO PROJETO: o capturar\.mjs fixa a porta 9222', 'team:architect', 'depois: dev em instância NOVA', '^(?![\s\S]*FALHA DE AMBIENTE)', '^(?![\s\S]*ambiente instável)')
 # O limite vem do guards.json.
 $pC14 = Join-Path $tmp 'v36514-env3'; New-Project $pC14
 Put $pC14 '.team-project/sprints/1/delivery/T-041.md' "## Entrega — T-041`n`nparou: rede`n"

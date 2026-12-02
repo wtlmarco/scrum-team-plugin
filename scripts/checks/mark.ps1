@@ -35,6 +35,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+# v3.67.10: lido aqui — dentro do bloco do Invoke-WithFileLock o $PSBoundParameters é o do bloco (vazio), e o -By do replan sumia.
+$byGiven = $PSBoundParameters.ContainsKey('By')
 
 function Get-TableEnd($Lines, [string]$Heading) {
     $h = -1; for ($i = 0; $i -lt $Lines.Count; $i++) { if ($Lines[$i] -match $Heading) { $h = $i; break } }
@@ -164,7 +166,7 @@ try {
         if ($Reopen -eq 'replan') {
             if (-not $Decision.Trim()) { [Console]::Error.WriteLine('mark: -Reopen replan pede -Decision "<a decisão do stakeholder>" — é o que o Arquiteto lê para emendar o plano. Nada gravado.'); exit 2 }
             $target = $E.Plan; $replanWhy = $lastWhy
-            if (-not $PSBoundParameters.ContainsKey('By')) { $By = 'Arquiteto · replanejar' }
+            if (-not $byGiven) { $By = 'Arquiteto · replanejar' }
         }
     }
     $ix = $bl[$row].IndexOf($from)
@@ -251,7 +253,8 @@ try {
     if ($Reopen -eq 'replan') {
         $rpf = Join-Path $S "handoff/$Task-replan.md"
         New-Item -ItemType Directory -Force (Split-Path $rpf) | Out-Null
-        $rpt = @("# Replanejar a $Task — decisão do stakeholder ($now)", '', "**Bloqueio:** $(if ($replanWhy) { $replanWhy } else { 'sem linha em Bloqueios' })", "**Decisão:** $($Decision.Trim())", "**Por quem:** $By", '',
+        # v3.67.10: o replan aberto pelo roteiro (-By run.ps1 …) não é decisão do stakeholder.
+        $rpt = @("# Replanejar a $Task — $(if ($By -match '^run\.ps1') { 'decisão do roteiro, sem o stakeholder' } else { 'decisão do stakeholder' }) ($now)", '', "**Bloqueio:** $(if ($replanWhy) { $replanWhy } else { 'sem linha em Bloqueios' })", "**Decisão:** $($Decision.Trim())", "**Por quem:** $By", '',
             'O run.ps1 next manda o Arquiteto emendar o plano com esta decisão antes de qualquer dev. Com o plano regravado depois deste arquivo e o plan.ps1 verde, a Task vai a 🟨 e o executor retoma pelo cartão.') -join "`n"
         [System.IO.File]::WriteAllText($rpf, $rpt + "`n", $utf8)
         [Console]::Out.WriteLine("mark: decisão gravada em sprints/$($m.Groups[1].Value)/handoff/$Task-replan.md — run.ps1 next dispara o Arquiteto para emendar o plano")
