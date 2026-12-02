@@ -331,14 +331,28 @@ function Save-EnvDiagState($T, [string]$S, $St) {
     $dir = Join-Path $S 'handoff'; New-Item -ItemType Directory -Force $dir | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $dir "$($T.Id)-env.json"), ([ordered]@{ task = $T.Id; asked = [string]$St.asked; ambiente = [int]$St.ambiente; drops = [int]$St.drops } | ConvertTo-Json -Compress), $utf8)
 }
-# O veredito do operator gravado DEPOIS do pedido: @{ Verdict = AMBIENTE|PROVA|''; Cause } ou $null (sem pedido, sem arquivo
-# ou arquivo de antes do pedido — um diagnóstico velho não decide a queda de agora).
+# v3.67.10 (garden S8, T-119): FERRAMENTA DO PROJETO — o script do projeto (massa de dados, captura) falhou com o alvo de pé.
+# Vai ao Arquiteto (/arc question, a correção no plano) e depois ao dev novo; sem reparo do alvo, sem queda, sem stakeholder.
+# No garden, o capturar.mjs com a porta 9222 fixa foi lido como ambiente: reparo de um emulador sadio, três quedas, o
+# diagnóstico só com AMBIENTE × PROVA e o vaivém direto ao stakeholder.
+function Write-ToolingRoute($T, [string]$S, [string]$n, [string]$What, [string]$Ref, [string]$Src) {
+    $w = (($What -replace '["|]', "'") -replace '\s+', ' ').Trim(); if ($w.Length -gt 240) { $w = $w.Substring(0, 240) + '…' }
+    Set-AskRoute $Root ''
+    Add-RunLog $S $n $T.Id "ferramenta do projeto ($w) → /arc question corrige no plano; sem reparo do alvo e sem queda; depois dev novo" $Src $Ref
+    Out "run: $($T.Id) — FERRAMENTA DO PROJETO: $w. O alvo está de pé: não é ambiente (o reparo não resolve) nem defeito do app; é o script do projeto. Sem reparo e sem formulário (v3.67.10):"
+    Out "  $(Get-AgentLine 'architect')"
+    Out "  prompt: `"/arc question — a prova no alvo da $($T.Id) parou num script do projeto, com o alvo de pé: $w (detalhe em .team-project/$Ref). Decida no plano .team-project/sprints/$n/$($T.Plan) a correção do script (o arquivo, o que muda e o teste dele): porta de depuração livre (adb forward tcp:0, a porta que o adb devolve), nunca a padrão de uma ferramenta (9222 é a do Chrome do Karma); arquivo que falta; erro do próprio script. Delta, com **Origem:** e **Lição:** (R9); rode plan.ps1 -Plan .team-project/sprints/$n/$($T.Plan). Não escreva código. Volte em até 15 linhas.`""
+    Out "  depois: dev em instância NOVA — run.ps1 start -Task $($T.Id) e rode run.ps1 done de novo"
+    Say "$(Get-RunLabel $T.Id): o teste no celular parou num script de teste do próprio projeto, não no celular; o arquiteto decide a correção, sem precisar de você."
+}
+# O veredito do operator gravado DEPOIS do pedido: @{ Verdict = AMBIENTE|PROVA|FERRAMENTA|''; Cause } ou $null (sem pedido,
+# sem arquivo ou arquivo de antes do pedido — um diagnóstico velho não decide a queda de agora).
 function Read-EnvDiag([string]$Path, [string]$Asked) {
     if (-not $Asked -or -not (Test-Path -LiteralPath $Path)) { return $null }
     $at = [datetime]::MinValue; try { $at = [datetime]::ParseExact($Asked, 'yyyy-MM-dd HH:mm:ss', $null) } catch { return $null }
     if ((Get-Item -LiteralPath $Path).LastWriteTime -lt $at) { return $null }
     $tx = Read-Text $Path
-    $vm = [regex]::Match($tx, '(?mi)^\W*Veredito\W*\s*(AMBIENTE|PROVA)\b')
+    $vm = [regex]::Match($tx, '(?mi)^\W*Veredito\W*\s*(AMBIENTE|PROVA|FERRAMENTA)\b')
     $cm = [regex]::Match($tx, '(?mi)^\W*Causa\W*\s*(.+)$')
     return @{ Verdict = $(if ($vm.Success) { $vm.Groups[1].Value.ToUpperInvariant() } else { '' }); Cause = $(if ($cm.Success) { (($cm.Groups[1].Value -replace '["|]', "'") -replace '\s+', ' ').Trim() } else { '' }) }
 }
@@ -1449,6 +1463,15 @@ try {
                 Out "  2. devolva `"$($T.Id) 🔴 bloqueada: configuração do alvo · a fila segue`". A sessão leva ao stakeholder num formulário (R22) a correção que a mensagem aponta (guards.json → targets.android, ou o build de debug do app — são dele); corrigido, mark.ps1 -Task $($T.Id) -To qa -Reopen resume e o accept pelo operator."
                 exit 0
             }
+            # v3.67.10 (garden S8, T-119): FERRAMENTA DO PROJETO (campo tooling do result.json) — a massa de dados falhou com o
+            # alvo respondendo. Nem queda (não soma, sem reparo: no garden o reparo reiniciou um emulador sadio) nem stakeholder:
+            # o script é código do projeto, e quem decide a correção é o Arquiteto, no plano; depois, dev novo.
+            $tlA = if ($ass -and $ass.PSObject.Properties['tooling'] -and $ass.tooling -and (-not $ass.tree -or [string]$ass.tree -eq [string](Get-WorkTree $Root))) { [string]$ass.tooling } else { '' }
+            if ($tlA) {
+                $envSt.drops = 0; $envSt.asked = ''; Save-EnvDiagState $T $S $envSt
+                Write-ToolingRoute $T $S $n $tlA "accept/$n/$($T.Id)/result.md" 'campo tooling no result.json do accept (o alvo respondeu ao pré-voo)'
+                exit 0
+            }
             if ($ass -and $ass.PSObject.Properties['startState'] -and $ass.startState) {
                 $stS = (([string]$ass.startState -replace '["|]', "'") -replace '\s+', ' ').Trim(); if ($stS.Length -gt 90) { $stS = $stS.Substring(0, 90) + '…' }
                 $shS = @($ass.results | Where-Object { $_.shot } | ForEach-Object { [string]$_.shot }) | Select-Object -Last 1
@@ -1511,6 +1534,12 @@ try {
             # v3.65.14 (A): quedas repetidas no bloco — o operator diz se é o alvo ou a prova antes de outro reparo e outro dev.
             $envLim = Get-EnvDropLimit $Root
             if ($envDg) {
+                # v3.67.10: FERRAMENTA — o script do projeto (massa de dados, captura, ponte de depuração) falha com o alvo de pé.
+                if ($envDg.Verdict -eq 'FERRAMENTA') {
+                    $envSt.drops = 0; $envSt.asked = ''; Save-EnvDiagState $T $S $envSt
+                    Write-ToolingRoute $T $S $n $(if ($envDg.Cause) { $envDg.Cause } else { 'o diagnóstico não diz a causa' }) $edRel 'diagnóstico AMBIENTE × PROVA × FERRAMENTA (v3.67.10)'
+                    exit 0
+                }
                 if ($envDg.Verdict -eq 'PROVA') {
                     $envSt.drops = 0; $envSt.asked = ''; Save-EnvDiagState $T $S $envSt
                     Add-RunLog $S $n $T.Id "quedas repetidas: operator diz PROVA ($($envDg.Cause)) → /arc question decide o teste ou o prazo no plano; depois dev novo" 'diagnóstico AMBIENTE × PROVA (v3.65.14)' $edRel
@@ -1546,8 +1575,8 @@ try {
                 Add-RunLog $S $n $T.Id "queda de ambiente ($($envSt.drops) seguidas, limite $envLim) → operator diagnostica AMBIENTE × PROVA antes de outro dev" 'quedas repetidas no mesmo bloco (v3.65.14); não conta para o escalonamento (R27)' $edRel
                 Out "run: $($T.Id) parou por ambiente pela $($envSt.drops)ª vez seguida (limite $envLim). Antes de outro reparo e outro dev, o operator diz se é o alvo ou a prova:"
                 Out "  $(Get-AgentLine 'operator')"
-                Out "  prompt: `"Diagnóstico de quedas repetidas da $($T.Id): ela parou por 'ambiente' $($envSt.drops) vezes seguidas. Leia o relatório sprints/$n/delivery/$($T.Id).md (seção mais recente), $vdRel/ (result.json e os logs dos comandos) e, se houver, o result.md do accept da Task. Decida: AMBIENTE — o alvo, o serviço, a rede ou a máquina caiu (cite o sinal: adb offline, emulador reiniciado, conexão recusada, memória) — ou PROVA — o próprio comando da prova não termina ou estoura o prazo (spec lento, prazo do runner, suíte presa num teste; cite o comando e a linha do log). Grave .team-project/$edRel com as linhas 'Veredito: AMBIENTE' ou 'Veredito: PROVA' e 'Causa: <uma frase>'. Não mude código, teste nem configuração. Volte em até 5 linhas.`""
-                Out "  depois: run.ps1 done -Task $($T.Id) -Result env de novo — o done lê o veredito: PROVA → Arquiteto · AMBIENTE → reparo e dev novo (na 2ª série, o stakeholder)"
+                Out "  prompt: `"Diagnóstico de quedas repetidas da $($T.Id): ela parou por 'ambiente' $($envSt.drops) vezes seguidas. Leia o relatório sprints/$n/delivery/$($T.Id).md (seção mais recente), $vdRel/ (result.json e os logs dos comandos) e, se houver, o result.md do accept da Task. Decida: AMBIENTE — o alvo, o serviço, a rede ou a máquina caiu (cite o sinal: adb offline, emulador que não responde ao target.ps1, conexão recusada, memória) —, PROVA — o próprio comando da prova não termina ou estoura o prazo (spec lento, prazo do runner, suíte presa num teste; cite o comando e a linha do log) — ou FERRAMENTA — um script do projeto (massa de dados, captura, ponte de depuração) falha com o alvo de pé: porta presa ou fixa, arquivo que falta, erro do próprio script (cite o arquivo e a linha do log). O emulador que morreu durante o reparo não prova AMBIENTE: o reparo pode ter sido disparado por uma falha que não era do alvo — confira se o alvo estava de pé ANTES do reparo. Grave .team-project/$edRel com as linhas 'Veredito: AMBIENTE', 'Veredito: PROVA' ou 'Veredito: FERRAMENTA' e 'Causa: <uma frase>'. Não mude código, teste nem configuração. Volte em até 5 linhas.`""
+                Out "  depois: run.ps1 done -Task $($T.Id) -Result env de novo — o done lê o veredito: PROVA ou FERRAMENTA → Arquiteto · AMBIENTE → reparo e dev novo (na 2ª série, o stakeholder)"
                 Say "$(Get-RunLabel $T.Id) parou várias vezes por algo que parece o ambiente; o time confere a causa antes de tentar de novo, sem precisar de você."
                 exit 0
             }
@@ -1912,7 +1941,7 @@ try {
             $rdText = (Read-Text $rs.Marker).TrimEnd() + "`n`n**Plano emendado:** $(Get-Date -Format 'yyyy-MM-dd HH:mm') — o próximo relatório do dev, depois desta linha, aplica a emenda; até ele, o run.ps1 done recusa.`n"
             [System.IO.File]::WriteAllText((Join-Path $S "handoff/$($rt.Id)-replanned.md"), $rdText, (New-Object System.Text.UTF8Encoding($false)))
             Remove-Item -LiteralPath $rs.Marker -Force -ErrorAction SilentlyContinue
-            Add-RunLog $S $n $rt.Id 'plano emendado pelo Arquiteto com a decisão do stakeholder → 🟨; o executor retoma pelo cartão' 'plan.ps1 verde depois do handoff/<ID>-replan.md (v3.64.2)' "sprints/$n/$($rt.Plan)"
+            Add-RunLog $S $n $rt.Id "plano emendado pelo Arquiteto com a decisão $(if ($rdText -match '(?m)^\*\*Por quem:\*\* run\.ps1') { 'do roteiro' } else { 'do stakeholder' }) → 🟨; o executor retoma pelo cartão" 'plan.ps1 verde depois do handoff/<ID>-replan.md (v3.64.2)' "sprints/$n/$($rt.Plan)"
             $tasks = @(Get-SprintTasks $S)
             continue
         }
@@ -1926,13 +1955,17 @@ try {
             $rejTxt = " O plano já emendado reprovou no plan.ps1 (a última reprovação está no fim de $mRel): corrija só o que reprova, sem desfazer a decisão."
             if ($rej -match '\|\s*tamanho\s*\|') { $rejTxt += ' O tamanho passou do teto com a emenda: substitua no plano o texto que a decisão derrubou (passo, premissa, teste, NÃO fazer ou arquivo superado) pela decisão — não a acrescente ao lado e não corte o que segue valendo; a construção já começou, a Task não se divide.' }
         }
-        Out "PRÓXIMA AÇÃO: emendar o plano da $($rt.Id) com a decisão do stakeholder (Arquiteto, instância nova) — a decisão muda o que o plano manda; nenhum dev antes (v3.64.2)"
-        Say "$(Get-RunLabel $rt.Id): o arquiteto está ajustando o plano com a sua decisão antes de o time voltar a construir."
+        # v3.67.10: o replan aberto pelo próprio roteiro (a ferramenta do projeto, no vaivém) não é decisão do stakeholder.
+        $byRot = (Read-Text $rs.Marker) -match '(?m)^\*\*Por quem:\*\* run\.ps1'
+        $whoD = if ($byRot) { 'do roteiro' } else { 'do stakeholder' }
+        Out "PRÓXIMA AÇÃO: emendar o plano da $($rt.Id) com a decisão $whoD (Arquiteto, instância nova) — a decisão muda o que o plano manda; nenhum dev antes (v3.64.2)"
+        Say $(if ($byRot) { "$(Get-RunLabel $rt.Id): o teste no celular parou num script de teste do próprio projeto; o arquiteto ajusta o plano antes de o time voltar a construir, sem precisar de você." } else { "$(Get-RunLabel $rt.Id): o arquiteto está ajustando o plano com a sua decisão antes de o time voltar a construir." })
         Out "  $(Get-AgentLine 'architect')"
         if ($rej) { Out "  plan.ps1: $rej" }
         # v3.65.0 (A2-01): a decisão do stakeholder vai no bloco próprio do plano (fora do teto, como a decisão de GAP) — nunca em
         # "Plano corrigido durante a execução", que é só erro do próprio plano (perfil executor) e é a métrica de precisão do plano.
-        Out "  prompt: `"/arc question — leia $mRel (o bloqueio e a decisão do stakeholder) e emende o plano $pRel da $($rt.Id) para aplicá-la: passos, **Arquivos tocados:**, o que o plano proibia e agora permite (NÃO fazer, Onde parar e perguntar) e **Cenários:** se mudam; registre a decisão no bloco **Decisão do stakeholder (<data> · replan):**, com **Origem:** e **Lição:** como na decisão de GAP — não em **Plano corrigido durante a execução:**, que é só erro do próprio plano.$rejTxt Não escreva código. Rode $plugin/plan.ps1 -Plan $pRel até passar e volte em até 10 linhas.`""
+        $blkD = if ($byRot) { "**Decisão do GAP $($rt.Id) (<data> · replan):**" } else { '**Decisão do stakeholder (<data> · replan):**' }
+        Out "  prompt: `"/arc question — leia $mRel (o bloqueio e a decisão $whoD) e emende o plano $pRel da $($rt.Id) para aplicá-la: passos, **Arquivos tocados:**, o que o plano proibia e agora permite (NÃO fazer, Onde parar e perguntar) e **Cenários:** se mudam; registre a decisão no bloco $blkD, com **Origem:** e **Lição:** como na decisão de GAP — não em **Plano corrigido durante a execução:**, que é só erro do próprio plano.$rejTxt Não escreva código. Rode $plugin/plan.ps1 -Plan $pRel até passar e volte em até 10 linhas.`""
         Out "  depois: run.ps1 next — com o plano regravado e o plan.ps1 verde, a $($rt.Id) vai a 🟨 e o executor retoma pelo cartão"
         exit 0
     }
@@ -1979,6 +2012,26 @@ try {
         $heldT = @($tpT | Where-Object { (Get-TargetRetakeCount $blkL $_.Id) -ge 1 })
         $tpT = @($tpT | Where-Object { (Get-TargetRetakeCount $blkL $_.Id) -lt 1 })
         foreach ($ht in $heldT) {
+            # v3.67.10 (garden S8, T-119): antes do vaivém ao stakeholder, a última parada do accept. Massa de dados que falhou
+            # (campo tooling, ou o texto "massa de dados … não carregou (exit ≠ 4)" de um result.json anterior) com o alvo de pé
+            # agora → FERRAMENTA: sai de 🔴 pelo replan e o Arquiteto corrige o script no plano antes de qualquer dev.
+            $hr = Join-Path ((Get-VerifyDir $Root $ht.Id) -replace '[\\/]verify[\\/]', '/accept/') 'result.json'
+            $hj = $null; if (Test-Path -LiteralPath $hr) { try { $hj = Read-Text $hr | ConvertFrom-Json } catch { } }
+            $htl = if ($hj -and $hj.PSObject.Properties['tooling'] -and $hj.tooling) { [string]$hj.tooling } elseif ($hj) { Get-SeedToolingFailure ([string]$hj.environment) } else { '' }
+            if ($htl) {
+                $htn = @((Get-TargetsConfig $Root).PSObject.Properties | ForEach-Object { $_.Name })[0]
+                $hck = Invoke-Child 'target.ps1' @('-Target', $htn, '-Root', $Root)
+                if ($hck.Code -eq 0) {
+                    $hw = (($htl -replace '["|]', "'") -replace '\s+', ' ').Trim(); if ($hw.Length -gt 200) { $hw = $hw.Substring(0, 200) + '…' }
+                    $rp = Invoke-Child 'mark.ps1' @('-Task', $ht.Id, '-To', 'build', '-Reopen', 'replan', '-Decision', "não é ambiente: a massa de dados falhou com o alvo $htn de pé — $hw. Corrigir o script do projeto (porta de depuração livre, arquivo que falta, erro do script) antes de provar de novo no alvo.", '-By', 'run.ps1 next — ferramenta do projeto (sem o stakeholder)', '-Root', $Root)
+                    if ($rp.Code -eq 0) {
+                        Add-RunLog $S $n $ht.Id "vaivém do alvo com a massa de dados falhando e o alvo $htn de pé → FERRAMENTA DO PROJETO: sai de 🔴 pelo replan, o Arquiteto corrige o script no plano; sem formulário" $hw "accept/$n/$($ht.Id)/result.md"
+                        Out "  $($ht.Id) 🔴: a última parada foi a massa de dados com o alvo $htn de pé ($hw) — FERRAMENTA DO PROJETO, não vaivém do alvo (v3.67.10): $((($rp.Out -split "`r?`n") | Where-Object { $_ -match '^mark:' } | Select-Object -First 1))"
+                        $rr = Invoke-Child 'run.ps1' @('next', '-Root', $Root)
+                        Out ($rr.Out.TrimEnd()); exit $rr.Code
+                    }
+                }
+            }
             $lf = Get-AcceptLastFailure $Root $ht.Id
             Set-AskRoute $Root 'vaivem-alvo' $ht.Id $(if ($lf) { $lf } else { 'caiu de novo na prova no alvo' })
             Out "  $($ht.Id) 🔴: já reaberta pelo alvo de volta e caiu de novo na prova no alvo — o next não a reabre outra vez (vaivém). Leve ao stakeholder num formulário (R22)$(if ($lf) { " com a última falha: $lf" }): reabrir (mark.ps1 -Task $($ht.Id) -To qa -Reopen resume e o accept pelo operator) depois de preparar o estado de partida ou o alvo, ou seguir bloqueada. A fila continua."

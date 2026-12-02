@@ -715,6 +715,8 @@ try {
     if ($Mode -ne 'check') {
         $orph = Stop-VerifyOrphan $dir
         if ($orph -and $orph.state -eq 'stopped') { [Console]::Out.WriteLine("verify: encerrado o processo órfão da rodada anterior que caiu (passo $($orph.key), pid $($orph.pid), $($orph.killed) processo(s) com os filhos).") }
+        # v3.67.10: o navegador de teste que sobrou de qualquer rodada (o executor que o abriu já saiu) prende a porta do DevTools.
+        foreach ($ol in @(Stop-OrphanTestBrowsers)) { [Console]::Out.WriteLine("verify: $ol") }
     }
 
     $restored = Restore-Pending $dir   # mutação interrompida: o arquivo volta antes de qualquer medida

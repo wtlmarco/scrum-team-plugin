@@ -44,7 +44,7 @@ O gesto vai a um ponto do rolador que não tem outro rolador por cima. O executo
 | `back` | tecla voltar | voltar do navegador |
 | `clock <aaaa-mm-dd hh:mm>` | data do aparelho | relógio do Playwright |
 | `font-scale <f>` | escala de fonte do sistema. Com `cdp`, espera a prontidão de novo, porque a WebView é recriada. Com o valor mudado, espera antes a WebView trocar de página, até 3 s (v3.65.3: a página velha ainda respondia pronta por 1,1 a 1,3 s, e o toque seguinte caía no splash). Valor igual ao atual não espera | CSS no `html` |
-| `seed <nome>` | comando de `targets.<alvo>.seeds.<nome>` | o mesmo |
+| `seed <nome>` | comando de `targets.<alvo>.seeds.<nome>`. Exit 4 é ambiente; outro código com o alvo de pé é FERRAMENTA DO PROJETO, que vai ao Arquiteto (v3.67.10, [`how-to.md`](../how-to.md) §Massa de dados) | o mesmo |
 | `wait <s>` · `shot <nome>` | espera · captura da tela | espera · captura da página |
 
 **Cada cenário parte da tela inicial** (v3.65.13). No web, cada cenário roda numa página nova. No Android, o cenário que chega ao primeiro passo de tela (ou ao `back`) sem `launch`, `open` nem `restart` ganha um `launch` antes desse passo: antes, ele começava onde o anterior tinha parado. O estado da tela vem dos passos do próprio cenário. Quando um passo anterior deixa a tela num estado em que o elemento não aparece, o contorno é voltar ao estado inicial antes: `restart`, `back`, ou tocar em outra aba e voltar.

@@ -13,6 +13,20 @@
 
 ---
 
+## v3.67.10 — 2026-12-02
+**Branch:** `fix/v3.67.10` a partir de `develop` (`dc23d2a`) · **Origem:** pedido do stakeholder (02/12): "Pq um erro operacional do time subiu pra mim? Não haveria como o Arquiteto resolver?", "O emulador estava aberto e na tela inicial, pq foi diagnosticado como ambiente?"; depois, "Sim" à correção · **Processo:** addendum v3.67.10 (a falha do script do projeto vai ao Arquiteto)
+
+**O caso.** No S8 do garden, a T-119 chegou ao stakeholder com "o ambiente de teste no celular não ficou estável: deixar bloqueado?". O emulador estava na tela inicial. A massa `lote-saldo` falhava com `adb forward tcp:9222 … cannot bind (10048)`. O `capturar.mjs` do projeto fixa a porta 9222, que é a do Chrome headless do Karma, e um Chrome do Karma órfão (aberto às 19:48 de 01/12, com o processo pai já morto) segurava a porta. Toda falha de massa era "falha de ambiente" (`Invoke-TargetSeed`). Por isso o reparo reiniciou um emulador sadio, o operator, que só podia dizer AMBIENTE ou PROVA, disse AMBIENTE citando o emulador que morreu durante esse reparo, e a rota do vaivém (`target-flapping`) foi direto ao stakeholder, sem olhar a causa.
+
+- **FERRAMENTA DO PROJETO** (`lib.ps1` `Get-SeedToolingFailure` e `Get-AcceptTooling`; `accept.ps1` `Write-AcceptTooling`): a massa (o `seed` do cenário ou o `baseline`) que sai com código diferente de 4 e o alvo respondendo ao pré-voo grava `tooling` no `result.json`, com exit 4. Exit 4 (o script dizendo "ambiente"), prazo estourado e alvo fora continuam ambiente.
+- **A FERRAMENTA vai ao Arquiteto** (`run.ps1 done -Result env`, `Write-ToolingRoute`): `/arc question` decide a correção do script no plano (porta livre, arquivo que falta, erro do script) e depois vem o dev novo. Não há reparo do alvo, a queda não conta e não há rota ao stakeholder.
+- **O diagnóstico das quedas repetidas ganha o veredito FERRAMENTA**, que também vai ao Arquiteto. O pedido diz que o emulador morto durante o reparo não prova AMBIENTE.
+- **O vaivém olha a última parada** (`run.ps1 next`): com a massa falhando (campo `tooling`, ou o texto de um `result.json` anterior) e o alvo de pé, a Task sai de 🔴 por `mark.ps1 -Reopen replan`, com a decisão do roteiro, e o Arquiteto emenda o plano antes do dev. O replan aberto pelo roteiro não é mais atribuído ao stakeholder (`mark.ps1`, `run.ps1`).
+- **Navegador de teste órfão** (`lib.ps1` `Stop-OrphanTestBrowsers`; `verify.ps1` e `accept.ps1`, no início): o Chrome, o Edge ou o Firefox com perfil temporário de executor de testes (`karma-*`, `puppeteer_dev_*profile-*`, `playwright_*profile-*`) e o processo pai morto é encerrado com a árvore, e a saída diz qual foi. É uma exceção declarada à regra "processo que o run não iniciou não é tocado".
+- **Correção:** o `mark.ps1 -Reopen replan` ignorava o `-By`. O `$PSBoundParameters` era lido dentro do bloco do `Invoke-WithFileLock`, onde vem vazio.
+- **Documentos:** `how-to.md` (§Massa de dados: exit 4, FERRAMENTA, ponte com `adb forward tcp:0`, órfãos), `standards/scenario-language.md`, matriz de impasses §1 e §6, `deliverables/team-project/guards.json`. No `process-changelog.md`, os addenda v3.67.1 e v3.67.2 foram relocados, íntegros, para o arquivo (R17).
+- **Fora desta entrega:** a correção do `capturar.mjs` é do garden (prompt ao Arquiteto de lá). Não há aviso de porta fixa no `guards.json`: a porta mora no script, não na declaração da massa.
+
 ## v3.67.9 — 2026-12-01
 **Branch:** `fix/v3.67.9` a partir de `develop` (`e5474c8`) · **Origem:** pedido do stakeholder (01/12): "o que está acontecendo, estamos travados de novo?" e "mas pq tantas sondas foram usadas para acompanhar?"; depois, "sim, junta as quatro na v3.67.9" · **Processo:** addendum v3.67.9 (a espera depois da suspensão)
 
