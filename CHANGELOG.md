@@ -13,6 +13,19 @@
 
 ---
 
+## v3.67.12 — 2026-12-03
+**Branch:** `fix/v3.67.12` a partir de `develop` (`d653310`) · **Origem:** pedido do stakeholder (03/12): "Pq o garden S8 iniciou sem a criação da branch de trabalho e construindo sobre develop? Analise o q travou"; depois, "não seria melhor um caminho único melhor organizado e otimizado?" e "pode começar" · **Processo:** addendum v3.67.12 (o run por um caminho só)
+
+**O caso.** O S8 do garden rodou inteiro na `develop` (25 commits locais), sem a branch `feat/sprint-8` e sem as guardas do run (G14, G19, G20 e G22; todo G15 do sprint marcado "sem run ativo"). A branch nasce no `run.ps1 next`, mas só com o `.team-project/.active-run`, que era gravado pela sessão por uma frase do `sprint-run.md`. A v3.66.2 passou a abrir o run pelo cartão `sprint-run-session.md`, que não falava do marcador, e o roteiro deixou de ser lido na abertura. Depois da pausa de 25/11, nenhuma sessão regravou o marcador: o fim do S7 rodou sem ele (a branch já existia) e o S8 inteiro também. No mesmo sprint, a T-104 parou no SC-314 com "toque … cairia em div.toast-message (coberto)": o `ion-button type="submit"` do Ionic 8 dispara, dentro do próprio clique, um clique num botão oculto do formulário; o executor de teste guardava só o último clique, julgava o toque perdido e tocava de novo, já sob o aviso da validação.
+
+- **O marcador e a branch são do `next`** (`run.ps1`): com o sprint aberto (sem `retrospective.md`), o `next` grava o `.active-run` se ele falta, com uma linha no `run-log.md`, e logo abre a `feat/sprint-<n>`. No fim da fila (parada (a)) ele o apaga; com a fila terminada, não o regrava.
+- **Pré-condição 1 conferida antes de construir:** sem a aprovação do pacote no `sprint-backlog.md` (`Aprovado em`, `stories/ congelado em` ou a linha `Decisão do stakeholder` com "Aprovar" e a data), o `next` sai com exit 2 (parada (c)) e apaga o marcador. Antes, só o `close.ps1` via a ordem, com a Task já construída (`Get-PackageApproval`, `lib.ps1`).
+- **Um caminho só para a sessão:** o `sprint-run-session.md` sai. O `next` imprime as REGRAS DO LAÇO na primeira chamada de cada sessão (`scripts/checks/run-loop.txt`, pela sessão do `.run-session`, guardada em `.loop-shown`). O `/sm sprint run` só manda rodar o `next`.
+- **Citação do roteiro por linhas:** as citações do `sprint-run.md` que a sessão recebe (`run.ps1`, G20, G19, G24) saem com o caminho e o intervalo da seção (`Get-RunbookRef`, `hooks/common.ps1`), calculados na hora pelo título.
+- **Fix run:** o `git-flow.ps1 begin -Track fix` grava o `.active-run` do bloco e o `finish` o apaga. A sessão não grava nem apaga o marcador em nenhuma trilha.
+- **Toque duplo no executor de teste** (`targets/dom-probe.js`): o `arm` guarda todos os cliques do toque, e o toque conta quando algum deles passou pelo elemento. Caso PAR-27 na paridade, com um botão de envio que repassa o clique a um botão oculto do formulário e abre um aviso por cima.
+- **Documentos:** `sprint-run.md` (abertura, Run ativo, paradas, Q-S<n>), `fix-run.md`, `commands/sm.md`, `sm-modes.md`, `how-to.md`; G20 e SessionStart sem "apague o .active-run".
+- **Fora desta entrega:** guarda de `Read` do roteiro sem `limit`. Ela pediria um hook em todo `Read` de todo papel (um PowerShell por leitura); a regra 1 do laço e a citação por linhas bastam. O `target.ps1 -Repair` no início do run também fica de fora: o accept repara sozinho.
 ## v3.67.11 — 2026-12-02
 **Branch:** `fix/v3.67.11` a partir de `develop` (`1fdfb83`) · **Origem:** pedido do stakeholder (02/12), ao analisar o consumo do S8 do garden: "Mas explique melhor o que eram as fichas e por qual motivo sumiram no S8?"; depois, "sim crie a próxima fix a partir de develop" · **Processo:** addendum v3.67.11 (a Task sem ficha ganha a ficha antes do plano)
 

@@ -149,6 +149,10 @@ Nada. A v3.67.0 não entra na virada do benchmark (`melhorias/plano-virada.md`, 
 
 ### Addenda v3.67.1 e v3.67.2 — relocados, íntegros, para [`process-changelog-archive.md`](process-changelog-archive.md) (R17: o bloco v3.67 chegou à barreira) — 02/12/2026
 
+### Addendum v3.67.12 — o run por um caminho só: o `next` é a fonte do que a sessão faz (SM) — 03/12/2026
+
+**Instrução:** (stakeholder, 03/12/2026) "Pq o garden S8 iniciou sem a criação da branch de trabalho e construindo sobre develop?"; depois, "não seria melhor um caminho único melhor organizado e otimizado?" e "pode começar". Plano em `melhorias/plano-v3.67.12-run-caminho-unico.md`. **Classificação:** instrumento (`run.ps1`, `git-flow.ps1`, `lib.ps1`, `hooks/common.ps1`, `stop.ps1`, `session-start.ps1`, `dom-probe.js`) e processo (`sprint-run.md`, `fix-run.md`, `commands/sm.md`, `sm-modes.md`; `sprint-run-session.md` sai).
+**Por quê:** a v3.66.2 abriu o run pelo cartão da sessão, e o cartão não dizia para gravar o `.active-run` (só o roteiro dizia). No garden, o fim do S7 e o S8 inteiro rodaram sem marcador: 25 commits na `develop`, sem a `feat/sprint-8`, sem G14, G19, G20 e G22. Agora passo obrigatório da sessão é ação do script: o `next` confere a aprovação do pacote, grava o marcador, abre a branch e apaga o marcador no fim da fila; o `git-flow.ps1` faz o mesmo no fix. As regras do laço saem do `next` uma vez por sessão (`run-loop.txt`), e a citação do roteiro vem com o caminho e as linhas. No mesmo caso, a T-104 parou porque o executor de teste tocava duas vezes o `ion-button type="submit"`: ele guardava só o último clique.
 ### Addendum v3.67.11 — a Task sem ficha ganha a ficha antes do plano (SM + Arquiteto) — 02/12/2026
 
 **Instrução:** (stakeholder, 02/12/2026) "Mas explique melhor o que eram as fichas e por qual motivo sumiram no S8?"; depois, "sim crie a próxima fix a partir de develop". **Classificação:** instrumento (`run.ps1`) e processo (Planning passo 4, regra 25).

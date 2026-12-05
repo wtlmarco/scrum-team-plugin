@@ -86,9 +86,9 @@ try {
     $run = Get-Marker $projectDir '.active-run'
     if ($null -ne $run -and [string]$run.trilha -in @('sprint', 'fix')) {
         $cmd = if ([string]$run.trilha -eq 'sprint') { '/sm sprint run' } else { '/sm fix run' }
-        # v3.66.2 (item F): o como retomar está no cartão da sessão (sprint-run-session.md); aqui, só o fato e a regra do outro comando.
-        $line += " Retomada: o $([string]$run.trilha) run $([string]$run.id) estava em andamento (desde $([string]$run.desde)). Pedido desta sessão = $cmd (ou 'continue'): retome sem esperar o stakeholder, pelo run.ps1 next$(if ([string]$run.trilha -eq 'sprint') { ' (cartão: roles/scrum-master/process/sprint-run-session.md)' })." +
-                 " Outro comando (/team update, /po …): faça só ele e diga em uma linha que o run segue parado e retoma com $cmd — sem formulário ('retomo?' não é decisão do stakeholder, v3.58.3). Só apague o .active-run se o run terminou ou o stakeholder mandou parar."
+        # v3.67.12: o como retomar sai do run.ps1 next (as regras do laço, uma vez por sessão); aqui, só o fato e a regra do outro comando.
+        $line += " Retomada: o $([string]$run.trilha) run $([string]$run.id) estava em andamento (desde $([string]$run.desde)). Pedido desta sessão = $cmd (ou 'continue'): retome sem esperar o stakeholder, pelo run.ps1 next$(if ([string]$run.trilha -eq 'sprint') { ' (ele imprime as regras do laço)' })." +
+                 " Outro comando (/team update, /po …): faça só ele e diga em uma linha que o run segue parado e retoma com $cmd — sem formulário ('retomo?' não é decisão do stakeholder, v3.58.3). O .active-run sai só pelo run.ps1 (o next no fim da fila, o pause a pedido do stakeholder), nunca à mão."
     } elseif (Test-Path -LiteralPath $runPath) {
         $line += " Atenção: .team-project/.active-run existe mas está ilegível — se nada está em andamento, retome com o comando do run ou apague o arquivo."
     }

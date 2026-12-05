@@ -651,7 +651,7 @@ function Get-RunEstimate {
     $s = "CONSUMO DO SPRINT (medido, sem a sessão): $(& $fmt $tok) tokens · $([int]($sec / 60)) min em $($rows.Count) rodada(s)"
     if ($doneIds.Count -and $openN) {
         $per = $tok / $doneIds.Count; $perS = $sec / $doneIds.Count
-        $s += " · por Task fechada ≈ $(& $fmt $per) · $([int]($perS / 60)) min → as $openN aberta(s) ≈ $(& $fmt ($per * $openN)) · $([int]($perS * $openN / 60)) min. Pausa segura: entre Tasks (sprint-run.md §Pausa segura)"
+        $s += " · por Task fechada ≈ $(& $fmt $per) · $([int]($perS / 60)) min → as $openN aberta(s) ≈ $(& $fmt ($per * $openN)) · $([int]($perS * $openN / 60)) min. Pausa segura: entre Tasks ($(Get-RunbookRef 'Pausa segura'))"
     }
     return $s
 }
@@ -1088,7 +1088,7 @@ try {
         # run-log registrou "pedido do stakeholder (parada d)" — o motivo padrão. A pausa é só do stakeholder: sem -Because com o
         # pedido dele, recusa e manda ao next, que dá o dono do problema.
         if (-not $Because.Trim()) {
-            Out "run pause: recusado — falta -Because `"<o pedido do stakeholder, nas palavras dele>`". A pausa é só a pedido do stakeholder (sprint-run.md §Paradas legítimas, d/e); a sessão não pausa por iniciativa própria."
+            Out "run pause: recusado — falta -Because `"<o pedido do stakeholder, nas palavras dele>`". A pausa é só a pedido do stakeholder ($(Get-RunbookRef 'Ordem da fila'), paradas d/e); a sessão não pausa por iniciativa própria."
             Out "  problema técnico (build, app, aparelho, teste repetido) é do time: rode run.ps1 next, que diz a quem ele vai. Só o que o next manda levar ao stakeholder vira pergunta."
             exit 2
         }
@@ -1767,7 +1767,7 @@ try {
         }
         Out "run: $($T.Id) — o -Apply gravou o fechamento, mas o -Post não confirmou (R24); não feche de novo (baixaria a estimativa duas vezes):"
         Out "  $((($c -split "`r?`n") | Where-Object { $_ -match '\*\*-Apply:\*\*' } | Select-Object -First 1))"
-        Out "  corrija o Registro/Série do kanban.md à mão (sprint-run.md §Marcador) e confira com close.ps1 -Task $($T.Id) -Post"
+        Out "  corrija o Registro/Série do kanban.md à mão ($(Get-RunbookRef 'Marcador')) e confira com close.ps1 -Task $($T.Id) -Post"
         exit 0
     }
 
@@ -1784,6 +1784,38 @@ try {
         if (-not $hasSerieN -and -not (Test-Path -LiteralPath (Join-Path $S 'retrospective.md'))) {
             [Console]::Error.WriteLine("run next: o quadro do sprint $n está sem a Série do burndown (nem no kanban.md nem no consumption.md) — o mark.ps1 pararia a primeira Task. Rode: powershell -NoProfile -File `"$plugin/kanban.ps1`" -Sprint $n -Init -Opened <data da aprovação do pacote, aaaa-mm-dd> (cria o kanban.md, ou só acrescenta a Série e o Registro) e o next de novo. É passo do roteiro: sem formulário ao stakeholder.")
             exit 2
+        }
+    }
+    # v3.67.12 (garden S8): o run ativo é do next, não da memória da sessão. A v3.66.2 abriu o run pelo cartão da sessão, que
+    # não dizia para gravar o .active-run — o fim do S7 e o S8 inteiro rodaram sem ele: sem a branch feat/sprint-8 (25 commits
+    # na develop), sem G14, G19, G20 e G22. Sprint aberto (sem retrospective.md): a aprovação do pacote é conferida aqui
+    # (pré-condição 1; antes, só o close.ps1 a via, com a Task já construída) e o marcador é gravado se falta.
+    if (-not $Block -and -not (Test-Path -LiteralPath (Join-Path $S 'retrospective.md'))) {
+        $arW = Get-Marker $Root '.active-run'
+        if (-not (Get-PackageApproval (Join-Path $S 'sprint-backlog.md'))) {
+            if ($null -ne $arW -and [string]$arW.trilha -eq 'sprint') { Remove-Item -LiteralPath (Join-Path $tp '.active-run') -Force -ErrorAction SilentlyContinue }
+            [Console]::Error.WriteLine("run next: o pacote do sprint $n não está aprovado no sprint-backlog.md — falta a data em 'Aprovado em' (ou 'stories/ congelado em', ou a linha 'Decisão do stakeholder' com 'Aprovar' e a data). Sem ela, nenhuma Task entra em construção (R20 · R25): é a parada (c), pré-condição falha. Se o stakeholder já aprovou, o SM grava a data em 'Aprovado em' (é a decisão registrada, sem formulário) e o next de novo; se não aprovou, o caminho é a Planning (/sm sprint plan).")
+            exit 2
+        }
+        # A fila já terminou (a rota da Review do sprint está dada): o marcador não volta — o fim da fila o apagou.
+        $arR = Get-Marker $Root '.ask-route'
+        $ended = $null -ne $arR -and [string]$arR.rota -eq 'review' -and [string]$arR.task -eq "S$n"
+        if ($null -eq $arW -and -not $ended) {
+            [System.IO.File]::WriteAllText((Join-Path $tp '.active-run'), (@{ trilha = 'sprint'; id = [string]$n; desde = (Get-Date -Format 'yyyy-MM-dd HH:mm') } | ConvertTo-Json -Compress), $utf8)
+            Out "run: run ativo gravado pelo next (.team-project/.active-run · sprint $n) — as guardas do run valem daqui em diante; a sessão não grava nem apaga o marcador"
+            Add-RunLog $S $n "sprint $n · run" 'run ativo gravado pelo next (v3.67.12)' 'o .active-run faltava com o sprint aberto (início ou retomada depois de pausa)' '.team-project/.active-run'
+        }
+    }
+    # v3.67.12: as regras do laço saem daqui, uma vez por sessão (a sessão do run é a do .run-session, gravado pela G24 antes
+    # deste comando) — no lugar do cartão sprint-run-session.md, que repetia o roteiro e desatualizou.
+    $rsL = Get-Marker $Root '.run-session'
+    if ($null -ne $rsL -and [string]$rsL.session) {
+        $lsP = Join-Path $tp '.loop-shown'
+        $lsSeen = if (Test-Path -LiteralPath $lsP) { (Read-Text $lsP).Trim() } else { '' }
+        $loopF = Join-Path $PSScriptRoot 'run-loop.txt'
+        if ($lsSeen -ne [string]$rsL.session -and (Test-Path -LiteralPath $loopF)) {
+            foreach ($ll in ([System.IO.File]::ReadAllLines($loopF, $utf8))) { if ($ll.Trim() -and -not $ll.StartsWith('#')) { Out $ll } }
+            [System.IO.File]::WriteAllText($lsP, [string]$rsL.session, $utf8)
         }
     }
     # v3.65.14 (J): com o run ativo, o trabalho vai na branch dele (feat/sprint-<n>, fix/<id>), criada da base no primeiro next.
@@ -1803,7 +1835,7 @@ try {
     # v3.51.4: o run parou por limite de uso da conta (.usage-limit, gravado pela G16 ou pelo Stop) — diz o motivo e segue.
     $lim = Join-Path $tp '.usage-limit'
     if (Test-Path -LiteralPath $lim) {
-        try { $l = Read-Text $lim | ConvertFrom-Json; Out "RETOMADA: o run parou por LIMITE DE USO DA CONTA em $($l.desde)$(if ($l.reset) { " (reset: $($l.reset))" }) — $($l.quem)$(if ($l.item) { " em $($l.item)" }). Não é falha de processo: o que estava em voo se retoma por instância nova com o cartão (run.ps1 start) e pelo result.json do verify (sprint-run.md §Retomada após queda)." } catch { }
+        try { $l = Read-Text $lim | ConvertFrom-Json; Out "RETOMADA: o run parou por LIMITE DE USO DA CONTA em $($l.desde)$(if ($l.reset) { " (reset: $($l.reset))" }) — $($l.quem)$(if ($l.item) { " em $($l.item)" }). Não é falha de processo: o que estava em voo se retoma por instância nova com o cartão (run.ps1 start) e pelo result.json do verify ($(Get-RunbookRef 'Retomada após queda'))." } catch { }
         # v3.53.1 (plugin-report do sprint 4 do garden, item 8): a mesma sessão seguiu depois do reset — sem SessionStart, nada
         # ia ao .interrupted e o agente cortado ficava fora do registro (≈ 13,9 mi). O que está no .active-agents com o
         # transcript terminado no limite é medido aqui e sai do registro.
@@ -2473,7 +2505,11 @@ try {
         Add-RunLog $S $n "S$n" 'documentos vivos: pendência que vai à Review (R12)' ($docGaps -join ' · ') "sprints/$n/docs-consolidation.md"
     }
     Set-AskRoute $Root 'review' "S$n" 'fim da fila: formulário de autorização da Review'
-    Out "PRÓXIMA AÇÃO: fim da fila — formulário de autorização da Review (sprint-run.md §Ao fim da fila), no formato do H1: o problema simples, um exemplo, as opções e 'Pedir mais contexto' por último."
+    # v3.67.12: parada (a) — o run termina aqui, e o marcador sai pelo next (antes, pela sessão, que não o fazia). A rota da
+    # Review vale sem ele (G24: rota não usada passa).
+    $arF = Get-Marker $Root '.active-run'
+    if ($null -ne $arF -and [string]$arF.trilha -eq 'sprint') { Remove-Item -LiteralPath (Join-Path $tp '.active-run') -Force -ErrorAction SilentlyContinue; Out "run: fim da fila — run ativo encerrado pelo next (.active-run apagado)" }
+    Out "PRÓXIMA AÇÃO: fim da fila — formulário de autorização da Review ($(Get-RunbookRef 'Ao fim da fila')), no formato do H1: o problema simples, um exemplo, as opções e 'Pedir mais contexto' por último."
     if ($docGaps.Count) { Out "  documentos vivos com pendência (R12) — diga no formulário da Review, em palavras simples: $($docGaps -join ' · ')" }
     Say 'Sprint concluído e revisado. Vou pedir sua autorização para a apresentação do que foi feito (Review).'
     exit 0

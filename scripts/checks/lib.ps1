@@ -160,6 +160,23 @@ function Get-LabelValue([string]$Text, [string]$Label) {
     return $null
 }
 
+# v3.67.12 (garden S8: "Aprovado em" vazio e o run construiu assim mesmo): a aprovação do pacote no sprint-backlog.md, pela
+# ordem — Aprovado em · stories/ congelado em · Decisão do stakeholder com "Aprovar" e a data · "pacote (ou ③) aprovado em
+# <data>" no texto (quadros antigos). @{ Date; Source } ou $null.
+function Get-PackageApproval([string]$BoardPath) {
+    if (-not (Test-Path -LiteralPath $BoardPath)) { return $null }
+    $b = Read-Text $BoardPath
+    foreach ($lb in 'Aprovado em', '`stories/` congelado em', 'stories/ congelado em') {
+        $v = Get-LabelValue $b $lb; $d = if ($v) { Get-FirstDate $v } else { $null }
+        if ($d) { return @{ Date = $d; Source = $lb.Replace('`', '') } }
+    }
+    $v = Get-LabelValue $b 'Decisão do stakeholder'
+    if ($v -and $v -match '(?i)\baprova' -and $v -notmatch '(?i)\b(n[ãa]o aprova|rejeita|nega)') { $d = Get-FirstDate $v; if ($d) { return @{ Date = $d; Source = 'Decisão do stakeholder' } } }
+    $m = [regex]::Match($b, '(?i)(pacote|③)[^|\r\n]{0,30}?aprovado em\s+(\d{4}-\d{2}-\d{2})')
+    if ($m.Success) { return @{ Date = (Get-FirstDate $m.Groups[2].Value); Source = 'texto do quadro' } }
+    return $null
+}
+
 function Get-IdPattern([string]$Id) { return '(?<![\w-])' + [regex]::Escape($Id) + '(?![\w])' }
 
 # Impressão digital da árvore de trabalho (v3.45.1): o tree do git com tudo o que está no disco — rastreado, alterado e

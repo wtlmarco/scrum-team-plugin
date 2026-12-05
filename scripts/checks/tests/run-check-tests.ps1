@@ -3007,7 +3007,7 @@ Check 'v3.62.0: tag ausente nos 2 primeiros na mesma tela → ESTADO DE PARTIDA 
 # v3.62.0: paridade dos executores — a página neutra e os cenários de fixtures/parity pelo CDP (toque por dedo, Chromium de
 # desktop: o caminho do locator "cdp" sem emulador) e pelo web-runner (Playwright, quando PARITY_PLAYWRIGHT_ROOT o resolve).
 $r = & { $ErrorActionPreference = 'Continue'; $o = & node (Join-Path $PSScriptRoot 'parity.js') 2>&1 | Out-String; @{ Code = $LASTEXITCODE; Out = $o } }
-Check 'v3.62.0: paridade — os 26 cenários (type que substitui, web component, página em cache, display contents, toque coberto, lista inteira, faixa horizontal, select, slider, fora do ASCII; v3.65.1: toque que fecha o alerta, alvo ainda deslizando; v3.65.2: assert que relê até bater e que desiste no prazo, toque que redesenha a lista; v3.65.3: rolador no shadow root com conteúdo por slot e campo de slot emulado, faixa de pílulas ida e volta, toque engolido que se repete e clique cancelado pelo app que não se repete; v3.65.13: filtro numa faixa que saiu da tela pelo alto, o último e o primeiro) dão o veredito esperado pelo CDP; web junto quando há Playwright' $r 0 @('paridade: cdp 26/26 · web (26/26|NÃO EXECUTADO)', '^(?![\s\S]*DIVERGE)')
+Check 'v3.62.0: paridade — os 27 cenários (type que substitui, web component, página em cache, display contents, toque coberto, lista inteira, faixa horizontal, select, slider, fora do ASCII; v3.65.1: toque que fecha o alerta, alvo ainda deslizando; v3.65.2: assert que relê até bater e que desiste no prazo, toque que redesenha a lista; v3.65.3: rolador no shadow root com conteúdo por slot e campo de slot emulado, faixa de pílulas ida e volta, toque engolido que se repete e clique cancelado pelo app que não se repete; v3.65.13: filtro numa faixa que saiu da tela pelo alto, o último e o primeiro; v3.67.12: botão de envio que repassa o clique a um botão oculto do formulário) dão o veredito esperado pelo CDP; web junto quando há Playwright' $r 0 @('paridade: cdp 27/27 · web (27/27|NÃO EXECUTADO)', '^(?![\s\S]*DIVERGE)')
 # v3.65.6 (garden S6, SC-161): a fonte de fora que nunca termina segurava o readyState em 'interactive' com o app na tela. O
 # padrão novo (DOM lido) passa; o 'complete' estoura o prazo e a mensagem diz a parte falsa, as fontes e o endereço que não chega.
 $r = & { $ErrorActionPreference = 'Continue'; $o = & node (Join-Path $PSScriptRoot 'parity.js') --ready 2>&1 | Out-String; @{ Code = $LASTEXITCODE; Out = $o } }
@@ -6000,11 +6000,62 @@ $sj = Get-Content (Join-Path $v62e '.claude/settings.local.json') -Raw -Encoding
 $a2 = "deny=$(@($sj.permissions.deny) -join ',') allow=$(@($sj.permissions.allow) -join ',') ov=$(@($sj.skillOverrides.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ',') conn=$([bool]$sj.PSObject.Properties['disableClaudeAiConnectors']) marca=$(Test-Path -LiteralPath (Join-Path $v62e '.team-project/lean-session.json'))"
 Check 'v3.66.2 item F: lean-session -Check (falta aplicar, exit 3) · -Apply junta ao que o projeto tem (Workflow e dataviz=on ficam) · -Check aplicado (exit 0) · -Off tira só o que gravou' @{ Code = 0; Out = "c1=$($r1.Code) c2=$($r2.Code) c3=$($r3.Code) c4=$($r4.Code)`n$a1`n$a2`n$($r1.Out)" } 0 @('c1=3 c2=0 c3=0 c4=0', 'deny=Bash\(rm:\*\),Workflow,Artifact,ScheduleWakeup,ReportFindings,ShareOnboardingGuide allow=Bash\(git status\) dataviz=on docx=off conn=True', 'deny=Bash\(rm:\*\),Workflow allow=Bash\(git status\) ov=dataviz=on conn=False marca=False', 'falta aplicar — ferramentas: Artifact, ScheduleWakeup, ReportFindings, ShareOnboardingGuide')
 
-# O /sm vai inteiro a cada chamada: curto, aponta o cartão da sessão do sprint run e o arquivo dos modos.
+# O /sm vai inteiro a cada chamada: curto, manda o sprint run ao run.ps1 next e aponta o arquivo dos modos.
+# v3.67.12: o cartão da sessão (sprint-run-session.md) saiu — as regras do laço vêm do next (run-loop.txt, abaixo de 6 mil).
 $smT = Get-Content -LiteralPath (Join-Path $checks '../../commands/sm.md') -Raw -Encoding UTF8
 $crd = Join-Path $checks '../../roles/scrum-master/process/sprint-run-session.md'
-$smO = "sm=$($smT.Length) curto=$($smT.Length -lt 5000) cartao=$((Test-Path -LiteralPath $crd) -and (Get-Item -LiteralPath $crd).Length -lt 6000) aponta=$($smT -match 'sprint-run-session\.md' -and $smT -match 'sm-modes\.md') modos=$(Test-Path -LiteralPath (Join-Path $checks '../../roles/scrum-master/process/sm-modes.md'))"
-Check 'v3.66.2 item F: commands/sm.md abaixo de 5 mil caracteres, apontando o cartão da sessão (abaixo de 6 mil) e o arquivo dos modos' @{ Code = 0; Out = $smO } 0 @('curto=True', 'cartao=True', 'aponta=True', 'modos=True')
+$lpF = Join-Path $checks 'run-loop.txt'
+$smO = "sm=$($smT.Length) curto=$($smT.Length -lt 5000) semCartao=$(-not (Test-Path -LiteralPath $crd)) laco=$((Test-Path -LiteralPath $lpF) -and (Get-Item -LiteralPath $lpF).Length -lt 6000) aponta=$($smT -match 'run\.ps1" next' -and $smT -match 'sm-modes\.md' -and $smT -notmatch 'sprint-run-session') modos=$(Test-Path -LiteralPath (Join-Path $checks '../../roles/scrum-master/process/sm-modes.md'))"
+Check 'v3.67.12: commands/sm.md abaixo de 5 mil caracteres, mandando o sprint run ao run.ps1 next (sem cartão da sessão) e apontando o arquivo dos modos; as regras do laço abaixo de 6 mil' @{ Code = 0; Out = $smO } 0 @('curto=True', 'semCartao=True', 'laco=True', 'aponta=True', 'modos=True')
+
+# ---- v3.67.12: o run por um caminho só — o next grava e apaga o marcador, confere a aprovação e imprime as regras do laço ----
+# Garden S8 (29/11–03/12): o cartão da v3.66.2 não mandava gravar o .active-run; o sprint inteiro rodou na develop, sem guardas.
+$pV = Join-Path $tmp 'v36712-run'; New-Project $pV
+$ErrorActionPreference = 'Continue'
+& git -C $pV init -q -b main 2>$null; Put $pV '.gitignore' ".team-project/`n"; Put $pV 'src/a.ts' "export const a = 1`n"
+& git -C $pV add -A 2>$null; & git -C $pV -c user.email=t@t -c user.name=t commit -qm init 2>$null; & git -C $pV branch develop 2>$null
+& git -C $pV config user.email t@t 2>$null; & git -C $pV config user.name t 2>$null
+$ErrorActionPreference = 'Stop'
+Remove-Item -LiteralPath (Join-Path $pV '.team-project/.active-run') -Force -ErrorAction SilentlyContinue
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pV)
+$arV = if (Test-Path -LiteralPath (Join-Path $pV '.team-project/.active-run')) { [System.IO.File]::ReadAllText((Join-Path $pV '.team-project/.active-run'), $utf8) } else { 'SEM-MARCADOR' }
+$brV = (& git -C $pV rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
+$rlV = [System.IO.File]::ReadAllText((Join-Path $pV '.team-project/sprints/1/run-log.md'), $utf8)
+Check 'v3.67.12 B1: next sem .active-run, sprint aberto e aprovado → o next grava o marcador, abre a feat/sprint-<n> e registra no run-log' @{ Code = $r.Code; Out = "$($r.Out)`nAR=$arV`nBR=$brV`n$rlV" } 0 @('run ativo gravado pelo next \(\.team-project/\.active-run · sprint 1\)', 'AR=\{"[a-z]+":"[^"]*"(,"[a-z]+":"[^"]*")*\}', '"trilha":"sprint"', '"id":"1"', 'git: branch feat/sprint-1 criada a partir de develop', 'BR=feat/sprint-1', 'run ativo gravado pelo next \(v3\.67\.12\)')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pV)
+Check 'v3.67.12 B1: next com o marcador já gravado não o regrava nem repete a linha' $r 0 @('^(?![\s\S]*run ativo gravado pelo next)')
+# Regras do laço: uma vez por sessão (a do .run-session).
+Put $pV '.team-project/.run-session' '{"at":"2026-12-03 10:00:00","session":"sess-A"}'
+$r1 = Invoke-Check 'run.ps1' @('next', '-Root', $pV); $r2 = Invoke-Check 'run.ps1' @('next', '-Root', $pV)
+Put $pV '.team-project/.run-session' '{"at":"2026-12-03 11:00:00","session":"sess-B"}'
+$r3 = Invoke-Check 'run.ps1' @('next', '-Root', $pV)
+Check 'v3.67.12 A1: as REGRAS DO LAÇO saem na primeira chamada da sessão, não na segunda, e de novo numa sessão nova' @{ Code = 0; Out = "1:$(($r1.Out -match 'REGRAS DO LAÇO'))`n2:$(($r2.Out -match 'REGRAS DO LAÇO'))`n3:$(($r3.Out -match 'REGRAS DO LAÇO'))`n$($r1.Out)" } 0 @('1:True', '2:False', '3:True', 'O marcador do run \(\.active-run\) e a branch do sprint são do next', 'leia só as linhas que o next ou uma guarda citar')
+# Pré-condição 1: sem aprovação registrada, o next recusa e o marcador sai.
+$bkV = Join-Path $pV '.team-project/sprints/1/sprint-backlog.md'
+Edit-File $bkV '| **Aprovado em** | 2026-09-01 |' '| **Aprovado em** | |'
+Edit-File $bkV '| **`stories/` congelado em** | 2026-09-01 |' '| **`stories/` congelado em** | _(a preencher)_ |'
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pV)
+Check 'v3.67.12 B3: sem Aprovado em, sem stories/ congelado e com a Decisão sem data → next recusa (exit 2, parada c) e apaga o marcador' @{ Code = $r.Code; Out = "$($r.Out)`nAR=$(Test-Path -LiteralPath (Join-Path $pV '.team-project/.active-run'))" } 2 @('o pacote do sprint 1 não está aprovado no sprint-backlog\.md', 'parada \(c\)', 'AR=False')
+Edit-File $bkV '| **Decisão do stakeholder (formulário — R22)** | aprovar |' '| **Decisão do stakeholder (formulário — R22)** | **Aprovar** (S1-I1) em 2026-11-29 · canal: terminal |'
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pV)
+Check 'v3.67.12 B3: a linha Decisão do stakeholder com "Aprovar" e a data vale como aprovação (o quadro do garden S8) — o next segue e regrava o marcador' @{ Code = $r.Code; Out = "$($r.Out)`nAR=$(Test-Path -LiteralPath (Join-Path $pV '.team-project/.active-run'))" } 0 @('run ativo gravado pelo next', 'AR=True')
+# Citação por linhas: o intervalo aponta para o título da seção.
+$refV = & { . (Join-Path $checks '..\..\hooks\common.ps1'); Get-RunbookRef 'Pausa segura' }
+$rbL = [System.IO.File]::ReadAllLines((Join-Path $checks '../../roles/scrum-master/process/sprint-run.md'), $utf8)
+$mV = [regex]::Match($refV, 'linhas (\d+)-(\d+)')
+$hdV = if ($mV.Success) { $rbL[[int]$mV.Groups[1].Value - 1] } else { '' }
+Check 'v3.67.12 A4: a citação do roteiro sai com o caminho e as linhas da seção (a primeira é o título)' @{ Code = 0; Out = "$refV`nTITULO=$hdV" } 0 @('sprint-run\.md §Pausa segura — leia só as linhas \d+-\d+ de .+/roles/scrum-master/process/sprint-run\.md \(Read offset \d+ limit \d+\)', 'TITULO=## Pausa segura')
+# Fix run: o begin do fix grava o marcador; o finish o apaga.
+$pVf = Join-Path $tmp 'v36712-fix'; New-Project $pVf
+Remove-Item -LiteralPath (Join-Path $pVf '.team-project/.active-run') -Force -ErrorAction SilentlyContinue
+$r1 = Invoke-Check 'git-flow.ps1' @('begin', '-Track', 'fix', '-Id', 'B-007', '-Root', $pVf)
+$a1 = if (Test-Path -LiteralPath (Join-Path $pVf '.team-project/.active-run')) { [System.IO.File]::ReadAllText((Join-Path $pVf '.team-project/.active-run'), $utf8) } else { 'SEM' }
+$r2 = Invoke-Check 'git-flow.ps1' @('finish', '-Track', 'fix', '-Id', 'B-007', '-Root', $pVf)
+Check 'v3.67.12 B5: git-flow begin -Track fix grava o .active-run do bloco; o finish do mesmo bloco o apaga' @{ Code = $r2.Code; Out = "$($r1.Out)`nA1=$a1`n$($r2.Out)`nA2=$(Test-Path -LiteralPath (Join-Path $pVf '.team-project/.active-run'))" } 0 @('run ativo gravado \(\.team-project/\.active-run · fix B-007\)', 'A1=.*"trilha":"fix"', '"id":"B-007"', 'run: fix B-007 fechado — run ativo encerrado', 'A2=False')
+# O roteiro não dá ordem à sessão: marcador e branch são dos scripts.
+$rbT = [System.IO.File]::ReadAllText((Join-Path $checks '../../roles/scrum-master/process/sprint-run.md'), $utf8) + [System.IO.File]::ReadAllText((Join-Path $checks '../../roles/scrum-master/process/fix-run.md'), $utf8)
+$ordV = @([regex]::Matches($rbT, '(?i)a sessão (grava|apaga)[^.\r\n]{0,80}') | ForEach-Object { $_.Value })
+Check 'v3.67.12 A7: sprint-run.md e fix-run.md sem "a sessão grava/apaga" — passo obrigatório da sessão é ação do script ou linha que o next imprime' @{ Code = 0; Out = "ordens=$($ordV.Count)`n$($ordV -join "`n")" } 0 @('ordens=0')
 # ---- v3.67.3 (R34): a pendência no lugar onde a G3 a procura — pending.ps1 add, resolve e repair ----
 # No garden (S7, 29/11), a pendência caiu depois de "## Regras" e a G3 recusou três vezes com a linha já gravada.
 $pP = Join-Path $tmp 'v3673-pend'; New-Item -ItemType Directory -Force (Join-Path $pP '.team-project') | Out-Null
