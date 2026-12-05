@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.65`](process-changelog-archive.md) | Revisão geral: uma fonte por regra, o plano grande com precedência escrita e o normativo sem história (SM + Arquiteto + Dev) — 19/11/2026 |
 | [`v3.64`](process-changelog-archive.md) | A evidência que o script já sabe, o cartão que só diz o que o plano diz, a árvore e a máquina com dono e o portão que não duplica correção (SM + Arquiteto + Dev + QA) — 18/11/2026 |
 | [`v3.63`](process-changelog-archive.md) | O portão do QA por marcos: ambiente não vira veredito, a rodada nova mede e julga só o que venceu, cada achado tem causa e dono, e a prova de cada rodada fica no sprint (SM + QA + PO + UX + Arquiteto + Dev) — 17/11/2026 |
 | [`v3.62`](process-changelog-archive.md) | A prova do app híbrido no aparelho é de primeira classe: o id é lido pelo CDP e a configuração do alvo vai ao stakeholder, não ao Arquiteto (SM + Arquiteto + QA) — 16/11/2026 |
@@ -105,6 +106,29 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 | [`v1.0`](process-changelog-archive.md) | Linha de base do time — 01–02/09/2026 |
 
 ---
+
+## v3.68 — O comando tratado pelo que ele faz: o prazo anda com a suíte que anda, o teto duro é a última trava e cada falha de ambiente diz a causa (SM + Arquiteto + Dev + QA) — 05/12/2026
+
+**Instrução:** (stakeholder, 04/12/2026) "verifique no projeto garden sprint 8 as tasks T-108 e T-122 que ambos falharam por problema de ambiente no docker, veja se não é um problema que o plugin poderia tratar"; depois, "não seria possível ter uma indicação do que foi o comando iniciado e sobre a sua função determinar se realmente precisa encerrá-lo além de medi-lo e tratá-lo devidamente como o comando precisa?" e "pode implementar como v3.68.0". Plano em `melhorias/plano-v3.68.0-comando-pelo-que-faz.md`.
+**Classificação:** instrumento (`lib.ps1` `Invoke-ProjectCommand`, perfil e histórico; `verify.ps1`; `run.ps1` rota da queda; `accept.ps1`; `plain.ps1`) · formato de documento (`command-history.jsonl`, `cause` e `limits` no `result.json`, `verify.profiles` no `guards.json`).
+
+### O caso
+No S8 do garden, a T-108, a T-111 e a T-122 pararam como "problema no ambiente de teste (emulador ou Docker)". O garden não usa Docker, e a T-108 nem usa emulador. A suíte do Karma andava sem falha (3363 de 3497, 2978 de 3388) quando o teto fixo de 40 min (`verify.timeoutMinutes`) a derrubou. A mensagem era a de processo travado. O run mandou reparar o alvo e abriu um dev novo, que rodou a mesma suíte até o mesmo teto, e na 2ª queda subiu ao stakeholder pedindo um "reparo fora do repositório". As suítes verdes do sprint já levavam 93–99% do teto desde 02/12, e o aviso dos 80% saía em toda Task sem que ninguém o lesse.
+
+### O que mudou
+| Documento | Seção | Mudança |
+|---|---|---|
+| `scripts/checks/lib.ps1` | `Get-CommandProfile` · `Invoke-ProjectCommand` | O perfil sai da chave: **contado** (`suite*`, `focused`, `accept-*`), **finito** (o resto) e **residente** (`watch`, fora deste laço). `verify.profiles.<chave>` troca `kind`, `pattern`, `stallMinutes`, `silenceMinutes` e `hardCapMinutes`. O `timeoutMinutes` vira o prazo de **partida**. Contado: depois de 5% do total, ou de 2 min de contagem, o prazo é a projeção pelo ritmo. Finito: no prazo, com bytes novos no log dentro da janela, ganha mais uma janela. Calado no prazo: o "não devolveu o controle" de sempre. Teto duro: o maior entre 3× o tempo esperado e 2× a partida; chegar nele andando é `cap`, com o fato no log (`TEMPO MÁXIMO:`) |
+| `scripts/checks/lib.ps1` | histórico | `.team-project/verify/command-history.jsonl`: uma linha por rodada, com hash de chave e comando, desfecho, tempo, contagem e segundos por teste, semeado pelos `result.json` na primeira leitura. Com 3 verdes, a partida sobe ao p90 × 1,5 quando passa do configurado. O ritmo 2× o histórico no comando calado vira a causa `slow` |
+| `scripts/checks/verify.ps1` | `Invoke-Logged` · aviso de 80% | `cap` → repete uma vez com o teto dobrado. Passou: vale, com o aviso de ajustar o prazo. Chegou de novo: exit 4 com causa `ceiling` e o caminho do Arquiteto. Cada comando grava `cause` e `limits`. O verde que estendeu o prazo avisa. O aviso dos 80% (v3.52.3) traz a tendência e não diz mais que passar do teto vira falha de ambiente |
+| `scripts/checks/run.ps1` | `done -Result env` | Sem queda do accept na árvore, a causa do verify decide: `ceiling` vai ao `/arc question` (prazo do projeto ou tamanho da suíte), sem reparo, sem dev novo e sem contar queda. Outra causa do verify segue como queda, mas sem `target.ps1 -Repair` e com a causa no texto e no run-log |
+| `scripts/checks/accept.ps1` | executor do projeto | Executor que chega ao teto duro andando diz isso. O prazo citado é o final, não o de partida |
+| `scripts/checks/plain.ps1` | `Get-PlainReason` | Cada causa tem a sua frase: a suíte que passou do tempo máximo, a máquina ocupada ou suspensa, o emulador ou aparelho, o Docker só com Docker, e "problema no ambiente de teste" por último. "emulador ou Docker" saiu |
+| `how-to.md` | verify | O prazo pelo que o comando faz, `verify.profiles`, o histórico e as causas |
+
+### Fora desta versão
+- CPU da árvore como sinal de vida e o encerramento por silêncio antes do prazo. Sem a CPU, um `ng build` calado por 2 min seria encerrado. O silêncio só decide no prazo, como antes.
+- A tendência de crescimento da suíte como dívida técnica no fechamento do sprint: por ora, só no aviso do verify.
 
 ## v3.67 — Uma entrada só para o que o stakeholder pede: o `/po analyze` grava a análise e cria as Histórias, a evolução vai direto ao sprint, a mudança estrutural passa pelo ② e o SDD muda na Task do SDD (SM + PO + Arquiteto + UX + QA) — 27/11/2026
 
@@ -269,53 +293,5 @@ A regra "quem resolve" morava em nove lugares, e cada entrega remendava um deles
 | `rituals/team-update.md` §7r · `rituals/team-init.md` §4a · `how-to.md` | conversa enxuta | Oferta, com formulário, de tirar das conversas do projeto o que o time não usa; desfaz com `-Off` |
 
 **Por quê:** na T-100, o dev morreu sem SubagentStop quando a tampa abriu (07:53), o registro o contou vivo e segurou o executor "aguardando filho"; o watcher voltou "vivo" às 08:01 lendo a 2ª rodada da suíte, recomeçada depois da suspensão, como a 1ª voltando a andar; a sessão encerrou o turno e ninguém rodou o `next` quando o verify terminou (08:24). Do lado do custo, a sessão do sprint lia 70 mil caracteres de roteiro ao abrir e passava 72% das chamadas acima de 100 mil tokens, onde o Haiku cobra 5×.
-
----
-
-## v3.65 — Revisão geral: uma fonte por regra, o plano grande com precedência escrita e o normativo sem história (SM + Arquiteto + Dev) — 19/11/2026
-
-**Instrução:** (stakeholder, 19/11/2026, depois do `/review audit` da v3.64.5) corrigir tudo agora, antes do benchmark: achados A1-xx a A4-xx do relatório de auditoria (80), plano em `melhorias/plano-v3.65.0.md`.
-**Classificação:** regra · fluxo · propriedade de artefato · formato de documento · comportamento de agente (proposto e aplicado pelo stakeholder, Q3).
-
-### O que mudou
-| Documento | Seção | Mudança |
-|---|---|---|
-| `process/sprint-run.md` | §Plano acima de 30 KB (nova) | **Fonte única** da regra do plano grande, com a precedência: antes da construção a Task se divide pelos blocos do plano; construção começada (plano emendado por decisão do stakeholder, da Q-S ou de GAP) a Task não se divide, o Arquiteto substitui o texto derrubado pela decisão, sem acrescentar ao lado nem cortar o que vale, e roda o `plan.ps1` até passar; reprovação repetida sobe ao degrau 1. As paradas, o bloqueio e a retomada apontam para ela (A3-01..04, A3-16) |
-| `process/sprint-run.md` | §Uma correção do portão por vez, §Disparo e espera, constantes | Os parágrafos cumulativos viram regras curtas com a precedência explícita e sem marca de versão (A3-20). A decisão do stakeholder que emenda o plano vai ao bloco `**Decisão do stakeholder (<data> · replan\|portão):**` com Origem e Lição, fora do teto, e a `architect/decisions/S<n>.md` se vale para mais de uma Task; **nunca** a `**Plano corrigido durante a execução:**`, que é só erro do próprio plano e métrica do benchmark (A2-01). O executor com `accept` ou reparo vivos devolve `⏸ esperando: <comando>` e para; a sessão segue o `next` e o redispara (A3-09). História, medições e o piloto da ficha saem (A4-10); a regra de sessão do run fica só na R29 (A4-01); a lista "quem decide" só na tabela de `stakeholder-question.md`, sem o dado "12 de 22" (A4-02, A4-03); fim do ttoque de cache (A4-09); siglas de plano (A4-16) |
-| `process/working-rules.md` | R4 · R5 · R14 · R15 | R4: o C1 confere `git diff --name-only` × lista do plano (Q1; `close.ps1` pelo stakeholder/sessão) e a margem do dev aponta para `agents/developer.md` (A1-01, A4-04). Texto igual ao que o código confere: R5 (C1 `n-a` fixo), R14 (sem conferência de data), R15 (a metade ② não tem aplicação) (A1-08, A1-12, A1-13) |
-| `process/working-rules.md` | R28 · R29 | R28: o portão roda `verify -Mode full -Fresh` (cobertura só por `inputs`), o dev tem o `detach.ps1`, o Security Engineer entra na G7, o layout do job aponta para `agents/operator.md` (A3-11, A3-12, A1-14, A4-06). R29 passa a ser a fonte da regra de sessão e lista o sprint 0 (A1-18) |
-| `process/working-rules.md` | geral | "Evita:" em uma frase sem o caso medido; racionais e notas vX.Y saem (o caso vai a este changelog); sai o "Resumo em uma tela" e a R34 duplicada (A4-07, A4-12, A1-22); R17–R19 saem do normativo e viram ponteiro para `rituals/review-contract.md` (A4-11) |
-| `process/artifact-ownership.md` · `hooks/ownership.json` | §1 · §1e | Donos de `gate/`, `proof/`, `gate.json`, `lessons.md`, `architect/breakdown/`, `.ask-route`, `.stakeholder-seen` e `scripts/**`; árvore e tabela de §1e completas (handoff, validation, docs-consolidation, pack); listas de guardas e rituais sem enumeração; fronteira: a previsão do quadro é do SM, o plano de entrega e o prazo ao stakeholder são do PO (A3-14, A3-15, A4-18..21) |
-| `templates/stakeholder-question.md` · `README.md` do SM · `templates/benchmark.md` | tabela "a decisão é dele?" · contagem · métrica | Sair de 🔴 é `mark.ps1 -Reopen resume\|replan` (A2-05); R1–R35 (A3-13); a métrica "Plano corrigido" só conta erro do próprio plano |
-| `roles/architect/*` (Arquiteto) | README · `implementation-plan.md` regras 22 e 29 · `external-plan.md` | A regra do plano grande e o bloco de decisão do stakeholder com Origem e Lição, iguais às de `sprint-run.md`; `plan-rules-why.md` removido com os 2 ponteiros (−25,2 KB) e notas de versão fora das regras do template (A3-04, A2-01, A4-15, A4-23) |
-| `roles/developer/*` (Arquiteto aplica) | `templates/gap.md` · README | CONFIGURAÇÃO DO ALVO com o `cdp.pageUrl` que não casa nenhuma página; G14 nega `Start-Sleep` com ou sem `runCommands` (A3-18, A1-03) |
-
-### Por quê
-A mesma regra morava em quatro ou cinco lugares (script, mensagem, `agents/*`, roteiro, modelo externo) e cada correção atingia só os que o incidente tocava; o parágrafo cumulativo deixava duas versões divergirem sem mostrar a precedência. Cada regra tocada fica com **uma fonte** e ponteiros de uma linha. O normativo que todo papel carrega perdeu a história (casos medidos, racionais, marcas de versão), que o changelog guarda. Casos medidos que saíram do texto: sprint 6 do piloto com 12 de 22 formulários sem rota (A4-03); sessão do run a ~800 mil tokens e 13 pontos seguros sem `/clear` (R29); 303M tokens em 20 subagentes e 123 retornos de 5,5 KB (R28); 48 `Start-Sleep` e US$ 3,68 no P-r1 (G22); 84% do custo do plano antes da primeira escrita (R35); inflação do changelog de 1,4 KB (v1.0) a 17,1 KB (v1.8) (R17).
-
-### Quem passa a ser cobrado de forma diferente
-| Papel | O que muda para ele |
-|---|---|
-| SM | Aplica a R4 com o diff × plano do C1; confere o executor `⏸ esperando` e a precedência do plano grande; mantém o dono de `gate/`, `proof/`, `lessons.md` e dos marcadores do run |
-| Arquiteto | Plano acima de 30 KB com construção começada: substitui, não corta nem divide; decisão do stakeholder no bloco próprio, nunca em "Plano corrigido durante a execução" |
-| Dev | A margem do dev vive só em `agents/developer.md`; `detach.ps1` para comando próprio acima de ~2 min |
-| PO · UX · QA | Escrevem a resolução do achado do portão em `gate/<ID>.md`, agora com linha na matriz |
-
-### Conflitos com o processo vigente
-Nenhum aberto: a R4 (diff × plano) segue a decisão Q1; o resto preserva o sentido das regras (cortou-se história, repetição e caso medido).
-
-### Como saberemos que funcionou
-Nenhuma Task em construção dividida e nenhum plano emendado com o texto antigo ao lado da decisão; zero decisão do stakeholder em "Plano corrigido" nos planos do braço P; `working-rules.md` + `sprint-run.md` abaixo de 170 KB (de 189 KB) e a nova rodada de `/review audit` com zero achado aberto nas frentes tocadas.
-
-### Evidência (R19)
-| Classe | Comando | Saída | Ok? |
-|---|---|---|---|
-| Extração/remoção | `git cat-file -s HEAD:<arquivo>` × `(Get-Item <arquivo>).Length` | working-rules 118118→102173 B · sprint-run 73364→66500 B · artifact-ownership 64177→67136 B (+linhas de dono) · index 13885→14267 B | ✅ |
-| Substituição de padrão | `Select-String '34 regras\|R1–R34\|R30-R34\|12 de 22\|Resumo em uma tela\|toque de cache'` nos documentos do SM, fora dos changelogs | 0 ocorrências; `v3\.\d` em `sprint-run.md`: 0 (cada "(v3.x)" removido lido no contexto) | ✅ |
-| Arquivamento | `diff` do bloco v3.62 do vivo (antes) × arquivo | zero linhas fora do separador | ✅ |
-| Conferência | `scripts/checks/release.ps1` | R17 ok · ps1-5.1 ok · ownership ok (72 regras) · órfãos ok · R18 falha só pela versão (README L3, de outro papel) | ✅ |
-
-### Pendente do stakeholder
-`rituals/review-contract.md` §Regras do repositório-fonte (R17–R19, texto pronto): a guarda G8 negou a escrita ao SM; sem ele, o ponteiro da R17–R19 em `working-rules.md` aponta para a seção a criar. `close.ps1` (C1 × diff do plano, Q1) e os `agents/*` são do stakeholder.
 
 ---

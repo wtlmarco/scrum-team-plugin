@@ -645,6 +645,42 @@ Check 'v3.67.7: a contagem para nas 2 rodadas em pontos diferentes → FALHA DE 
 Put $ps '.team-project/guards.json' '{ "verify": { "build": "Write-Output \"Build succeeded. 0 Warning(s)\"", "minFreeMB": 0, "progress": { "stallMinutes": 0 }, "suite": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/karma-stall.ps1" } }'
 $r = & $sr 'same'
 Check 'v3.67.7: verify.progress.stallMinutes 0 desliga a medição — a suíte roda até sair sozinha (exit 0)' $r 0 @('tudo exit 0', '^(?![\s\S]*contagem de testes parou)')
+# ----- v3.68.0: cada comando tratado pelo que ele faz (garden S8, T-108/T-111/T-122: a suíte andava e o teto fixo a derrubou) -----
+# contado: a contagem anda além do prazo de partida (0,1 min) → o prazo vira a projeção pelo ritmo e a suíte termina verde.
+# finito: o build escreve uma linha por segundo além do buildTimeoutMinutes → o prazo estende enquanto o log cresce.
+Put $ps '.team-project/karma-anda.ps1' @'
+for ($i = 1; $i -le 40; $i++) { "Chrome Headless 158.0 (Windows 10): Executed $i of 40 SUCCESS (0 secs / 0.1 secs)"; Start-Sleep -Milliseconds 300 }
+New-Item -ItemType Directory -Force coverage | Out-Null; Set-Content coverage/l.info x; exit 0
+'@
+Put $ps '.team-project/build-anda.ps1' 'for ($i = 1; $i -le 8; $i++) { "compilando $i"; Start-Sleep 1 }; "Build succeeded. 0 Warning(s)"'
+Put $ps '.team-project/guards.json' '{ "verify": { "build": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/build-anda.ps1", "buildTimeoutMinutes": 0.05, "timeoutMinutes": 0.1, "minFreeMB": 0, "suite": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/karma-anda.ps1" } }'
+$r = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Fresh', '-Root', $ps)
+$rj68 = Join-Path $ps '.team-project/verify/1/T-041/result.json'
+Check 'v3.68.0: a suíte que anda passa do prazo de partida e termina verde (projeção pelo ritmo); o build que escreve ganha prazo; o aviso manda ajustar o guards.json' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($rj68, $utf8) } 0 @('tudo exit 0', 'atenção: suite: levou [\d,]+ min, além do prazo de partida de 0\.1 min — o plugin estendeu o prazo porque o comando andava', 'atenção: build: levou [\d,]+ min, além do prazo de partida de 0\.05 min', '"limits":\s*\{[\s\S]*"kind":\s*"counted"', '^(?![\s\S]*FALHA DE AMBIENTE)')
+# contado sem fim: chega ao teto duro (verify.profiles.suite.hardCapMinutes) andando → repete uma vez com o teto dobrado →
+# de novo: FALHA DE AMBIENTE com causa ceiling, a mensagem do fato e o caminho do Arquiteto (não o reparo).
+Put $ps '.team-project/karma-sem-fim.ps1' 'for ($i = 1; $i -le 100000; $i++) { "Chrome Headless 158.0 (Windows 10): Executed $i of 100000 SUCCESS (0 secs / 0.1 secs)"; Start-Sleep -Milliseconds 300 }'
+Put $ps '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x" } }, "verify": { "build": "Write-Output \"Build succeeded. 0 Warning(s)\"", "timeoutMinutes": 0.05, "minFreeMB": 0, "profiles": { "suite": { "hardCapMinutes": 0.1 } }, "suite": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/karma-sem-fim.ps1" } }'
+$r = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Fresh', '-Root', $ps)
+Check 'v3.68.0: a suíte que anda até o teto duro duas vezes → FALHA DE AMBIENTE com causa ceiling, o ritmo e o caminho do prazo (não processo travado)' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($rj68, $utf8) } 4 @('verify: suite — chegou ao teto duro de 0\.1 min andando \(contagem em \d+ de 100000\); árvore encerrada — repetindo a rodada uma vez com o teto dobrado', 'ambiente \(suite\): o comando andava nas 2 rodadas e chegou ao teto duro \(0\.1 e 0\.2 min; contagem em \d+ de 100000', 'vai ao Arquiteto', '"cause":\s*"ceiling"', '^(?![\s\S]*não devolveu o controle)')
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'env', '-Root', $ps)
+Check 'v3.68.0: done -Result env com causa ceiling no verify → /arc question (prazo ou tamanho), sem reparo do alvo e sem contar queda' $r 0 @('o verify diz que suite ANDAVA e chegou ao teto duro duas vezes', 'team:architect', 'verify\.profiles\.suite\.hardCapMinutes', 'run\.ps1 start -Task T-041', '^(?![\s\S]*target\.ps1 -Target android -Repair)', '^(?![\s\S]*queda de ambiente \()')
+# outra causa do verify (o comando calado até o prazo) não é o alvo: a queda segue, sem o target.ps1 -Repair.
+Put $ps '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x" } }, "verify": { "build": "Write-Output \"Build succeeded. 0 Warning(s)\"", "timeoutMinutes": 0.05, "minFreeMB": 0, "suite": "Start-Sleep 30" } }'
+$r = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Fresh', '-MaxMinutes', '30', '-Root', $ps)
+Check 'v3.68.0: o comando calado até o prazo segue sendo "não devolveu o controle", agora com causa silence' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($rj68, $utf8) } 4 @('ambiente \(suite\): tempo esgotado \(0\.05 min\): o comando não devolveu o controle', '"cause":\s*"silence"')
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'env', '-Root', $ps)
+Check 'v3.68.0: queda com causa do verify que não é o alvo (silence) → sem o target.ps1 -Repair, com a causa no texto' $r 0 @('FALHA DE AMBIENTE \(D4\)', 'sem reparo do alvo: a causa gravada pelo verify é suite: silence', '^(?![\s\S]*target\.ps1 -Target android -Repair)')
+# O histórico do projeto: sem command-history.jsonl, semeia pelos result.json (o último full de cada Task); com 3 verdes, o
+# prazo de partida é o p90 × 1,5 quando passa do configurado; o perfil sai da chave e o verify.profiles troca.
+$ph68 = Join-Path $tmp 'v3680-hist'
+foreach ($k in @(@{ T = 'T-1'; S = 600 }, @{ T = 'T-2'; S = 620 }, @{ T = 'T-3'; S = 640 })) { Put $ph68 ".team-project/verify/1/$($k.T)/result.json" ('{ "full": { "at": "2026-12-0' + $k.T.Substring(2) + ' 10:00:00", "commands": [ { "key": "suite", "command": "Write-Output ok", "exit": 0, "seconds": ' + $k.S + ', "environment": null } ] } }') }
+Put $ph68 '.team-project/guards.json' '{ "verify": { "profiles": { "lint": { "kind": "counted", "hardCapMinutes": 7 } } } }'
+$o68 = & powershell -NoProfile -Command ". '$(Join-Path $checks 'lib.ps1')'; `$e = Get-CommandExpectation '$ph68' 'suite' 'Write-Output ok'; 'E=' + `$e.N + '/' + `$e.MedianSec + '/' + `$e.P90Sec; `$x = Invoke-ProjectCommand '$ph68' 'suite' 'Write-Output ok' '$ph68\.team-project\verify\s.log' 0.1 `$null; 'L=' + `$x.limits.kind + '/' + `$x.limits.start + '/' + `$x.limits.hard + '/' + `$x.exit; `$q = Get-CommandProfile '$ph68' 'lint' 'x'; 'P=' + `$q.Kind + '/' + `$q.HardCapMin + '/' + (Get-CommandProfile '$ph68' 'build' 'x').Kind; 'H=' + @(Get-Content '$ph68\.team-project\verify\command-history.jsonl').Count" 2>&1 | Out-String
+Check 'v3.68.0: histórico semeado pelos result.json; partida = p90 × 1,5 (16 min, acima do 0,1 configurado); perfil pela chave e por verify.profiles' @{ Code = 0; Out = $o68 } 0 @('E=3/620/640', 'L=counted/16/32/0', 'P=counted/7/finite', 'H=4')
+# O quadro e o /team-status dizem a causa: a suíte que passou do tempo, a máquina, o emulador — "Docker" só com Docker.
+$o68p = & powershell -NoProfile -Command ". '$(Join-Path $checks 'plain.ps1')'; @('ambiente: suite full estoura o teto de 40 min (exit 124, 3363/3497)', 'ambiente: emulador não responde (adb offline)', 'máquina ocupada — outro projeto', 'ambiente: docker compose não subiu', 'teto de contexto (G23)', 'ambiente: rede') | ForEach-Object { 'R=' + (Get-PlainReason `$_) }" 2>&1 | Out-String
+Check 'v3.68.0: o motivo de ambiente em frase própria por causa; "emulador ou Docker" saiu' @{ Code = 0; Out = $o68p } 0 @('R=os testes passaram do tempo máximo configurado no projeto', 'R=o emulador ou o aparelho de teste caiu', 'R=a máquina estava ocupada ou suspensa durante os testes', 'R=problema no Docker do ambiente de teste', 'R=ficou grande demais para uma rodada', 'R=problema no ambiente de teste', '^(?![\s\S]*emulador ou Docker)')
 if ($null -eq $hbKeep) { Remove-Item Env:\TEAM_TEST_HEARTBEAT_SEC -ErrorAction SilentlyContinue } else { $env:TEAM_TEST_HEARTBEAT_SEC = $hbKeep }
 Put $p '.team-project/guards.json' '{ "verify": { "build": "Write-Output \"Build succeeded. 0 Warning(s)\"", "minFreeMB": 0, "suite": { "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/karma-fake.ps1", "inputs": ["src/**"] } } }'
 Remove-Item -LiteralPath (Join-Path $p '.team-project/kn.txt') -Force -ErrorAction SilentlyContinue; $env:KMODE = 'once'
@@ -1960,7 +1996,8 @@ Check 'v3.53.2: OCUPADO com -WaitBusySeconds espera a rodada anterior acabar e r
 Put $p '.team-project/guards.json' '{ "verify": { "suite": "Start-Sleep -Milliseconds 14000; Write-Output ''Tests: 3 passed''" } }'
 Put $p 'src/calc.ts' "export const x = 3`n"
 $r = Invoke-Check 'verify.ps1' @('-Task', 'T-042', '-Mode', 'full', '-TimeoutMinutes', '0.3', '-Root', $p)
-Check 'item 5: suíte perto do teto (18 s): atenção com a fração e a saída (dividir verify.suite)' $r 0 @('atenção: suite levou 1[4-8] s, (7[89]|[89]\d|100) % do teto por comando \(18 s', 'divide o comando em guards.json → verify')
+# v3.68.0: sob carga a saída chega perto dos 18 s; o prazo estende com bytes novos e a suíte passa (antes, exit 124).
+Check 'item 5: suíte perto do teto (18 s): atenção com a fração e a saída (dividir verify.suite)' $r 0 @('atenção: suite levou (1[4-9]|2\d) s, (7[89]|[89]\d|1[01]\d) % do teto por comando \(18 s', 'divide o comando em guards.json → verify')
 
 # 13e. item 10: o done -Result gap grava a rota no run-log.md e pede ao Arquiteto estender a decisão.
 $p = Join-Path $tmp 'gap-log'; New-Project $p
