@@ -1,6 +1,6 @@
 # Qualidade de Código — Perfil de Stack React (RE-Q)
 
-> **Nível 2** das regras verificáveis de [`../../implementation-principles.md`](../../implementation-principles.md) §7 (Q1–Q23) num front-end React em TypeScript: a ferramenta e o comando que vão no `.team-project/guards.json`. Guia de escrita: [`guide.md`](guide.md).
+> **Nível 2** das regras verificáveis de [`../../implementation-principles.md`](../../implementation-principles.md) §7 (Q1–Q29) num front-end React em TypeScript: a ferramenta e o comando que vão no `.team-project/guards.json`. Guia de escrita: [`guide.md`](guide.md).
 
 ## RE-Q1 Ferramenta por regra
 
@@ -26,13 +26,19 @@
   "coverage": "npx vitest run --coverage", "coverageThreshold": 80,
   "lint": "npx eslint . --max-warnings 0", "format": "npx prettier --check .",
   "architecture": "npx depcruise src --config .dependency-cruiser.cjs", "duplication": "npx jscpd src --threshold 3",
-  "sourceRoots": ["src"]
+  "sourceRoots": ["src"],
+  "measure": [
+    { "tool": "eslint", "command": "npx eslint src -f json -o {out} --rule \"complexity: [warn, 0]\" --rule \"max-lines-per-function: [warn, 0]\" --rule \"max-params: [warn, 0]\"" },
+    { "tool": "depcruise", "command": "npx depcruise src --config .dependency-cruiser.cjs -T json -f {out}" },
+    { "tool": "jscpd", "command": "npx jscpd src --reporters json --output {dir} --silent" }
+  ]
 },
 "targets": { "web": { "url": "http://localhost:4173", "start": "npm run build && npm run preview", "startTimeoutSec": 180 } }
 ```
 
 - O `verify` põe `CI=true` sozinho (higiene do Node) e avisa comando em modo de observação.
 - **Executor de cenários web:** `npm i -D playwright`; sem o navegador do Playwright ele usa o Edge ou o Chrome instalados.
+- **`measure` (v3.69.0 — [`quality-measure.md`](../../quality-measure.md)):** as três ferramentas gravam a medida no formato comum, que o `quality.ps1` compara com os limites de §4.4 e com a régua (Q1, Q6, Q8, Q25–Q29). O ESLint roda com os limites em 0 para listar **toda** função (o limite de verdade é o do nível 1, aplicado pelo plugin); o dependency-cruiser traz as arestas de import; o jscpd, os clones e o percentual. Sem o dependency-cruiser, o plugin varre os imports sozinho (`quality.imports.aliases` para os atalhos do `tsconfig`, ex.: `{ "@/": "src/" }`). Os módulos vêm da seção **Módulos** do SDD técnico (`03`).
 
 ## RE-Q3 Ficha de Vinculação pré-preenchida
 

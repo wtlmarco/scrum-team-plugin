@@ -1,6 +1,6 @@
 # Qualidade de Código — Perfil de Stack Angular (NG-Q)
 
-> **Nível 2** das regras verificáveis de [`../../implementation-principles.md`](../../implementation-principles.md) §7 (Q1–Q23) num front-end Angular: a ferramenta e o comando que vão no `.team-project/guards.json`. Guia de escrita: [`guide.md`](guide.md).
+> **Nível 2** das regras verificáveis de [`../../implementation-principles.md`](../../implementation-principles.md) §7 (Q1–Q29) num front-end Angular: a ferramenta e o comando que vão no `.team-project/guards.json`. Guia de escrita: [`guide.md`](guide.md).
 
 ## NG-Q1 Ferramenta por regra
 
@@ -26,10 +26,17 @@
   "coverage": "npx jest --ci --coverage", "coverageThreshold": 80,
   "lint": "npx ng lint", "format": "npx prettier --check .",
   "architecture": "npx depcruise src --config .dependency-cruiser.cjs", "duplication": "npx jscpd src --threshold 3",
-  "sourceRoots": ["src/app"]
+  "sourceRoots": ["src/app"],
+  "measure": [
+    { "tool": "eslint", "command": "npx eslint src/app -f json -o {out} --rule \"complexity: [warn, 0]\" --rule \"max-lines-per-function: [warn, 0]\" --rule \"max-params: [warn, 0]\"" },
+    { "tool": "depcruise", "command": "npx depcruise src/app --config .dependency-cruiser.cjs -T json -f {out}" },
+    { "tool": "jscpd", "command": "npx jscpd src/app --reporters json --output {dir} --silent" }
+  ]
 },
 "targets": { "web": { "url": "http://localhost:4200", "start": "npx ng serve --configuration production", "startTimeoutSec": 240 } }
 ```
+
+**`measure` (v3.69.0 — [`quality-measure.md`](../../quality-measure.md)):** como no perfil React (RE-Q2) — ESLint com os limites em 0 para listar toda função, dependency-cruiser para as arestas e jscpd para os clones; o plugin aplica os limites de §4.4 e a régua. Sem o dependency-cruiser, a varredura de import do plugin lê os `import … from` (os atalhos do `tsconfig` vão em `quality.imports.aliases`, ex.: `{ "@app/": "src/app/" }`). Os módulos vêm da seção **Módulos** do SDD técnico (`03`).
 
 Com Karma no lugar do Jest: `"focused": "npx ng test --watch=false --browsers=ChromeHeadless --include {tests}"` — sem `--watch=false` o comando nunca termina.
 

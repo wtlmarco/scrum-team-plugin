@@ -7,7 +7,59 @@ Entradas anteriores, **íntegras e inalteradas**. Arquivar é relocar para tirar
 > **Nota de leitura (v3.0):** as entradas abaixo foram escritas quando a unidade de trabalho se chamava **item** e o plano do Arquiteto, **Plano de Execução**. A v3.0 renomeou os dois — item → **Task**, com a **História** acima dela como unidade de valor; Plano de Execução → **Plano de Implementação**, agora conteúdo da Task. O texto arquivado **não foi ajustado**, porque entrada de changelog não se reescreve (R17): leia "item" como "Task" e "Plano de Execução" como "Plano de Implementação".
 
 ---
+
 
+## v3.66 — A matriz de impasses: quem trava declara, a matriz diz quem resolve, e ao stakeholder só sobe o que é dele (SM + PO + Arquiteto + UX + QA) — 23/11/2026
+
+**Instrução:** (stakeholder, 23/11/2026, depois da conferência da preparação do sprint 7 do projeto piloto) "um módulo central que avalie para onde vai o impasse, unificando isso por todo o plugin". Registro do que o time decidiu, por sprint ou fix, à vista no kanban; nomes de arquivo e identificadores em inglês. Plano em `melhorias/plano-v3.66.0.md`, etapa 1 nesta entrega.
+**Classificação:** regra (R36) · instrumento (`impasse.ps1`; G24 estendida; G26; C3 `impasses`) · formato de documento (matriz; kanban; Review) · propriedade de artefato (`team-decisions.jsonl`).
+
+### O que mudou
+| Documento | Seção | Mudança |
+|---|---|---|
+| `process/impasse-matrix.md` (novo) · `hooks/impasses.json` (novo) | §1 Matriz | **Fonte única** da regra "a decisão é de quem?". Cada um dos 30 tipos tem dono, subida (`never` · `direct` · `afterLadder`, que é a R25), evidência exigida, se só o script grava a rota e as rotas antigas da `.ask-route`. O JSON é o derivado, e o C3 confere os dois e as rotas dos scripts |
+| `process/working-rules.md` · `working-rules-index.md` | R36 (nova) | O impasse vai ao dono da matriz e ao stakeholder só o tipo que sobe. O já decidido para a mesma parte e o mesmo assunto não se pergunta de novo. No `sprint run`, a rota segue vindo do `run.ps1` (R25 c) |
+| `process/artifact-ownership.md` · `hooks/ownership.json` · manifesto do `.team-project/` | §1 | `sprints/<n>/` e `fixes/B-<nnn>/team-decisions.jsonl`: dono SM, escrito só pelo `impasse.ps1`. A matriz guarda a regra geral, e o registro guarda os casos da trilha |
+| `templates/kanban.md` · `templates/sprint-review.md` | Controle · Review | A subseção **Decisões do time**, gerada a cada impasse, e a linha do Resumo "o time decidiu N coisas sozinho; M subiram a você". Na Review, "Decidido pelo time sem você", revertível pelo stakeholder. O quadro da abertura sai do `kanban.ps1 -Sprint <n> -Init` |
+| `templates/stakeholder-question.md` · `commands/{sm,po,arc,ux,team}.md` · `process/fix-run.md` | antes do formulário | O formulário só depois do `impasse.ps1 raise`, que diz o dono, recusa o já decidido e só grava a rota do tipo que sobe. Os ajustes do `fix plan` sobem como `gate` |
+| `process/workflow-sprint.md` | Planning passo 11 · consolidação | O quadro pelo script, nunca à mão; a consolidação do Arquiteto termina com `knowledge.ps1 -Consolidated` |
+| `hooks/COVERAGE.md` · `how-to.md` | v3.66.0 | A G24 em toda sessão principal; a G26 nova; a G8 com a linha do dono |
+| `process/impasse-matrix.md` · `hooks/impasses.json` · `scripts/checks/{run,gate,lib}.ps1` (etapa 2) | §1a causas · §1b papéis · §6 exemplos | O dono da causa do 🔺 GAP e do achado do portão sai da matriz (fim do `$ownG` e do `$owners`); a rota do script entra no registro da trilha; as 25 linhas de "a decisão é dele?" viram exemplos, com o tipo; o `raise` grava a pendência R34 dentro da §7 e o `close` a resolve |
+| `standards/implementation-principles.md` · `standards/stacks/*/guide.md` · `roles/architect/*` · `roles/quality-assurance/README.md` (item K, Arquiteto) | §4.6 · §4.7 · §7 linha 24 · §2a do plano (regra 36) · Shared parts · Comandos implicados | Reuso, centralização e design patterns viram standard com verificação: o plano pleno declara o que reaproveita, estende ou cria (com motivo) e o padrão pelo problema; o `plan.ps1` reprova sem isso; a quebra diz em que Task nasce a peça comum; a QA confere contra o diff |
+| `hooks/pre-tool.ps1` (G7) · `process/impasse-matrix.md` §1a · `agents/task-runner.md` (item H) | sequência do 🔺 GAP | O executor de Task segue a sequência da causa (dono → Arquiteto → dev), gravada pelo `run.ps1 done`; a G7 libera o PO e o UX do GAP de requisito e de tela e nega o papel fora da sequência |
+
+### Por quê
+Na preparação do sprint 7 do projeto piloto (23/11), o stakeholder foi chamado 22 vezes, e 15 eram do time:
+- 7 pediam licença para o próprio trabalho;
+- 6 eram coisas já decididas ou já sabidas: o defeito que ele relatou do aparelho, a seta do teclado decidida no corte do sprint 6, o card reaberto no ③;
+- 4 eram decisões de outro papel (plugin de teclado, legibilidade, triagem);
+- 5 eram falhas do próprio plugin (permissão negada, branch não trocada, kanban sem Série).
+
+A regra "quem resolve" morava em nove lugares, e cada entrega remendava um deles: a G24 só olhava a sessão do run, e as perguntas saíram do `prepare` e do `plan`. Agora há uma matriz, um script que a aplica e duas guardas que a cobram em toda sessão. O caso de cada trilha fica à vista no kanban, onde o stakeholder acompanha.
+
+### Quem passa a ser cobrado de forma diferente
+| Papel | O que muda para ele |
+|---|---|
+| Sessão (todo modo) | Não pergunta direto: declara no `impasse.ps1 raise`. Licença para passo do roteiro, registro em documento e ordem do trabalho, ela executa e informa. A G26 registra ou barra o "Quer que eu…?" |
+| PO · Arquiteto · UX · QA | Recebem o impasse do tipo deles, decidem, gravam no próprio documento e devolvem o lugar (`close -Ref`); o relato do stakeholder vale como evidência observada para a QA |
+| SM | O kanban mostra as Decisões do time; na retrospectiva, a linha "subiu a você" de tipo que não era do stakeholder é achado de processo |
+
+### Addendum v3.66.2 — toda espera tem quem avise, e a conversa do sprint nasce menor (SM) — 25/11/2026
+
+**Instrução:** (stakeholder, 24–25/11/2026, depois da T-100 do sprint 7 do garden, parada 3 h com o verify verde) investigar a parada e "a inconsistência na frase que diz que voltou a andar"; aprovados o watcher paciente, a máquina acordada parametrizável, o reinício em 100 mil e a conversa enxuta, oferecida por projeto. Plano em `melhorias/plano-v3.66.2.md`.
+**Classificação:** regra (protocolo de espera: quem espera declara quem avisa; a G20 não libera o "esperar" sem agente da sessão em voo) · instrumento (régua única de vida no registro de agentes; pulso do comando; `lean-session.ps1`) · formato de documento (cartão da sessão do `sprint run`; `/sm` curto).
+
+| Documento | Seção | Mudança |
+|---|---|---|
+| `process/sprint-run.md` · `agents/watcher.md` | §Protocolo de espera, regra 6 e contrato do watcher | O `next` imprime `quem avisa:`; o watcher chama a sonda até a espera mudar (terminou, travado ou teto de 60 min) e repete as palavras dela ("recomeçou do zero", nunca "voltou a andar"); a sessão não encerra o turno sem agente dela em voo |
+| `process/sprint-run-session.md` (novo) · `process/sm-modes.md` (novo) · `commands/sm.md` | abertura do `sprint run` · tabela dos modos | A sessão abre pelo cartão (3,9 mil caracteres) e consulta o roteiro só por seção; o `/sm`, enviado inteiro a cada chamada, aponta o cartão e o arquivo dos modos |
+| `agents/task-runner.md` | Dev interrompido | Interrupção do dev é queda de ambiente (`done -Result env`); a linha diz "dev interrompido", nunca "disparo interrompido" |
+| `process/working-rules.md` R29 · `working-rules-index.md` · `templates/retrospective.md` | linha `SESSÃO:` | O teto que vira achado é o `run.sessionContextCap`, padrão 100 mil (era 150 mil) |
+| `rituals/team-update.md` §7r · `rituals/team-init.md` §4a · `how-to.md` | conversa enxuta | Oferta, com formulário, de tirar das conversas do projeto o que o time não usa; desfaz com `-Off` |
+
+**Por quê:** na T-100, o dev morreu sem SubagentStop quando a tampa abriu (07:53), o registro o contou vivo e segurou o executor "aguardando filho"; o watcher voltou "vivo" às 08:01 lendo a 2ª rodada da suíte, recomeçada depois da suspensão, como a 1ª voltando a andar; a sessão encerrou o turno e ninguém rodou o `next` quando o verify terminou (08:24). Do lado do custo, a sessão do sprint lia 70 mil caracteres de roteiro ao abrir e passava 72% das chamadas acima de 100 mil tokens, onde o Haiku cobra 5×.
+
+---
 ## v3.67 — addenda relocados do bloco vivo (R17) — 02/12/2026
 
 O bloco vivo da v3.67 segue em [`process-changelog.md`](process-changelog.md). Estes addenda saíram dele sem alteração, para o bloco caber sob a barreira do R17.

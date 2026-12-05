@@ -35,7 +35,8 @@ Guias normativos **agnósticos de produto**: regras, princípios e contratos reu
 
 | Arquivo | Nível | Conteúdo |
 |---|---|---|
-| [`implementation-principles.md`](implementation-principles.md) | **1** | Clean Architecture (quatro anéis e regra de dependência verificada por teste), CQRS, Clean Code (limites numéricos e regras verificáveis), testes e **gate de cobertura de 80%**, **desempenho (§5.6)**, Ficha de Vinculação de Stack (§6), **quadro de verificação (§7, regras Q1–Q23)** e adoção em projeto existente |
+| [`implementation-principles.md`](implementation-principles.md) | **1** | Clean Architecture (quatro anéis e regra de dependência verificada por teste), CQRS, Clean Code (limites numéricos e regras verificáveis), testes e **gate de cobertura de 80%**, **desempenho (§5.6)**, Ficha de Vinculação de Stack (§6), **quadro de verificação (§7, regras Q1–Q29)**, módulos pelo SDD (§2.4), responsabilidade e substituição (§4.8), a régua (§4.9) e adoção em projeto existente |
+| [`quality-measure.md`](quality-measure.md) | **1** | **Medida de qualidade** (v3.69.0): o formato comum `measure.json` que toda stack entrega, o adaptador `guards.json → quality.measure`, a régua `baseline.json` e quando "não configurado" reprova |
 | [`test-ids.md`](test-ids.md) | **1** | **Padrão de ids de teste** (v3.55.0): quais elementos levam id, gramática única, atributo por alvo (web `data-testid`, híbrido `id` lido pelo CDP, Compose `testTag`), quem consome, prova em app híbrido (`locator: "cdp"`, CONFIGURAÇÃO DO ALVO) |
 | [`scenario-language.md`](scenario-language.md) | **1** | **Linguagem de cenário** (v3.62.0): semântica de cada verbo do `.scn`, igual em `web`, `android/uiautomator` e `android/cdp` — renderizado, `hiddenScopes`, hit-test, `type` que substitui, leitura de valor, lista inteira, prontidão (`readyExpr`/`failExpr`), vereditos |
 | [`implementation-security-lgpd-copyright.md`](implementation-security-lgpd-copyright.md) | transversal | Segurança, Privacidade (LGPD) e Direitos Autorais |
@@ -61,7 +62,7 @@ Cada regra verificável tem um identificador estável. **O plano e o veredito ci
 
 | Identificador | Onde | Exemplo |
 |---|---|---|
-| `Q1`–`Q23` | `implementation-principles.md` §7 (Quadro de Verificação) — também as linhas do `scripts/checks/quality.ps1` | `Q11` cobertura ≥ 80 % em cada módulo |
+| `Q1`–`Q29` | `implementation-principles.md` §7 (Quadro de Verificação) — também as linhas do `scripts/checks/quality.ps1` | `Q11` cobertura ≥ 80 % em cada módulo |
 | `§n.n` do nível 1 | `implementation-principles.md` | `§4.4` limites numéricos |
 | `KA-<n>` · `KA-Q<n>` | `stacks/kotlin-android/` | `KA-6` identificadores de teste |
 | `RE-<n>` · `RE-Q<n>` | `stacks/react/` | `RE-3` estado e efeitos |

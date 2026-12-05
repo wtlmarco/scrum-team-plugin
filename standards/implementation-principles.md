@@ -1,7 +1,7 @@
 # Princípios de Implementação — Clean Architecture · Clean Code · CQRS · Testes
 
-**Versão:** 1.1
-**Data:** 06/09/2026
+**Versão:** 1.2
+**Data:** 05/12/2026
 **Status:** Vigente
 **Escopo:** agnóstico de produto **e** de linguagem/plataforma
 
@@ -36,6 +36,7 @@
 | [`stacks/dotnet/desktop.md`](stacks/dotnet/desktop.md) | .NET desktop (WPF, WinForms, WinUI) — MVVM, `AutomationId`, testes de UI |
 | [`stacks/kotlin-android/`](stacks/kotlin-android/guide.md) · [`stacks/react/`](stacks/react/guide.md) · [`stacks/angular/`](stacks/angular/guide.md) | Perfis Kotlin/Android, React e Angular — `guide.md` e `quality.md` com a Ficha pré-preenchida (v3.51) |
 | [`implementation-security-lgpd-copyright.md`](implementation-security-lgpd-copyright.md) | Autenticação, autorização, PII, retenção, direitos autorais |
+| [`quality-measure.md`](quality-measure.md) | O formato comum da medida (`measure.json`) e da régua (`baseline.json`) — igual em toda stack (v3.69) |
 
 ---
 
@@ -45,6 +46,9 @@
 |---|---|---|
 | COVERAGE-STAT | O gate de 80% é aplicado como **mínimo por módulo medido** — **nunca** como média entre módulos | Stakeholder, 02/09/2026 |
 | COVERAGE-SCOPE | O gate cobre **toda unidade implantável e todos os anéis**: domínio, aplicação, adaptadores, borda **e front-end**. Nenhum anel é isento | Stakeholder, 02/09/2026 |
+| SIZE-LIMITS | **300** linhas de código por arquivo · **9** módulos de dependência por módulo · **0** ciclos entre módulos · nenhum bloco duplicado acima de **30 linhas ou 100 tokens** no diff da Task (§4.4) | Stakeholder, 05/12/2026 |
+| MODULES-SDD | Os módulos vêm do SDD técnico (`03` §Módulos) e as pastas do código refletem essa organização (§2.4) | Stakeholder, 05/12/2026 |
+| RULER | Código novo cumpre o limite; código antigo acima do limite não cresce (§4.9) | Stakeholder, 05/12/2026 |
 
 **Nenhuma pendência aberta neste nível.** Pendências de *ferramenta* (qual detector de duplicação, qual medidor de cobertura de diff) vivem nos perfis de stack — nunca aqui, porque a regra não depende da ferramenta.
 
@@ -128,6 +132,16 @@ Casos mínimos que esse teste cobre:
 
 **Ausência desse teste é achado bloqueante de aderência** — não é dívida negociável, porque sem ele a arquitetura degrada em silêncio e ninguém percebe até o custo já estar pago.
 
+Além do teste da stack, o plugin confere a mesma regra pelas **arestas de import** do `measure.json` ([`quality-measure.md`](quality-measure.md)) e pelos nomes reais dos anéis (V1–V4): a verificação comum a toda stack (§7, linha 1).
+
+### 2.4 Módulos e pastas
+
+Os anéis dizem **em que camada** o código mora; os módulos dizem **de que parte do sistema** ele é. Os módulos vêm do SDD técnico — a seção **Módulos** do `03`, uma linha por módulo, com o nome, a pasta e a responsabilidade em uma frase. O código não inventa módulo.
+
+- **A pasta reflete o módulo.** O código de cada módulo mora na pasta que o `03` declara. Arquivo novo nasce na pasta do seu módulo; arquivo fora de qualquer módulo declarado é achado.
+- **Mapa provisório.** Num sistema existente cujas pastas não batem com o `03`, o `03` traz o **Mapa provisório** (pasta ou arquivo atual → módulo), cada linha presa ao item de débito (`DT`) que reorganiza aquela pasta. A medição usa o mapa provisório até o `DT` fechar; linha sem `DT` é achado.
+- **Dependência entre módulos** é medida pelas arestas (§4.4): quantos módulos cada um importa e se há ciclo.
+
 ---
 
 ## 3. CQRS
@@ -206,6 +220,13 @@ Estes são os limites da organização. O perfil de stack configura a ferramenta
 | Acoplamento por classe/módulo (tipos externos referenciados) | ≤ 9 | Módulo que sabe demais |
 | Profundidade de herança | ≤ 5 | Hierarquia que só se entende de cima a baixo |
 | Índice de manutenibilidade (escala 0–100, quando a stack o oferece) | ≥ 20 | Degradação silenciosa |
+| Linhas de código por arquivo (sem linhas vazias) | ≤ 300 | Componente ou classe que virou um sistema |
+| Dependências de saída por módulo (módulos distintos do §2.4 que ele importa) | ≤ 9 | Módulo que sabe demais — o acoplamento acima, agora medido pelas arestas |
+| Ciclos entre módulos | 0 | Módulos que não se separam mais |
+| Bloco duplicado **no diff da Task** | nenhum acima de 30 linhas ou 100 tokens | A cópia que o percentual do projeto esconde |
+| Percentual de duplicação do projeto | **não sobe** em relação à régua (§4.9) | Duplicação crescendo devagar |
+
+As cinco últimas linhas são medidas no formato comum ([`quality-measure.md`](quality-measure.md)): linhas, dependências e ciclos o plugin calcula sozinho a partir da lista de arquivos e das arestas de import; os clones vêm do detector de duplicação (V9). O projeto pode **apertar** um limite no `guards.json`, nunca afrouxar.
 
 **Supressão** de um diagnóstico ou de um limite é permitida apenas com justificativa escrita na própria linha (ou na imediatamente anterior) e só pelo Arquiteto. Supressão sem justificativa é achado bloqueante. Exceção: arquivos gerados automaticamente.
 
@@ -248,6 +269,30 @@ O padrão vem do problema, nunca o contrário. O plano que usa um padrão o nome
 - **Singleton** com estado.
 
 Os perfis de stack (`stacks/<stack>/guide.md`) trazem o exemplo de cada um na tecnologia; a regra é esta.
+
+### 4.8 Responsabilidade e substituição
+
+O que falta do SOLID depois de §4.2 (uma razão para mudar) e §2 (inversão de dependência), escrito com a sua verificação:
+
+- **Responsabilidade única.** Toda peça nova tem **uma frase de responsabilidade** no plano (§2a, `responsabilidade:`). Frase com "e" que junta duas coisas é sinal de duas peças. O QA confere a peça entregue contra a frase (frente 2).
+- **Substituição.** A implementação de uma porta ou de uma classe base não restringe a pré-condição nem lança exceção que o contrato não declara. Verificação: o teste do contrato roda contra cada implementação.
+- **Segregação de interface.** Porta com método que alguma implementação deixa sem efeito ou responde "não suportado" é achado. Verificação: revisão do QA na frente 2 e busca por padrão (`NotImplemented`, `NotSupported`, `TODO` em implementação de porta).
+
+### 4.9 A régua
+
+Os limites de §4.4 valem para o código novo desde a primeira linha. Para o código que já existe, vale a **régua**: o estado aceito de cada arquivo e de cada módulo, gravado no projeto (`.team-project/quality/baseline.json`, formato em [`quality-measure.md`](quality-measure.md)).
+
+| Situação | Resultado |
+|---|---|
+| Arquivo novo | cumpre o limite |
+| Arquivo existente dentro do limite | pode crescer até o limite |
+| Arquivo ou módulo existente acima do limite | **não cresce**; diminuir é melhora |
+| Duplicação do projeto | não sobe |
+| Ciclo novo | reprova sempre |
+
+- **Regra sem medida bloqueia.** Ou a ferramenta da stack mede, ou a Ficha declara "não aplicável" com o que substitui (V13). Vazio não passa.
+- **Quem atualiza a régua:** só o portão do sprint aprovado (vira a nova base) e o fechamento de uma correção da trilha `fix` (só melhora). Nenhuma Task mexe nela.
+- **Exceção presa a débito.** Valor acima do limite aceito pelo PO entra na régua como exceção com o número do item de débito (`DT-<nnn>`): a exceção permite o valor gravado e nada acima dele, e some quando o `DT` fecha.
 
 ---
 
@@ -414,7 +459,7 @@ Toda regra deste normativo tem uma forma de verificação. Regra sem verificaç�
 
 | # | Regra | Como se verifica | Estágio | Consequência |
 |---|---|---|---|---|
-| 1 | Regra de dependência entre anéis (§2.2) | Teste de arquitetura (V6) | testes | **Bloqueia o merge** |
+| 1 | Regra de dependência entre anéis (§2.2) | Teste de arquitetura (V6) + arestas do `measure.json` × anéis V1–V4 (§2.3) | testes | **Bloqueia o merge** |
 | 2 | Domínio sem dependência externa (§2.1) | Teste de arquitetura + revisão de aderência | testes | **Bloqueia o merge** |
 | 3 | SDK de fornecedor fora do adaptador (§2.3) | Teste de arquitetura ou regra de lint | análise | **Bloqueia o merge** |
 | 4 | Consulta não escreve (§3.1) | Teste de arquitetura + revisão de aderência | testes | **Bloqueia o merge** |
@@ -438,6 +483,13 @@ Toda regra deste normativo tem uma forma de verificação. Regra sem verificaç�
 | 22 | Ficha com V18–V21 ausentes (§5.6 P2) | Seção existe no documento de arquitetura do produto | antes do plano | Ficha incompleta — sem Plano de Implementação |
 | 23 | Mudança de layout sem teste de render que mede caixas (§5.1) | Teste de render na lista do plano, saída do comando de V22 no relatório de entrega e mutação que quebra a medição | QA | Task volta ao dev |
 | 24 | Reuse and patterns declared in the plan (§4.6, §4.7) | `plan.ps1` (§2a do plano pleno: `reuses:` · `extends:` · `new:` com motivo · `pattern:` com o problema) + revisão de aderência do QA — frente 2 (o diff contra o `reuses:` e o `extends:`) | antes da construção · QA | Plano reprovado não vai ao dev; código novo onde o plano dizia `reuses:` volta ao dev |
+| 25 | Linhas por arquivo (§4.4) | `measure.json` × limite × régua (§4.9) | Task · portão | Task não fecha |
+| 26 | Dependências por módulo (§4.4, §2.4) | arestas do `measure.json` | Task · portão | Task não fecha |
+| 27 | Ciclo entre módulos (§4.4) | arestas do `measure.json` | Task · portão | Task não fecha |
+| 28 | Bloco duplicado no diff (§4.3, §4.4) | clones do `measure.json` ∩ arquivos da Task | Task | Task não fecha |
+| 29 | Régua: arquivo ou módulo acima do limite cresceu; duplicação do projeto subiu (§4.9) | `measure.json` × `baseline.json` | Task · portão · `fix` | Task não fecha; no portão, ❌ ou débito (`DT`) aceito pelo PO |
+
+**Regra sem medida (linhas 1, 6, 8 e 25–28):** a chave de medida vazia no `guards.json` não vira "não se aplica" — reprova o portão, salvo "não aplicável" com o substituto escrito na Ficha. O calendário de adoção (projeto novo, existente, já passou pelo sprint 0) está em [`quality-measure.md`](quality-measure.md).
 
 ---
 

@@ -4103,6 +4103,82 @@ Put $pt '.team-project/guards.json' '{ "quality": { "todoPattern": "\\bXXX\\b" }
 $r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Root', $pt)
 Check 'v3.65.1: Q9 — quality.todoPattern troca a regra do marcador' $r 0 @('Q9 ok')
 
+# v3.69.0 (régua de qualidade, standards/quality-measure.md): a medida comum (arquivos, módulos do SDD, anéis da Ficha,
+# arestas pela varredura de import), o calendário do "não configurado", a régua (Q29, exceção com DT) e o pedaço da Task.
+$pm69 = Join-Path $tmp 'quality-measure'; New-Project $pm69
+$big69 = ((1..305 | ForEach-Object { "export const v$_ = $_;" }) -join "`n")
+Put $pm69 '.team-project/guards.json' '{}'
+Put $pm69 'src/vendas/a.ts' ("import { b } from '../estoque/b';`n" + $big69 + "`n")
+Put $pm69 'src/estoque/b.ts' "import { a } from '../vendas/a';`nexport const b = 1;`n"
+Put $pm69 'src/vendas/domain/e.ts' "import { x } from '../app/x';`nexport const e = 1;`n"
+Put $pm69 'src/vendas/app/x.ts' "export const x = 1;`n"
+Put $pm69 'src/solto/c.ts' "export const c = 1;`n"
+$sdd69 = "# 03. Arquitetura`n`n## Módulos`n`n| Módulo | Pasta | Responsabilidade |`n|---|---|---|`n| vendas | ``src/vendas/`` | vende |`n| estoque | ``src/estoque/`` | guarda o saldo |`n`n# 2b. Ficha de Vinculação de Stack`n`n| # | Vinculação | Valor |`n|---|---|---|`n| V1 | Domínio | ``src/vendas/domain`` |`n| V2 | Aplicação | ``src/vendas/app`` |`n| V9 | Duplicação | não aplicável — revisão do QA na frente 2 |`n"
+Put $pm69 'docs/sdd/03-architecture.md' $sdd69
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Root', $pm69)
+Check 'v3.69.0: existente sem régua — Q25, Q26 (fora de módulo), Q27 (ciclo) e Q1 (anel) avisam sem reprovar; Q28 não aplicável pela Ficha; measure.json e growth.md' @{ Code = $r.Code; Out = $r.Out + "`nM=$(Test-Path -LiteralPath (Join-Path $pm69 '.team-project/quality/1/S1/measure.json')) G=$(Test-Path -LiteralPath (Join-Path $pm69 '.team-project/quality/1/S1/growth.md'))" } 0 @('Q25 aviso: .*src/vendas/a\.ts \(306 linhas\)', 'Q26 aviso: .*src/solto/c\.ts fora de todo módulo', 'Q27 aviso: .*ciclo estoque ↔ vendas', 'Q1 aviso: .*src/vendas/domain/e\.ts → src/vendas/app/x\.ts', 'Q28 não aplicável: .*Ficha V9', 'Q29 não configurado: .*sem régua', 'AVISO: .*projeto existente sem a régua', 'M=True G=True')
+Put $pm69 '.team-project/sprints/0/foundation.md' "# Sprint 0`n`n| Campo | Valor |`n|---|---|`n| **Tipo** | novo — o SDD veio do /sm sdd |`n| **Estado** | concluído |`n"
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Root', $pm69)
+Check 'v3.69.0: projeto novo (sprint 0 do tipo novo) — a violação reprova e a regra sem medida (Q6) falha' $r 1 @('Q25 falhou: .*src/vendas/a\.ts', 'Q27 falhou: .*ciclo', 'Q6 falhou: .*sem medida: .*projeto novo')
+Remove-Item -LiteralPath (Join-Path $pm69 '.team-project/sprints/0') -Recurse -Force
+Put $pm69 'docs/sdd/03-architecture.md' ($sdd69 + "| V13 | Métricas | não aplicável — a revisão do QA mede a complexidade |`n")
+$r = Invoke-Check 'quality.ps1' @('-Baseline', '-Init', '-Root', $pm69)
+Check 'v3.69.0: quality -Baseline -Init grava a régua; existente reprova a partir do sprint seguinte' $r 0 @('régua gravada em \.team-project/quality/baseline\.json — 5 arquivo\(s\), 2 módulo\(s\), 1 acima de 300 linhas', 'reprova a partir do sprint 2')
+$r = Invoke-Check 'quality.ps1' @('-Baseline', '-Init', '-Root', $pm69)
+Check 'v3.69.0: a segunda -Init é recusada — só o portão e o fix atualizam a régua' $r 2 @('a régua já existe')
+Put $pm69 'src/vendas/a.ts' ("import { b } from '../estoque/b';`n" + $big69 + "`nexport const z1 = 1;`nexport const z2 = 2;`n")
+Put $pm69 'src/estoque/novo.ts' (((1..301 | ForEach-Object { "export const n$_ = $_;" }) -join "`n") + "`n")
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Root', $pm69)
+Check 'v3.69.0: sprint de aviso — legado que cresce (Q29) e arquivo novo acima do limite (Q25) avisam; o ciclo da régua não conta' $r 0 @('Q29 aviso: .*src/vendas/a\.ts: 306 → 308 linhas', 'Q25 aviso: .*src/estoque/novo\.ts \(301 linhas\)', 'Q27 ok: .*1 ciclo\(s\) já na régua', 'Q6 não aplicável: .*Ficha V13', 'sprint de aviso: a régua reprova a partir do sprint 2')
+$bp69 = Join-Path $pm69 '.team-project/quality/baseline.json'
+$bj69 = [System.IO.File]::ReadAllText($bp69, $utf8) | ConvertFrom-Json; $bj69.enforceFrom = 1
+[System.IO.File]::WriteAllText($bp69, ($bj69 | ConvertTo-Json -Depth 8), $utf8)
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Root', $pm69)
+Check 'v3.69.0: régua em vigor — o legado que cresceu e o arquivo novo grande reprovam' $r 1 @('Q29 falhou: .*306 → 308', 'Q25 falhou: .*novo\.ts', 'régua em vigor desde o sprint 1')
+Remove-Item -LiteralPath (Join-Path $pm69 'src/estoque/novo.ts') -Force
+$bj69.exceptions = @([pscustomobject]@{ dt = 'DT-001'; rule = 'Q25'; path = 'src/vendas/a.ts'; value = 310; limit = 300; since = 'S1' })
+[System.IO.File]::WriteAllText($bp69, ($bj69 | ConvertTo-Json -Depth 8), $utf8)
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Root', $pm69)
+Check 'v3.69.0: exceção com DT permite o valor gravado (308 ≤ 310)' $r 0 @('Q29 ok', 'Q25 ok: .*1 acima do limite na régua, sem crescer')
+Put $pm69 'tools/clones.json' '{"clones":[{"lines":40,"tokens":200,"a":{"path":"src/vendas/app/x.ts","start":1,"end":40},"b":{"path":"src/estoque/b.ts","start":1,"end":40}}],"duplication":{"pct":2.5}}'
+Put $pm69 '.team-project/guards.json' '{ "quality": { "measure": [ { "tool": "custom", "command": "Copy-Item -LiteralPath tools/clones.json -Destination {out}" } ] } }'
+$r = Invoke-Check 'quality.ps1' @('-Id', 'T-001', '-Files', 'src/solto/c.ts', '-Measure', '-Root', $pm69)
+Check 'v3.69.0: -Files — o clone que não toca o pedaço da Task não conta (custom lê o formato comum)' $r 0 @('Q28 ok: .*1 clone\(s\) medidos por custom', '^(?![\s\S]*Q9 )')
+$r = Invoke-Check 'quality.ps1' @('-Id', 'T-002', '-Files', 'src/estoque/b.ts', '-Measure', '-Root', $pm69)
+Check 'v3.69.0: -Files — o clone com uma ponta no pedaço da Task reprova (Q28)' $r 1 @('Q28 falhou: .*src/vendas/app/x\.ts:1-40 ⇄ src/estoque/b\.ts:1-40 \(40 linhas\)')
+
+# v3.69.0: os conversores por formato (quality-formats/) — ESLint, dependency-cruiser, jscpd, SARIF — e o desconhecido.
+$pc69 = Join-Path $tmp 'quality-formats'; New-Project $pc69
+Put $pc69 'src/m1/a.ts' "export function calc(a: number) {`n  return a;`n}`n"
+Put $pc69 'src/m2/b.ts' "export const b = 1;`n"
+Put $pc69 'docs/sdd/03-architecture.md' "# 03`n`n## Módulos`n`n| Módulo | Pasta | Responsabilidade |`n|---|---|---|`n| m1 | ``src/m1/`` | um |`n| m2 | ``src/m2/`` | dois |`n"
+Put $pc69 'tools/eslint.json' (ConvertTo-Json -Depth 5 @(@{ filePath = (Join-Path $pc69 'src/m1/a.ts'); messages = @(@{ ruleId = 'complexity'; message = "Function 'calc' has a complexity of 12. Maximum allowed is 0."; line = 1 }) }))
+Put $pc69 'tools/depcruise.json' '{"modules":[{"source":"src/m1/a.ts","dependencies":[{"resolved":"src/m2/b.ts","coreModule":false,"couldNotResolve":false}]},{"source":"src/m2/b.ts","dependencies":[{"resolved":"src/m1/a.ts"},{"resolved":"fs","coreModule":true}]}]}'
+Put $pc69 'tools/jscpd.json' '{"duplicates":[{"lines":35,"tokens":150,"firstFile":{"name":"src/m1/a.ts","start":1,"end":35},"secondFile":{"name":"src/m2/b.ts","start":1,"end":35}}],"statistics":{"total":{"percentage":2.5}}}'
+Put $pc69 '.team-project/guards.json' '{ "quality": { "measure": [ { "tool": "eslint", "command": "Copy-Item -LiteralPath tools/eslint.json -Destination {out}" }, { "tool": "depcruise", "command": "Copy-Item -LiteralPath tools/depcruise.json -Destination {out}" }, { "tool": "jscpd", "command": "Copy-Item -LiteralPath tools/jscpd.json -Destination {dir}/jscpd-report.json" } ] } }'
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $pc69)
+Check 'v3.69.0: conversores ESLint (função pelo caminho absoluto), dependency-cruiser (arestas, sem módulo do Node) e jscpd (clones e %)' $r 0 @('Q6 aviso: .*src/m1/a\.ts:1 calc \(complexidade 12\)', 'Q27 aviso: .*ciclo m1 ↔ m2', 'Q26 ok: .*arestas por depcruise', 'Q28 aviso: .*src/m1/a\.ts:1-35 ⇄ src/m2/b\.ts:1-35', 'Q8 ok: .*2\.5 % do projeto')
+Put $pc69 'tools/r.sarif' '{"version":"2.1.0","runs":[{"results":[{"ruleId":"CA1502","message":{"text":"Method ''run'' has a cyclomatic complexity of ''25''."},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/m2/b.ts"},"region":{"startLine":1}}}]},{"ruleId":"CA1822","message":{"text":"Mark members as static"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/m2/b.ts"},"region":{"startLine":1}}}]}]}]}'
+Put $pc69 '.team-project/guards.json' '{ "quality": { "measure": [ { "tool": "sarif", "command": "Copy-Item -LiteralPath tools/r.sarif -Destination {out}" }, { "tool": "pmd", "command": "Write-Output x" } ] } }'
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $pc69)
+Check 'v3.69.0: conversor SARIF (complexidade da mensagem; achado de outra regra fora) e ferramenta sem conversor (falha da medida)' $r 1 @('Q6 aviso: .*src/m2/b\.ts:1 run \(complexidade 25\)', 'medida falhou: .*conversor desconhecido ''pmd''', '^(?![\s\S]*CA1822)')
+
+# v3.69.0: o portão aprovado grava a régua — projeto novo sim; existente sem régua não (ele a grava pelo sprint 0 ou pelo -Init).
+$gb69 = Join-Path $tmp 'gate-baseline.ps1'
+[System.IO.File]::WriteAllText($gb69, @'
+param([string]$Checks, [string]$Root, [string]$N)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $Checks 'lib.ps1'); . (Join-Path $Checks 'quality-lib.ps1')
+"UPD=[$(Update-QmBaselineOnGate $Root $N)] BASE=$(Test-Path -LiteralPath (Join-Path $Root '.team-project/quality/baseline.json'))"
+'@, (New-Object System.Text.UTF8Encoding($true)))
+$o69 = & powershell -NoProfile -ExecutionPolicy Bypass -File $gb69 -Checks $checks -Root $pc69 -N 1 2>&1 | Out-String
+Check 'v3.69.0: portão aprovado, existente sem régua — não grava (o calendário segue em aviso)' @{ Code = $LASTEXITCODE; Out = $o69 } 0 @('UPD=\[\] BASE=False')
+Put $pc69 '.team-project/sprints/0/foundation.md' "# Sprint 0`n`n| Campo | Valor |`n|---|---|`n| **Tipo** | novo |`n| **Estado** | concluído |`n"
+$o69 = & powershell -NoProfile -ExecutionPolicy Bypass -File $gb69 -Checks $checks -Root $pc69 -N 1 2>&1 | Out-String
+Check 'v3.69.0: portão aprovado, projeto novo — a medida do portão vira a régua' @{ Code = $LASTEXITCODE; Out = $o69 } 0 @('UPD=\[régua atualizada pelo portão do sprint 1\] BASE=True')
+$o69 = & powershell -NoProfile -ExecutionPolicy Bypass -File $gb69 -Checks $checks -Root $pc69 -N 1 2>&1 | Out-String
+Check 'v3.69.0: o mesmo portão de novo não regrava a régua (uma vez por medida)' @{ Code = $LASTEXITCODE; Out = $o69 } 0 @('UPD=\[\] BASE=True')
+
 # Capacidade (kanban.ps1 -Capacity e o R4 do close).
 $sbv = Join-Path $p '.team-project/sprints/1/sprint-backlog.md'
 Edit-File $sbv '| **Aprovado por** | Stakeholder |' "| **Aprovado por** | Stakeholder |`n| **Capacidade** | 1,5 · média entregue nos 3 sprints anteriores: 1,5 |`n| **Somatório planejado** | 1 — dentro da capacidade |"
