@@ -19,18 +19,41 @@
 # v3.65.8 (garden S6, 19:18 → 19:32): uma medição por <Id> de cada vez (quality.lock na pasta dela). A segunda chamada sai
 # com exit 5 e a linha "em uso por" enquanto a primeira vive; o run.ps1 next lê a trava (Get-TaskWait) e manda esperar em
 # vez de medir de novo. -Kill encerra a medição viva e a árvore dela (o POSSÍVEL TRAVAMENTO da regra 5) e apaga a trava.
+# v3.69.0 (plano da régua de qualidade, decisões do stakeholder de 05/12): toda chamada também MEDE no formato comum
+# (standards/quality-measure.md; quality-lib.ps1) — arquivos, linhas, módulos do SDD, anéis, guards.json → quality.measure
+# (conversores em quality-formats/) ou a varredura de import — e grava measure.json e growth.md ao lado do result.md. As
+# linhas Q1 (arestas × anéis), Q6 (funções), Q8 e Q25–Q29 saem da medida, comparadas com a régua
+# (.team-project/quality/baseline.json). "Não configurado" das regras 1, 6, 8 e 25–28 reprova pelo calendário (projeto novo:
+# sempre; existente: depois do sprint 0 e de um sprint de aviso); antes dele, a linha avisa e não reprova.
+#   -Measure          só a medida e as linhas dela (sem os comandos de quality nem as buscas Q9/Q17)
+#   -Baseline         mostra a régua; com -Init grava a primeira (recusa se já existe: só o portão aprovado e o fix a atualizam)
+#   -EnforceFrom <n>  com -Init: o sprint a partir do qual a régua reprova (padrão: projeto novo, já; senão, o seguinte ao atual)
 
 param(
-    [Parameter(Mandatory = $true)][string]$Id,
+    [string]$Id = '',
     [string[]]$Files = @(),
     [double]$TimeoutMinutes = 0,
     [switch]$Kill,
+    [switch]$Measure,
+    [switch]$Baseline,
+    [switch]$Init,
+    [int]$EnforceFrom = -1,
     [string]$Root = (Get-Location).Path
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+. (Join-Path $PSScriptRoot 'quality-lib.ps1')
 $utf8 = New-Object System.Text.UTF8Encoding($false)
+if ($Baseline -and -not $Init) {
+    $b0 = Read-QmBaseline $Root
+    if (-not $b0) { [Console]::Out.WriteLine("quality -Baseline: sem régua em .team-project/quality/baseline.json — $((Get-QmEnforcement $Root $null).Why)"); exit 0 }
+    $e0 = Get-QmEnforcement $Root $b0
+    [Console]::Out.WriteLine("quality -Baseline: régua do sprint $($b0.sprint) ($($b0.at), $($b0.by)) · $(@(Get-QmNames $b0.files).Count) arquivo(s) · $(@(Get-QmNames $b0.modules).Count) módulo(s) · $(@(QmArr $b0.exceptions).Count) exceção(ões) com DT · $($e0.Mode): $($e0.Why)")
+    exit 0
+}
+if ($Baseline -and $Init -and (Read-QmBaseline $Root)) { [Console]::Error.WriteLine('quality -Baseline -Init: a régua já existe (.team-project/quality/baseline.json) — só o portão aprovado e o fechamento do fix a atualizam (standards/implementation-principles.md §4.9).'); exit 2 }
+if (-not $Id) { if ($Baseline) { $Id = 'baseline' } else { [Console]::Error.WriteLine('quality: -Id <S1|B-003|T-041> é obrigatório (ou -Baseline).'); exit 2 } }
 
 $rules = [ordered]@{
     coverage     = @{ Q = 'Q11'; Name = 'cobertura ≥ limiar em cada módulo (§5.4)' }
@@ -99,9 +122,33 @@ try {
         if ($best) { $fromVerify = @($best.Cmds | ForEach-Object { [pscustomobject]@{ key = [string]$_.key; exit = [int]$_.exit; log = [string]$_.log; environment = $_.environment; decisive = @($_.decisive); from = "reaproveitada do verify full da $($best.Task) ($($best.At), mesma árvore)" } }) }
     }
 
+    # v3.69.0: a medida no formato comum, antes das regras (ela responde por Q1, Q6 e Q8 quando o comando próprio falta).
+    $qmRes = Invoke-QmMeasure $Root $dir $g $q $limitMin $envExtra
+    $envFail += @($qmRes.Env)
+    $mj = Read-Text $qmRes.Path | ConvertFrom-Json
+    $base = Read-QmBaseline $Root
+    if ($Baseline -and $Init) {
+        $kind = Get-QmProjectKind $Root
+        $ef = if ($EnforceFrom -ge 0) { $EnforceFrom } elseif ($kind.Kind -eq 'novo') { 0 } else { (Get-QmCurrentSprint $Root) + 1 }
+        $cur = Get-QmCurrentSprint $Root
+        $nb = New-QmBaseline $mj $null ([string]$cur) $ef 'quality.ps1 -Baseline -Init'
+        Save-QmBaseline $Root $nb
+        $an0 = Get-QmAnalysis $mj
+        Write-QmGrowth (Join-Path $dir 'growth.md') $Id $mj $null $an0
+        $over = @(QmArr $mj.files | Where-Object { [int]$_.loc -gt [double]$mj.limits.fileLoc }).Count
+        [Console]::Out.WriteLine("quality -Baseline -Init: régua gravada em .team-project/quality/baseline.json — $(@(QmArr $mj.files).Count) arquivo(s), $($an0.Modules.Count) módulo(s), $over acima de $($mj.limits.fileLoc) linhas (não podem crescer), $($an0.Cycles.Count) ciclo(s) · reprova a partir do sprint $ef")
+        [Console]::Out.WriteLine("  medida: $((ConvertTo-QmRel $qmRes.Path)) · retrato: $((ConvertTo-QmRel (Join-Path $dir 'growth.md')))")
+        Exit-Quality 0
+    }
+    $enf = Get-QmEnforcement $Root $base
+    $have = @{}
+    foreach ($k0 in 'architecture', 'metrics', 'duplication') { $have[$k0] = [bool]($q -and $q.PSObject.Properties[$k0] -and @(@($q.$k0) | Where-Object { $_ }).Count) }
+
     foreach ($k in $rules.Keys) {
+        if ($Measure) { break }
         $cmds = if ($q -and $q.PSObject.Properties[$k] -and $q.$k) { @(@($q.$k) | Where-Object { $_ }) } else { @() }
         if ($k -eq 'coverage' -and $fromVerify.Count) { $cmds = @($fromVerify) }
+        if (-not $cmds.Count -and $k -in 'architecture', 'metrics', 'duplication') { continue }   # a linha da medida responde (v3.69.0)
         if (-not $cmds.Count) { $rows += [ordered]@{ regra = $rules[$k].Q; nome = $rules[$k].Name; resultado = 'não configurado'; linha = "guards.json → quality.$k vazio: a regra fica com o julgamento do QA (Ficha de Vinculação)"; log = '' }; continue }
         $i = 0
         foreach ($c in $cmds) {
@@ -141,6 +188,7 @@ try {
                 else { @($roots | ForEach-Object { $d = Join-Path $Root $_; if (Test-Path -LiteralPath $d) { Get-ChildItem -LiteralPath $d -Recurse -File -Include *.kt, *.kts, *.java, *.cs, *.ts, *.tsx, *.js, *.jsx, *.py, *.go -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](build|bin|obj|node_modules|dist|generated)[\\/]' } | ForEach-Object { $_.FullName } } }) }
     $todoPat = if ($q -and $q.PSObject.Properties['todoPattern'] -and $q.todoPattern) { [string]$q.todoPattern } else { '(//|/\*|#|^\s*\*|<!--|(^|\s)--)\s*(TODO|FIXME)\b|\b(TODO|FIXME)\s*[:(\[]' }
     $todo = @(); $supp = @()
+    if ($Measure) { $srcFiles = @() }
     foreach ($f in $srcFiles) {
         $n = 0; $rel = $f.Substring($Root.Length + 1) -replace '\\', '/'
         foreach ($ln in [System.IO.File]::ReadAllLines($f, $utf8)) {
@@ -154,18 +202,30 @@ try {
             if ($ln -match '(@Suppress(Warnings)?\(|eslint-disable|#pragma warning disable|// ?NOSONAR|@SuppressLint\(|noqa)' -and $ln -notmatch '(--|—|:|porque|motivo|because|reason)\s*\S{3,}') { $supp += "${rel}:$n" }
         }
     }
-    $rows += [ordered]@{ regra = 'Q9'; nome = 'TODO/FIXME com ID de Task (§4.3)'; resultado = $(if ($todo.Count) { 'falhou' } else { 'ok' }); linha = $(if ($todo.Count) { "$($todo.Count) sem ID: " + (($todo | Select-Object -First 5) -join ', ') } else { "$($srcFiles.Count) arquivo(s) de produção lidos" }); log = '' }
-    $rows += [ordered]@{ regra = 'Q17'; nome = 'supressão com justificativa (§4.4)'; resultado = $(if ($supp.Count) { 'falhou' } else { 'ok' }); linha = $(if ($supp.Count) { "$($supp.Count) sem justificativa na linha: " + (($supp | Select-Object -First 5) -join ', ') } else { 'nenhuma supressão sem justificativa' }); log = '' }
+    if (-not $Measure) {
+        $rows += [ordered]@{ regra = 'Q9'; nome = 'TODO/FIXME com ID de Task (§4.3)'; resultado = $(if ($todo.Count) { 'falhou' } else { 'ok' }); linha = $(if ($todo.Count) { "$($todo.Count) sem ID: " + (($todo | Select-Object -First 5) -join ', ') } else { "$($srcFiles.Count) arquivo(s) de produção lidos" }); log = '' }
+        $rows += [ordered]@{ regra = 'Q17'; nome = 'supressão com justificativa (§4.4)'; resultado = $(if ($supp.Count) { 'falhou' } else { 'ok' }); linha = $(if ($supp.Count) { "$($supp.Count) sem justificativa na linha: " + (($supp | Select-Object -First 5) -join ', ') } else { 'nenhuma supressão sem justificativa' }); log = '' }
+    }
+
+    # v3.69.0: as linhas da medida e o relatório de crescimento (medida × régua, por módulo).
+    $fileList = @($Files | ForEach-Object { [string]$_ -split ',' } | Where-Object { $_ } | ForEach-Object { ($_.Trim() -replace '\\', '/') -replace '^\./', '' })
+    $qmRows = Get-QmRows $mj $base $fileList $enf $have
+    $rows += @($qmRows.Rows)
+    Write-QmGrowth (Join-Path $dir 'growth.md') $Id $mj $base $qmRows.An
+    foreach ($t in (QmArr $mj.tools)) { if ($t.error -and -not ($envFail | Where-Object { $_ -like "measure-$($t.tool):*" })) { $rows += [ordered]@{ regra = 'medida'; nome = "ferramenta $($t.tool) de quality.measure"; resultado = 'falhou'; linha = [string]$t.error; log = [string]$t.log } } }
 
     $md = "# Qualidade · $Id · $(Get-Date -Format 'yyyy-MM-dd HH:mm')`n`n| Regra | O que | Resultado | Número / linha decisiva | Log |`n|---|---|---|---|---|`n"
     foreach ($r in $rows) { $md += "| $($r.regra) | $($r.nome) | $($r.resultado) | $(([string]$r.linha) -replace '\|', '/') | $($r.log) |`n" }
+    $md += "`nRégua: $($enf.Mode) — $($enf.Why). Medida: measure.json · crescimento: growth.md (standards/quality-measure.md).`n"
     [System.IO.File]::WriteAllText((Join-Path $dir 'result.md'), $md, $utf8)
-    [System.IO.File]::WriteAllText((Join-Path $dir 'result.json'), ([ordered]@{ id = $Id; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); tree = $treeNow; prod = (Get-ProductionTree $Root); rows = $rows } | ConvertTo-Json -Depth 5), $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $dir 'result.json'), ([ordered]@{ id = $Id; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); tree = $treeNow; prod = (Get-ProductionTree $Root); enforcement = $enf.Mode; enforcementWhy = $enf.Why; rows = $rows } | ConvertTo-Json -Depth 5), $utf8)
     $rel = $dir.Substring($Root.Length + 1) -replace '\\', '/'
     $bad = @($rows | Where-Object { $_.resultado -eq 'falhou' })
     $unm = @($rows | Where-Object { $_.resultado -eq 'não medido' })
-    [Console]::Out.WriteLine("quality $Id · " + $(if ($envFail.Count) { 'FALHA DE AMBIENTE' } elseif ($bad.Count) { "$($bad.Count) regra(s) falharam" } else { 'regras configuradas ok' }) + $(if ($unm.Count) { " · ATENÇÃO: $(@($unm | ForEach-Object { $_.regra }) -join ', ') não medida(s) — o QA julga" } else { '' }) + " · $rel/result.md")
+    $wrn = @($rows | Where-Object { $_.resultado -eq 'aviso' })
+    [Console]::Out.WriteLine("quality $Id · " + $(if ($envFail.Count) { 'FALHA DE AMBIENTE' } elseif ($bad.Count) { "$($bad.Count) regra(s) falharam" } else { 'regras configuradas ok' }) + $(if ($unm.Count) { " · ATENÇÃO: $(@($unm | ForEach-Object { $_.regra }) -join ', ') não medida(s) — o QA julga" } else { '' }) + $(if ($wrn.Count) { " · AVISO: $(@($wrn | ForEach-Object { $_.regra }) -join ', ') — $($enf.Why)" } else { '' }) + " · $rel/result.md")
     foreach ($r in $rows) { [Console]::Out.WriteLine("  $($r.regra) $($r.resultado): $($r.nome) — $($r.linha)") }
+    [Console]::Out.WriteLine("  régua: $($enf.Mode) — $($enf.Why) · crescimento: $rel/growth.md")
     if ($envFail.Count) { Exit-Quality 4 }
     if ($bad.Count) { Exit-Quality 1 }
     Exit-Quality 0

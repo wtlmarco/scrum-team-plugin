@@ -22,7 +22,11 @@
 # v3.65.5 (sprint 6 do projeto piloto, 21/11): a resolução vale até a rodada seguinte (o achado que segue aberto volta ao dono);
 #   a parte do .scn de uma resolução code vai ao QA quando a Q-S fecha, antes da rodada nova; a Q-S fechada só pede rodada
 #   focada uma vez (gate.json → judged.qs).
+# v3.69.0 (régua de qualidade): o quality.ps1 do portão grava também measure.json e growth.md (o relatório de crescimento,
+#   copiado para a prova da rodada); o portão passado vira a nova régua (.team-project/quality/baseline.json).
 # Sai com exit quando há o que fazer; volta sem sair com o portão passado (✅, ou ⚠️ com a decisão do PO).
+
+. (Join-Path $PSScriptRoot 'quality-lib.ps1')
 
 function Invoke-GateStep {
     $sid = "S$n"
@@ -90,7 +94,11 @@ function Invoke-GateStep {
     $val = Join-Path $S 'validation.md'; $vv = Get-VerdictOf $val
     # v3.52.2 (C6): ⚠️ com "**Decisão do PO:** aceito com dívida — …" passa o portão; ❌ nunca.
     $poDebt = ($vv -eq $E.Warn) -and (Test-PoDebt $val)
-    if ($vv -eq $E.Done -or $poDebt) { return }
+    if ($vv -eq $E.Done -or $poDebt) {
+        # v3.69.0: a medida que o portão aprovou vira a régua (uma vez por medida; a falha aqui não segura o sprint).
+        try { $rg = Update-QmBaselineOnGate $Root $n; if ($rg) { Add-RunLog $S $n $sid "portão: $rg (standards/implementation-principles.md §4.9)" "medida de quality/$n/$sid/measure.json" 'quality/baseline.json' } } catch { }
+        return
+    }
     $short = { param($t) $x = (([string]$t -replace '["|]', "'") -replace '\s+', ' ').Trim(); if ($x.Length -gt 200) { $x.Substring(0, 200) + '…' } else { $x } }
     $accRel = ".team-project/$(($aDir.Substring($Root.Length).TrimStart('\', '/')) -replace '\\', '/' -replace '^\.team-project/', '')"
     $diagAsk = {

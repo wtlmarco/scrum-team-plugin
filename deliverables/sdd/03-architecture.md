@@ -35,6 +35,24 @@
 # 2. Estrutura da solution / do repositório
 <Árvore de diretórios com a responsabilidade de cada um.>
 
+## Módulos
+<As partes do sistema, uma linha por módulo. A pasta é onde o código do módulo mora — arquivo novo
+nasce nela. A medição de qualidade lê esta tabela: dependências entre módulos, ciclos e o relatório
+de crescimento são contados por módulo.>
+
+| Módulo | Pasta | Responsabilidade |
+|---|---|---|
+| <nome> | `<src/caminho/>` | <uma frase: o que este módulo faz e mais nada> |
+
+## Mapa provisório
+<Só em sistema existente cujas pastas ainda não batem com os Módulos. Cada linha liga uma pasta ou
+arquivo atual ao seu módulo e aponta o item de débito (DT-nnn) que reorganiza aquela pasta. A linha
+sai quando o DT fecha. Sistema cujas pastas já batem: "não se aplica".>
+
+| Caminho atual | Módulo | Débito |
+|---|---|---|
+| `<src/antigo/>` | <nome> | DT-<nnn> |
+
 # 2a. Nomenclatura aplicada
 <As convenções reais deste projeto: sufixos, prefixos, plural/singular, idioma.>
 
@@ -75,6 +93,7 @@ observabilidade, configuração, segurança de infraestrutura.>
 - **Índice obrigatório.** Este documento cresce mais que os outros; sem índice, vira arquivo morto.
 - **Marque a origem.** Seção que aplica um padrão genérico cita a seção do guia — **pelo nome do documento e o §, nunca pelo caminho do plugin**, que não existe no repositório do produto (R31); seção que decorre de uma decisão cita a ADR.
 - **Estrutura de diretórios documentada é estrutura verificada.** Quando o repositório mudar, esta seção muda no mesmo ciclo (R12).
+- **Módulos são a fonte da organização do código** (princípios de implementação §2.4). O plugin não inventa módulo: arquivo fora de toda pasta da tabela (e do Mapa provisório) é achado. Linha do Mapa provisório sem `DT` é dívida invisível.
 
 ## Falhas comuns
 
@@ -86,3 +105,4 @@ observabilidade, configuração, segurança de infraestrutura.>
 | Documento que repete o padrão genérico | Duas verdades para manter; uma delas envelhece |
 | Decisão estrutural registrada só aqui, sem ADR | A decisão é encontrada por acaso, sem contexto nem alternativas |
 | Árvore de diretórios desatualizada | Confere contra o repositório numa auditoria — é a verificação mais barata |
+| Pasta de módulo que não existe no código, ou código fora de todo módulo | O relatório da medição de qualidade lista os arquivos com módulo vazio |

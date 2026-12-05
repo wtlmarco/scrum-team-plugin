@@ -4176,7 +4176,7 @@ function Copy-Proof([string]$Src, [string]$Dst) {
     # pelo tamanho dele cortava errado (a prova saía em accept/accept/1/S1/).
     $base = (Get-Item -LiteralPath $Src).FullName.TrimEnd('\', '/')
     # v3.63.1: o registro do aparelho de cada falha (logs/*-logcat.txt) é prova do veredito, não log bruto do comando.
-    foreach ($f in @(Get-ChildItem -LiteralPath $base -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -in 'result.json', 'result.md', 'progress.json' -or $_.Extension -ieq '.png' -or $_.Name -match '-logcat\.txt$' })) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $base -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -in 'result.json', 'result.md', 'progress.json', 'growth.md' -or $_.Extension -ieq '.png' -or $_.Name -match '-logcat\.txt$' })) {
         $rel = $f.FullName.Substring($base.Length).TrimStart('\', '/')
         $to = Join-Path $Dst $rel
         New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
