@@ -13,6 +13,22 @@
 
 ---
 
+## v3.69.0 — 2026-12-05
+**Branch:** `feat/v3.69.0` a partir de `develop` (`032e2ef`, com a v3.68.2) · **Origem:** pedido do stakeholder (05/12): "Esses padrões de qualidade e de validação de crescimento da aplicação [...] precisam ser validados independente da técnologia de construção", com as decisões em formulário do mesmo dia · **Processo:** v3.69 · **Plano:** [melhorias/plano-v3.69.0-regua-de-qualidade.md](melhorias/plano-v3.69.0-regua-de-qualidade.md) (primeira de quatro entregas)
+
+**O caso.** Os limites do §4.4 existiam, mas a regra sem ferramenta configurada virava "não configurado" e ficava com o QA. Ninguém media o crescimento de arquivo e de módulo, a dependência entre partes do sistema nem a cópia no diff, e o que se media mudava com a stack.
+
+- **Regras** (`standards/implementation-principles.md` 1.2): §2.4 módulos pelo SDD e a pasta que reflete o módulo; §4.4 com 300 linhas por arquivo, 9 módulos de dependência, 0 ciclos, clone até 30 linhas ou 100 tokens no diff e duplicação que não sobe; §4.8 (responsabilidade, substituição, segregação); §4.9 a régua; linhas 25–29 do §7.
+- **Formato comum** (`standards/quality-measure.md`, novo): `measure.json`, o adaptador `guards.json → quality.measure` (`{out}`, `{dir}`), `baseline.json` e o calendário do "não configurado".
+- **Medida** (`scripts/checks/quality-lib.ps1` e `quality-formats/`, novos): arquivos, linhas, módulo (`03` §Módulos e §Mapa provisório) e anel (Ficha V1–V4); conversores ESLint, dependency-cruiser, jscpd, SARIF e `custom`; sem ferramenta de arestas, a varredura de import (JS/TS, Kotlin/Java, C#, Python ou `quality.imports.pattern`).
+- **`quality.ps1`**: toda chamada mede e grava `measure.json` e `growth.md`; Q1 (arestas × anéis), Q6, Q8 e Q25–Q29 saem da medida, comparadas com a régua. Novo: `-Measure`, `-Baseline`, `-Baseline -Init`, `-EnforceFrom`. "Não configurado" das regras 1, 6, 8 e 25–28 reprova no projeto novo e, no existente, depois da régua e de um sprint de aviso; "não aplicável" com o substituto na Ficha passa.
+- **Portão** (`gate.ps1`): o portão aprovado vira a nova régua; o `growth.md` vai para a prova da rodada (`Copy-Proof`).
+- **Modelos**: seção Módulos e Mapa provisório no `deliverables/sdd/03-architecture.md`; bloco `measure` nos perfis React e Angular; chaves `measure`, `imports`, `limits` e `architectureDoc` no `guards.json`.
+- **Testes:** 15 casos de conferência novos (medida sem régua, projeto novo, `-Baseline -Init`, sprint de aviso, régua em vigor, exceção com DT, `-Files`, os quatro conversores, conversor desconhecido, régua pelo portão).
+
+**Como verificar:** `powershell -NoProfile -File scripts/checks/quality.ps1 -Id S1` num projeto com `src/` grava `.team-project/quality/<n>/S1/measure.json` e `growth.md` e imprime as linhas Q25–Q29 e a linha `régua:`.
+
+---
 ## v3.68.2 — 2026-12-05
 **Branch:** `fix/v3.68.2` a partir de `develop` (`d9570e0`, com a v3.68.1) · **Origem:** pedido do stakeholder (05/12), sobre as duas perguntas do garden S8 depois da v3.68.1 ("revisão final: autorizar fechar o app / aceitar o testado / consertar o computador de testes" e "T-104,T-108,T-111,T-113,T-114,T-122 bloqueio"): "Esse tipo de falha não é tratada o impasse para saber para onde deveria ser encaminhado?", depois "precisa identificar outros furos que podem não passar no impasse" e "implemente e destrave o garden" · **Processo:** addendum v3.68.2 · **Plano:** [melhorias/plano-v3.68.2-impasse-pela-causa.md](melhorias/plano-v3.68.2-impasse-pela-causa.md)
 

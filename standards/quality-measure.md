@@ -1,0 +1,126 @@
+# Medida de qualidade — o formato comum
+
+**Versão:** 1.0
+**Data:** 05/12/2026
+**Status:** Vigente
+**Escopo:** agnóstico de produto **e** de linguagem/plataforma (nível 1)
+
+> Os limites de [`implementation-principles.md`](implementation-principles.md) §4.4 e a régua de §4.9 valem para qualquer tecnologia porque são conferidos sobre **um formato só**. Cada stack entrega a medida neste formato; plano, construção, portão e correção leem o mesmo número. Este documento não cita ferramenta: quais ferramentas preenchem cada parte é do perfil de stack (`stacks/<tecnologia>/quality.md`, bloco `measure`).
+
+---
+
+## 1. As três camadas
+
+```
+ 1. REGRAS        implementation-principles.md §4.4, §4.9 e §7 (linhas 1, 6, 8, 25–29)
+        ▲ mede
+ 2. ADAPTADOR     guards.json → quality.measure — as ferramentas da stack, convertidas
+                  → .team-project/quality/<sprint|B-nnn>/<Id>/measure.json
+        ▼ lê
+ 3. RÉGUA         .team-project/quality/baseline.json — o estado aceito de cada arquivo e módulo
+```
+
+## 2. A medida — `measure.json`
+
+```json
+{
+  "schema": 1, "at": "2026-12-05 10:00:00", "tree": "<impressão da árvore>",
+  "limits": { "fileLoc": 300, "fanOut": 9, "cloneLines": 30, "cloneTokens": 100, "complexity": 10 },
+  "modules": { "source": "docs/sdd/03-architecture.md", "provisional": 1,
+               "map": [ { "path": "src/vendas/", "module": "vendas", "provisional": false, "dt": "" } ] },
+  "layers":  { "dominio": ["src/domain/"], "aplicacao": ["src/application/"], "adaptadores": ["src/infra/"], "borda": ["src/web/"] },
+  "files": [
+    { "path": "src/vendas/PedidoService.ts", "module": "vendas", "layer": "aplicacao", "loc": 280,
+      "functions": [ { "name": "calcular", "line": 40, "complexity": 8, "loc": 32, "params": 3 } ] }
+  ],
+  "edges":  [ { "from": "src/vendas/PedidoService.ts", "to": "src/estoque/Saldo.ts" } ],
+  "clones": [ { "lines": 42, "tokens": 180,
+                "a": { "path": "src/a.ts", "start": 10, "end": 52 },
+                "b": { "path": "src/b.ts", "start": 3, "end": 45 } } ],
+  "duplication": { "pct": 2.1 },
+  "tools":  [ { "tool": "eslint", "exit": 0, "log": "<caminho>", "out": "<caminho>", "read": true } ]
+}
+```
+
+| Parte | Quem preenche | Como |
+|---|---|---|
+| `files[].path`, `loc` | o plugin | os arquivos de produção das `sourceRoots` (sem teste, sem `quality.toolingPaths`); `loc` = linhas não vazias |
+| `files[].module` | o plugin | pelo mapa do SDD técnico (`03` §Módulos e §Mapa provisório), o prefixo mais longo vence; arquivo fora do mapa = `null`, e é achado |
+| `files[].layer` | o plugin | pelos nomes reais dos anéis na Ficha (V1–V4) |
+| `files[].functions` | o adaptador | complexidade, linhas e parâmetros por função |
+| `edges` | o adaptador, ou a varredura de import | uma aresta por import entre dois arquivos de produção; import externo não entra |
+| `clones`, `duplication.pct` | o adaptador | blocos duplicados e o percentual do projeto |
+| `tools` | o plugin | o que rodou, com o código de saída e o log — prova da medida |
+
+A partir de `files`, `edges` e `clones` o plugin calcula sozinho, igual em toda stack: dependências de saída por módulo, ciclos entre módulos, aresta que aponta para fora nos anéis (§2.2) e blocos duplicados no diff de uma Task.
+
+## 3. O adaptador — `guards.json → quality.measure`
+
+```json
+"quality": {
+  "measure": [
+    { "tool": "eslint",    "command": "npx eslint src -f json -o {out}" },
+    { "tool": "depcruise", "command": "npx depcruise src -T json > {out}" },
+    { "tool": "jscpd",     "command": "npx jscpd src --reporters json --output {dir}" }
+  ],
+  "imports": { "pattern": "<regex com o caminho importado no grupo 1>", "aliases": { "@/": "src/" } },
+  "limits":  { "fileLoc": 250 }
+}
+```
+
+- **`tool`** escolhe o conversor do plugin, um por **formato de saída**, não por projeto: `eslint` (JSON), `depcruise` (JSON), `jscpd` (JSON), `sarif` (o formato comum de analisadores de várias linguagens), `custom`.
+- **`{out}`** é o arquivo que a ferramenta grava; **`{dir}`**, uma pasta só dela. O plugin cria os dois e lê o que ficou.
+- **`custom`** é a saída de escape: um comando do projeto que já grava em `{out}` um JSON com `files[].functions`, `edges`, `clones` e `duplication` neste formato. Qualquer tecnologia sem conversor entra por ele, sem mudar o plugin.
+- **Arestas sem ferramenta:** sem conversor que traga `edges`, o plugin varre os imports dos arquivos. Para JavaScript e TypeScript a varredura é nativa (`import … from`, `require(…)`, `import(…)`); para as outras linguagens, `quality.imports.pattern` declara o padrão, e o nome importado é resolvido para um arquivo do projeto pelo caminho (`.` vira `/`). Menos precisa que a ferramenta, mas mantém a regra medida.
+- **`limits`** só aperta: valor maior que o de §4.4 é ignorado.
+
+## 4. A régua — `baseline.json`
+
+```json
+{
+  "schema": 1, "at": "2026-12-05 10:00:00", "tree": "<impressão>", "sprint": 7, "enforceFrom": 8,
+  "files":   { "src/vendas/PedidoService.ts": { "loc": 280, "maxComplexity": 8 } },
+  "modules": { "vendas": { "fanOut": 7, "files": 12, "loc": 2210 } },
+  "project": { "duplicationPct": 2.1, "cycles": [], "clonePairs": [], "layerEdges": [] },
+  "exceptions": [
+    { "dt": "DT-012", "rule": "Q25", "path": "src/legado/Relatorio.ts", "value": 420, "limit": 300, "since": "S0" }
+  ]
+}
+```
+
+| Situação | Resultado |
+|---|---|
+| Arquivo novo (fora da régua) | cumpre o limite |
+| Arquivo da régua dentro do limite | pode crescer até o limite |
+| Arquivo ou módulo da régua acima do limite | **não cresce** (Q29); diminuir é melhora |
+| Exceção com `DT` | permite o valor gravado e nada acima |
+| Duplicação do projeto | não sobe |
+| Ciclo, clone ou aresta de anel que não está na régua | reprova |
+
+- **Quem grava:** `quality.ps1 -Baseline -Init` (a primeira vez), o portão do sprint aprovado (vira a nova base) e o fechamento de uma correção do `fix` (só melhora). Nenhuma Task grava a régua.
+- **`enforceFrom`**: o primeiro sprint em que o que falta medir e a violação **reprovam**; antes dele, avisam.
+
+## 5. Quando "não configurado" reprova
+
+Uma regra sem medida (chave vazia em `guards.json → quality` e nada no `measure` que a preencha) não vira "não se aplica":
+
+| Projeto | Regra sem medida e violação |
+|---|---|
+| Novo (o sprint 0 é do tipo **novo**) | reprovam desde o primeiro portão |
+| Existente, antes do fechamento do sprint 0 | avisam — o sprint 0 configura as ferramentas e grava a régua |
+| Existente que já passou pelo sprint 0 sem a régua | avisam até a régua existir; depois, **um sprint de aviso** (`enforceFrom`) e então reprovam |
+
+**"Não aplicável" com o substituto na Ficha sempre passa:** a linha da Ficha (V6 para as regras 1, 26 e 27; V9 para 8 e 28; V13 para 6 e 25) diz "não aplicável" e o que substitui.
+
+## 6. Onde cada linha do Quadro (§7) lê a medida
+
+| Linha | Lê | Com `-Files` (Task, correção) |
+|---|---|---|
+| 1 | `edges` × `layers` | só arestas que saem dos arquivos dados |
+| 6 | `files[].functions` (ou o comando `quality.metrics`) | só os arquivos dados |
+| 8 | `duplication.pct` × régua (ou o comando `quality.duplication`) | — |
+| 25 | `files[].loc` × limite × régua | só os arquivos dados |
+| 26 | `edges` → módulos | só os módulos dos arquivos dados |
+| 27 | `edges` → ciclos | só ciclos que passam pelos módulos dos arquivos dados |
+| 28 | `clones` × limite | clones com uma ponta nos arquivos dados; sem `-Files`, os que não estão na régua |
+| 29 | tudo × `baseline.json` | só os arquivos e módulos dados |

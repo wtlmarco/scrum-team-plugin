@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.66`](process-changelog-archive.md) | A matriz de impasses: quem trava declara, a matriz diz quem resolve, e ao stakeholder só sobe o que é dele (SM + PO + Arquiteto + UX + QA) — 23/11/2026 |
 | [`v3.65`](process-changelog-archive.md) | Revisão geral: uma fonte por regra, o plano grande com precedência escrita e o normativo sem história (SM + Arquiteto + Dev) — 19/11/2026 |
 | [`v3.64`](process-changelog-archive.md) | A evidência que o script já sabe, o cartão que só diz o que o plano diz, a árvore e a máquina com dono e o portão que não duplica correção (SM + Arquiteto + Dev + QA) — 18/11/2026 |
 | [`v3.63`](process-changelog-archive.md) | O portão do QA por marcos: ambiente não vira veredito, a rodada nova mede e julga só o que venceu, cada achado tem causa e dono, e a prova de cada rodada fica no sprint (SM + QA + PO + UX + Arquiteto + Dev) — 17/11/2026 |
@@ -104,6 +105,49 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 | [`v1.2`](process-changelog-archive.md) | Evolução do processo distribuída por papel — 02/09/2026 |
 | [`v1.1`](process-changelog-archive.md) | Comando de evolução do processo — 02/09/2026 · *(substituída pela v1.2)* |
 | [`v1.0`](process-changelog-archive.md) | Linha de base do time — 01–02/09/2026 |
+
+---
+
+## v3.69 — A régua de qualidade: o sistema cresce dentro do padrão em qualquer tecnologia — uma medida comum, comparada com o estado aceito do projeto (SM + Arquiteto + QA) — 05/12/2026
+
+**Instrução:** (stakeholder, 05/12/2026) "Esses padrões de qualidade e de validação de crescimento da aplicação seguindo as regras e respeitando essas boas práticas precisam ser validados independente da técnologia de construção .NET, Java, Angular, React,... tudo seguindo os padrões no standards"; "como saber se um componente não foi construído de maneira duplicada ou um código ter atingido um nível de crescimento em linhas de código, complexidade e dependências exessivas?"; "sim, escreva o plano da versão em melhorias/"; decisões em formulário (05/12) e "sim, crie a branch e comece". Plano em `melhorias/plano-v3.69.0-regua-de-qualidade.md` (quatro entregas; esta é a v3.69.0).
+**Classificação:** regra (nível 1: §2.4, §4.4 ampliado, §4.8, §4.9, linhas 25–29 do §7) · formato de documento (`measure.json`, `baseline.json`, `growth.md`; seção Módulos e Mapa provisório do `03`) · instrumento (`quality-lib.ps1`, `quality-formats/`, `quality.ps1 -Measure -Baseline -Init`, `gate.ps1`).
+
+### O que mudou
+| Documento | Seção | Mudança |
+|---|---|---|
+| `standards/implementation-principles.md` | §2.4 · §4.4 · §4.8 · §4.9 · §7 | Módulos vêm do SDD técnico e a pasta reflete o módulo. Limites novos: 300 linhas por arquivo, 9 módulos de dependência, 0 ciclos, clone até 30 linhas ou 100 tokens no diff, duplicação que não sobe. Responsabilidade única, substituição e segregação com verificação. A régua: novo cumpre o limite, antigo acima dele não cresce, exceção só com `DT`. Linhas 25–29; a linha 1 também pelas arestas; "não configurado" das linhas 1, 6, 8 e 25–28 reprova pelo calendário. Decisões SIZE-LIMITS, MODULES-SDD e RULER |
+| `standards/quality-measure.md` (novo) | | O formato comum (`measure.json`), o adaptador `guards.json → quality.measure`, a régua (`baseline.json`), o calendário e onde cada linha do §7 lê a medida |
+| `deliverables/sdd/03-architecture.md` | Módulos · Mapa provisório | Tabela módulo · pasta · responsabilidade e o mapa provisório com o `DT` de cada linha |
+| `scripts/checks/quality-lib.ps1` (novo) · `quality-formats/` (novo) | | Mede arquivos, linhas, módulo e anel (Ficha V1–V4, inclusive a linha única `V1–V4` dos perfis); roda as ferramentas e lê ESLint, dependency-cruiser, jscpd, SARIF e `custom`; sem ferramenta de arestas, varre os imports (JS/TS, Kotlin/Java, C#, Python, ou `quality.imports.pattern`). Calcula dependências por módulo, ciclos, arestas de anel e clones; compara com a régua; escreve o `growth.md` |
+| `scripts/checks/quality.ps1` | medida · régua | Toda chamada mede e grava `measure.json` e `growth.md`; as linhas Q1, Q6, Q8 e Q25–Q29 saem da medida. `-Measure` (só a medida), `-Baseline` (mostra), `-Baseline -Init` (grava a primeira; a segunda é recusada), `-EnforceFrom`. A linha `régua:` diz se a falha reprova ou avisa |
+| `scripts/checks/gate.ps1` · `lib.ps1` `Copy-Proof` | portão aprovado | O portão passado vira a nova régua (uma vez por medida; projeto existente sem régua não ganha uma aqui). O `growth.md` vai para a prova da rodada |
+| `standards/stacks/react/quality.md` · `angular/quality.md` · `deliverables/team-project/guards.json` | `measure` | O bloco pronto para copiar (ESLint com limites em 0, dependency-cruiser, jscpd) e as chaves `measure`, `imports`, `limits` e `architectureDoc` |
+
+### Por quê
+A régua do §4.4 existia, mas sem medida ela não era cobrada: chave vazia em `quality` virava "não configurado" e caía no julgamento do QA. Ninguém media o crescimento do arquivo e do módulo, a dependência entre partes do sistema nem a cópia que o percentual do projeto esconde. E o que se media dependia da ferramenta de cada stack. Agora a medida tem um formato só. Linhas, dependências, ciclos e camadas o plugin calcula sozinho a partir da lista de arquivos e das arestas de import. O legado entra na régua sem precisar ser corrigido antes e não pode piorar.
+
+### Quem passa a ser cobrado de forma diferente
+| Papel | O que muda para ele |
+|---|---|
+| Arquiteto | Declara os módulos e a pasta de cada um no `03` (e o Mapa provisório no sistema existente); a Ficha diz "não aplicável" com o substituto, ou a regra sem medida reprova |
+| QA | Lê no portão as linhas Q25–Q29 e o `growth.md` da prova; a linha que falha vira achado com causa, como as outras |
+| SM / sessão | Grava a régua do projeto existente com `quality.ps1 -Baseline -Init` (até o `/sm sprint0 quality` da v3.69.2); o portão aprovado a atualiza sozinho |
+
+### Conflitos com o processo vigente
+- §4.4 dizia "acoplamento ≤ 9" por classe, sem medida: a linha nova mede por módulo, pelas arestas. As duas ficam; a de módulo é a medida.
+- "Não configurado" não reprovava. Passa a reprovar só no calendário da decisão 2 do plano (novo: já; existente: depois do sprint 0 e de um sprint de aviso). Antes dele, a linha avisa.
+
+### Como saberemos que funcionou
+No primeiro sprint com a régua, o `growth.md` do portão mostra por módulo o que cresceu. Nenhum arquivo acima de 300 linhas cresce sem `DT` e nenhum ciclo novo passa pelo portão. Em dois sprints, a rodada de QA cita a Q25–Q29 com o número em vez de "o arquivo está grande".
+
+### Evidência (R19)
+| Classe | Comando | Saída | Ok? |
+|---|---|---|---|
+| casos novos e os do `quality.ps1` | `run-all-tests.ps1 -Only 'v3\.69\.0\|quality' -Suites check` | 115 casos · 0 falharam | ✅ |
+
+### Pendente do stakeholder
+Nada nesta entrega. As fases de plano, construção e `fix` (v3.69.1), o sprint 0 com diagnóstico e estimativa e o registro de débito (v3.69.2) e as outras stacks (v3.69.3) seguem o plano.
 
 ---
 
@@ -252,56 +296,5 @@ Nada. A v3.67.0 não entra na virada do benchmark (`melhorias/plano-virada.md`, 
 | `process/workflow-sprint.md` passo 11 · `README.md` do SM · `artifact-ownership.md` · `scripts/checks/{lib,kanban}.ps1` (idem: "um script faz") | R25 · passo 11 da Planning | O `kanban.ps1 -Init` congela `stories/` (antes, "o PO copia", e a G8 negava a cópia à sessão do SM) |
 
 **Por quê:** no S7 do garden, a sessão escreveu a pendência à mão no fim do README, depois de `## Regras`. A G3 lê só a §7 e recusou o formulário três vezes com a linha já gravada; a extensão mostrava só "hook error", sem o motivo. Os itens 167 a 191, de 23/11, tinham caído no mesmo lugar. Na T-101, o `done` reprovou duas vezes a margem certa: a isenção era de outro arquivo e, na 2ª vez, a busca casou o rótulo no texto da decisão do Arquiteto (16,2M tokens na Task).
-
----
-## v3.66 — A matriz de impasses: quem trava declara, a matriz diz quem resolve, e ao stakeholder só sobe o que é dele (SM + PO + Arquiteto + UX + QA) — 23/11/2026
-
-**Instrução:** (stakeholder, 23/11/2026, depois da conferência da preparação do sprint 7 do projeto piloto) "um módulo central que avalie para onde vai o impasse, unificando isso por todo o plugin". Registro do que o time decidiu, por sprint ou fix, à vista no kanban; nomes de arquivo e identificadores em inglês. Plano em `melhorias/plano-v3.66.0.md`, etapa 1 nesta entrega.
-**Classificação:** regra (R36) · instrumento (`impasse.ps1`; G24 estendida; G26; C3 `impasses`) · formato de documento (matriz; kanban; Review) · propriedade de artefato (`team-decisions.jsonl`).
-
-### O que mudou
-| Documento | Seção | Mudança |
-|---|---|---|
-| `process/impasse-matrix.md` (novo) · `hooks/impasses.json` (novo) | §1 Matriz | **Fonte única** da regra "a decisão é de quem?". Cada um dos 30 tipos tem dono, subida (`never` · `direct` · `afterLadder`, que é a R25), evidência exigida, se só o script grava a rota e as rotas antigas da `.ask-route`. O JSON é o derivado, e o C3 confere os dois e as rotas dos scripts |
-| `process/working-rules.md` · `working-rules-index.md` | R36 (nova) | O impasse vai ao dono da matriz e ao stakeholder só o tipo que sobe. O já decidido para a mesma parte e o mesmo assunto não se pergunta de novo. No `sprint run`, a rota segue vindo do `run.ps1` (R25 c) |
-| `process/artifact-ownership.md` · `hooks/ownership.json` · manifesto do `.team-project/` | §1 | `sprints/<n>/` e `fixes/B-<nnn>/team-decisions.jsonl`: dono SM, escrito só pelo `impasse.ps1`. A matriz guarda a regra geral, e o registro guarda os casos da trilha |
-| `templates/kanban.md` · `templates/sprint-review.md` | Controle · Review | A subseção **Decisões do time**, gerada a cada impasse, e a linha do Resumo "o time decidiu N coisas sozinho; M subiram a você". Na Review, "Decidido pelo time sem você", revertível pelo stakeholder. O quadro da abertura sai do `kanban.ps1 -Sprint <n> -Init` |
-| `templates/stakeholder-question.md` · `commands/{sm,po,arc,ux,team}.md` · `process/fix-run.md` | antes do formulário | O formulário só depois do `impasse.ps1 raise`, que diz o dono, recusa o já decidido e só grava a rota do tipo que sobe. Os ajustes do `fix plan` sobem como `gate` |
-| `process/workflow-sprint.md` | Planning passo 11 · consolidação | O quadro pelo script, nunca à mão; a consolidação do Arquiteto termina com `knowledge.ps1 -Consolidated` |
-| `hooks/COVERAGE.md` · `how-to.md` | v3.66.0 | A G24 em toda sessão principal; a G26 nova; a G8 com a linha do dono |
-| `process/impasse-matrix.md` · `hooks/impasses.json` · `scripts/checks/{run,gate,lib}.ps1` (etapa 2) | §1a causas · §1b papéis · §6 exemplos | O dono da causa do 🔺 GAP e do achado do portão sai da matriz (fim do `$ownG` e do `$owners`); a rota do script entra no registro da trilha; as 25 linhas de "a decisão é dele?" viram exemplos, com o tipo; o `raise` grava a pendência R34 dentro da §7 e o `close` a resolve |
-| `standards/implementation-principles.md` · `standards/stacks/*/guide.md` · `roles/architect/*` · `roles/quality-assurance/README.md` (item K, Arquiteto) | §4.6 · §4.7 · §7 linha 24 · §2a do plano (regra 36) · Shared parts · Comandos implicados | Reuso, centralização e design patterns viram standard com verificação: o plano pleno declara o que reaproveita, estende ou cria (com motivo) e o padrão pelo problema; o `plan.ps1` reprova sem isso; a quebra diz em que Task nasce a peça comum; a QA confere contra o diff |
-| `hooks/pre-tool.ps1` (G7) · `process/impasse-matrix.md` §1a · `agents/task-runner.md` (item H) | sequência do 🔺 GAP | O executor de Task segue a sequência da causa (dono → Arquiteto → dev), gravada pelo `run.ps1 done`; a G7 libera o PO e o UX do GAP de requisito e de tela e nega o papel fora da sequência |
-
-### Por quê
-Na preparação do sprint 7 do projeto piloto (23/11), o stakeholder foi chamado 22 vezes, e 15 eram do time:
-- 7 pediam licença para o próprio trabalho;
-- 6 eram coisas já decididas ou já sabidas: o defeito que ele relatou do aparelho, a seta do teclado decidida no corte do sprint 6, o card reaberto no ③;
-- 4 eram decisões de outro papel (plugin de teclado, legibilidade, triagem);
-- 5 eram falhas do próprio plugin (permissão negada, branch não trocada, kanban sem Série).
-
-A regra "quem resolve" morava em nove lugares, e cada entrega remendava um deles: a G24 só olhava a sessão do run, e as perguntas saíram do `prepare` e do `plan`. Agora há uma matriz, um script que a aplica e duas guardas que a cobram em toda sessão. O caso de cada trilha fica à vista no kanban, onde o stakeholder acompanha.
-
-### Quem passa a ser cobrado de forma diferente
-| Papel | O que muda para ele |
-|---|---|
-| Sessão (todo modo) | Não pergunta direto: declara no `impasse.ps1 raise`. Licença para passo do roteiro, registro em documento e ordem do trabalho, ela executa e informa. A G26 registra ou barra o "Quer que eu…?" |
-| PO · Arquiteto · UX · QA | Recebem o impasse do tipo deles, decidem, gravam no próprio documento e devolvem o lugar (`close -Ref`); o relato do stakeholder vale como evidência observada para a QA |
-| SM | O kanban mostra as Decisões do time; na retrospectiva, a linha "subiu a você" de tipo que não era do stakeholder é achado de processo |
-
-### Addendum v3.66.2 — toda espera tem quem avise, e a conversa do sprint nasce menor (SM) — 25/11/2026
-
-**Instrução:** (stakeholder, 24–25/11/2026, depois da T-100 do sprint 7 do garden, parada 3 h com o verify verde) investigar a parada e "a inconsistência na frase que diz que voltou a andar"; aprovados o watcher paciente, a máquina acordada parametrizável, o reinício em 100 mil e a conversa enxuta, oferecida por projeto. Plano em `melhorias/plano-v3.66.2.md`.
-**Classificação:** regra (protocolo de espera: quem espera declara quem avisa; a G20 não libera o "esperar" sem agente da sessão em voo) · instrumento (régua única de vida no registro de agentes; pulso do comando; `lean-session.ps1`) · formato de documento (cartão da sessão do `sprint run`; `/sm` curto).
-
-| Documento | Seção | Mudança |
-|---|---|---|
-| `process/sprint-run.md` · `agents/watcher.md` | §Protocolo de espera, regra 6 e contrato do watcher | O `next` imprime `quem avisa:`; o watcher chama a sonda até a espera mudar (terminou, travado ou teto de 60 min) e repete as palavras dela ("recomeçou do zero", nunca "voltou a andar"); a sessão não encerra o turno sem agente dela em voo |
-| `process/sprint-run-session.md` (novo) · `process/sm-modes.md` (novo) · `commands/sm.md` | abertura do `sprint run` · tabela dos modos | A sessão abre pelo cartão (3,9 mil caracteres) e consulta o roteiro só por seção; o `/sm`, enviado inteiro a cada chamada, aponta o cartão e o arquivo dos modos |
-| `agents/task-runner.md` | Dev interrompido | Interrupção do dev é queda de ambiente (`done -Result env`); a linha diz "dev interrompido", nunca "disparo interrompido" |
-| `process/working-rules.md` R29 · `working-rules-index.md` · `templates/retrospective.md` | linha `SESSÃO:` | O teto que vira achado é o `run.sessionContextCap`, padrão 100 mil (era 150 mil) |
-| `rituals/team-update.md` §7r · `rituals/team-init.md` §4a · `how-to.md` | conversa enxuta | Oferta, com formulário, de tirar das conversas do projeto o que o time não usa; desfaz com `-Off` |
-
-**Por quê:** na T-100, o dev morreu sem SubagentStop quando a tampa abriu (07:53), o registro o contou vivo e segurou o executor "aguardando filho"; o watcher voltou "vivo" às 08:01 lendo a 2ª rodada da suíte, recomeçada depois da suspensão, como a 1ª voltando a andar; a sessão encerrou o turno e ninguém rodou o `next` quando o verify terminou (08:24). Do lado do custo, a sessão do sprint lia 70 mil caracteres de roteiro ao abrir e passava 72% das chamadas acima de 100 mil tokens, onde o Haiku cobra 5×.
 
 ---
