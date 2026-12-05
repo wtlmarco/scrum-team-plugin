@@ -8,12 +8,14 @@
 #                     -Consulted "<§7 N | D-k | S7-I3 | none>" -Text "<o impasse numa frase>"
 #                     [-Detail ..] [-NewFact ..] [-From <id>] [-Distinct ..] [-Quote ..] [-Gate ..] [-Path <arquivo>]
 #   impasse.ps1 close -Id <id> -Summary "<a decisão em frase simples>" -Ref "<arquivo>#<âncora>" [-Allow "<cmd>;<cmd>"]
+#   impasse.ps1 ladder -Summary "<o que o degrau 1 concluiu>" [-Type <tipo que sobe> -Detail "<o que muda para o usuário>"]
+#                      [-Text "<a pergunta em linguagem simples>"] [-Ref "<arquivo>"]   (v3.68.2: a rota em espera passa a ready)
 #   impasse.ps1 owner -Path <arquivo>
 #   impasse.ps1 list [-Trail S7|B-002] [-Format plain|review]
 # Exit 0 · 2 = erro de uso ou evidência que falta · 3 = já decidido (ou em andamento) — aplique a decisão mostrada.
 
 param(
-    [Parameter(Position = 0, Mandatory = $true)][ValidateSet('raise', 'close', 'owner', 'list')][string]$Action,
+    [Parameter(Position = 0, Mandatory = $true)][ValidateSet('raise', 'close', 'owner', 'list', 'ladder')][string]$Action,
     [string]$Type = '',
     [string]$Part = '',
     [string]$Subject = '',
@@ -118,6 +120,50 @@ if ($Action -eq 'close') {
     Update-Board $tr
     Out "impasse close: $Id fechado — $($Summary.Trim()) ($($Ref.Trim())). Registrado em $($tr.Rel)/team-decisions.jsonl; o kanban mostra na seção Decisões do time."
     foreach ($c in $allowSession) { Out "  autorizado pela decisão ${Id}: a sessão roda agora ``$c`` (instalação, rede ou envio não vão ao papel nem a runCommands — G14)." }
+    exit 0
+}
+
+# ---------- ladder (v3.68.2, §1d) ----------
+# A rota que o run.ps1 ou o gate.ps1 gravou em espera (waitsFor ladder · po) só vira formulário com a conclusão do degrau 1.
+# F11 (garden S8, T-104): a causa do time (tipo never) não sobe pela conclusão "decisão do stakeholder" — só como um tipo que
+# sobe (accepted-risk, scope…), com o que muda para o usuário.
+if ($Action -eq 'ladder') {
+    $arp = Join-Path $tp '.ask-route'
+    $ar = Get-Marker $Root '.ask-route'
+    if (-not $ar -or -not $ar.PSObject.Properties['ready'] -or $ar.ready -ne $false) { Fail 'não há rota em espera (.team-project/.ask-route com ready: false) — o ladder só passa a ready a rota que o run.ps1 ou o gate.ps1 gravou esperando o degrau 1. Rode run.ps1 next.' }
+    $wf = [string]$ar.waitsFor
+    if ($wf -eq 'repair') { Fail 'a rota espera o reparo do alvo: ela passa a ready sozinha quando o target.ps1 -Repair falha. Rode o reparo.' }
+    if (-not $Summary.Trim()) { Fail 'ladder pede -Summary "<o que o par PO + Arquiteto (ou o PO) concluiu e por que não fechou>".' }
+    $trL = Get-ImpasseTrail $Root
+    $team = @()
+    if ($trL.Kind -eq 'sprint') {
+        $bi = Get-BlockInfo $trL.Dir
+        foreach ($id in @([regex]::Matches([string]$ar.task, $script:TaskIdRe) | ForEach-Object { $_.Value } | Select-Object -Unique)) {
+            if (-not $bi.ContainsKey($id) -or -not $bi[$id].Cause) { continue }
+            $bcL = Get-BlockCause $bi[$id].Cause $mx
+            if ($bcL -and $bcL.Reaches -eq 'never') { $team += [pscustomobject]@{ Id = $id; C = $bcL } }
+        }
+    }
+    $nt = $null
+    if ($Type) {
+        $nt = Get-ImpasseType $mx $Type
+        if (-not $nt -or -not (Test-ImpasseEscalates $nt) -or $nt.scriptOnly) { Fail "-Type '$Type' não é um tipo que sobe ao stakeholder pelo degrau 1 — use $((@($mx.Types) | Where-Object { (Test-ImpasseEscalates $_) -and -not $_.scriptOnly -and $_.type -ne 'stakeholder-request' } | ForEach-Object { $_.type }) -join ' · ')." }
+        if ([string]$nt.evidence -in 'detail', 'ladder' -and -not $Detail.Trim()) { Fail "o tipo '$($nt.type)' pede -Detail: $($nt.detailLabel)." }
+    }
+    if ($team.Count -and -not $nt) {
+        $lst = ($team | ForEach-Object { "$($_.Id): causa $($_.C.Cause) → $(Get-ImpasseOwnerName $_.C.Owner) ($($_.C.Label))" }) -join '; '
+        $plg = @($team | Where-Object { $_.C.Type.type -eq 'plugin-failure' -or $_.C.Cause -eq 'executor' })
+        Fail ("a rota tem causa do time, que não sobe ao stakeholder (matriz §1d): $lst. O dono resolve; " +
+            $(if ($plg.Count) { "a falha do plugin vai a .team-project/note.md como ocorrência ([plugin] no início do item) e a Task segue com o dono. " } else { '' }) +
+            "Se o time não tem como seguir e o que resta é conviver sem a prova ou mudar o que a parte entrega, passe o tipo que sobe: -Type accepted-risk -Detail ""<o que muda para o usuário>"" (ou scope, schedule).")
+    }
+    $concl = "$($Summary.Trim())$(if ($Ref) { " ($($Ref.Trim()))" })"
+    $plainQ = if ($Text.Trim()) { $Text.Trim() } elseif ($Detail.Trim()) { "$($Summary.Trim()) — $($Detail.Trim())" } else { $Summary.Trim() }
+    $nr = Set-AskRouteReady $Root $concl $(if ($nt) { [string]$nt.type } else { '' }) $plainQ
+    if (-not $nr) { Fail 'a rota não pôde ser gravada como ready (.team-project/.ask-route ilegível).' }
+    Update-Board $trL
+    Out "impasse ladder: a rota $([string]$nr.rota)$(if ($nr.task) { " ($([string]$nr.task))" }) passou a ready — conclusão do degrau 1 gravada no registro ($([string]$nr.impasse))."
+    Out "  $(Get-AskFormLine)"
     exit 0
 }
 

@@ -21,6 +21,17 @@
     "scenario": { "type": "proof", "label": "cenário", "sequence": ["quality-assurance", "developer"] },
     "executor": { "type": "proof", "label": "executor do plugin", "sequence": ["quality-assurance"] }
   },
+  "blockCauses": {
+    "environment": { "type": "environment", "label": "o ambiente de teste (alvo, máquina, serviço) que o reparo não trouxe de volta" },
+    "ceiling": { "type": "technical", "label": "o comando andava e chegou ao teto de tempo do projeto" },
+    "executor": { "type": "proof", "label": "o executor de prova do plugin (toque, leitura de tela)" },
+    "plugin": { "type": "plugin-failure", "label": "script, modelo ou permissão do plugin" },
+    "design": { "type": "technical", "label": "decisão técnica que o plano não cobre" },
+    "requirement": { "type": "product-gap", "label": "regra de produto que muda o que o usuário vê" },
+    "outside": { "type": "blocked", "label": "fora da Task: teste vermelho de outra parte, premissa, ordem da fila" },
+    "starting-state": { "type": "starting-state", "label": "o estado de partida do app no aparelho" },
+    "target-configuration": { "type": "target-configuration", "label": "a configuração do aparelho de teste ou do build de debug" }
+  },
   "roles": {
     "product-owner": { "command": "/po", "short": "o PO" },
     "user-experience": { "command": "/ux", "short": "o UX" },

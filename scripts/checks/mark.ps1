@@ -10,6 +10,12 @@
 #   -Reason (v3.53.6, sprint 5 do garden, item 9; só com -To blocked): grava a linha em "Bloqueios e riscos abertos" (kanban.md,
 #        ou o quadro antigo) com o motivo na Natureza e o degrau nomeado. "prova no alvo pendente — <motivo>" é a etiqueta que o
 #        run.ps1 next lê para reabrir a Task quando o alvo voltar; ao sair de 🔴, a linha vira "prova no alvo retomada em <data>".
+#   -Cause (v3.68.2, garden S8; com -Reason): a causa do bloqueio, da matriz de impasses §1c (environment · ceiling · executor
+#        · plugin · design · requirement · outside · starting-state · target-configuration). Ela dá o dono e a subida (Degrau e
+#        Quem), e a coluna Degrau grava "causa <c> · v<versão do plugin>" — o portão leva a Task ao dono da causa e o run.ps1
+#        next a reabre uma vez depois de uma atualização. Sem -Cause, só os motivos com etiqueta do script ("prova no alvo
+#        pendente", "estado de partida", "configuração do alvo"); antes, "ambiente" no texto bastava para o stakeholder ser o
+#        dono, e cinco Tasks de prazo de suíte subiram a ele como ambiente.
 #   -Reopen (v3.64.2, sprint 6 do projeto piloto, Q-S6e): obrigatório para tirar a Task de 🔴, salvo as duas reaberturas
 #        que já têm dono ("prova no alvo pendente", que o run.ps1 next reabre, e "estado de partida", que volta a 🟪):
 #        · resume — retoma como está: o stakeholder reparou fora do repositório (máquina, emulador, configuração dele) ou o
@@ -28,6 +34,7 @@ param(
     [Parameter(Mandatory = $true)][string]$To,
     [string]$By = '',
     [string]$Reason = '',
+    [string]$Cause = '',
     [ValidateSet('', 'resume', 'replan')][string]$Reopen = '',
     [string]$Decision = '',
     [string]$Root = (Get-Location).Path
@@ -66,6 +73,21 @@ try {
     $target = if ($byName.ContainsKey($t.ToLowerInvariant())) { $byName[$t.ToLowerInvariant()] } elseif ($marks -contains $t) { $t } else { $null }
     if (-not $target) { [Console]::Error.WriteLine("mark: -To '$To' desconhecido — use todo, plan, build, qa ou blocked."); exit 2 }
     if ($Reason -and $target -ne $red) { [Console]::Error.WriteLine('mark: -Reason só vale com -To blocked (é a linha de Bloqueios da Task).'); exit 2 }
+    if ($Cause -and -not $Reason) { [Console]::Error.WriteLine('mark: -Cause vai com -Reason (é a causa da linha de Bloqueios).'); exit 2 }
+    # v3.68.2: a causa do bloqueio é campo (matriz §1c), não palavra no motivo.
+    $bc = $null
+    if ($Reason -and -not $supersede) {
+        $mxB = Get-ImpasseMatrix $Root
+        $cz = $Cause.Trim().ToLowerInvariant()
+        if (-not $cz) {
+            if ($Reason.IndexOf($script:TargetPendingTag, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $cz = 'environment' }
+            elseif ($Reason -match '(?i)estado de partida') { $cz = 'starting-state' }
+            elseif ($Reason -match '(?i)configura[cç][aã]o do alvo') { $cz = 'target-configuration' }
+        }
+        if (-not $cz) { [Console]::Error.WriteLine("mark: -To blocked -Reason pede -Cause <causa> — $((Get-BlockCauseNames $mxB) -join ' · ') (roles/scrum-master/process/impasse-matrix.md §1c). A causa diz quem destrava; a palavra no motivo não. Nada gravado."); exit 2 }
+        $bc = Get-BlockCause $cz $mxB
+        if (-not $bc) { [Console]::Error.WriteLine("mark: -Cause '$Cause' desconhecida — use $((Get-BlockCauseNames $mxB) -join ' · ') (impasse-matrix.md §1c). Nada gravado."); exit 2 }
+    }
     if (-not $By) { $By = if ($target -in $E.Plan, $E.Build) { 'dev' } elseif ($target -eq $E.QA) { 'QA' } else { 'SM' } }
 
     $tp = Join-Path $Root '.team-project'
@@ -152,7 +174,10 @@ try {
         [Console]::Out.WriteLine("mark: $Task $from → retirada (substituída: $dec) · a estimativa ($est) saiu do restante; a Review a lista à parte (nem ✅ nem pendente)")
         return
     }
-    if ($from -eq $target) { [Console]::Error.WriteLine("mark: $Task já está $target."); exit 2 }
+    # v3.68.2: a Task já em 🔴 com -Reason ganha a linha nova em Bloqueios (outra causa, outro dono) — o marcador, a Série e o
+    # Registro não mudam. É a saída do dono da causa quando a decisão não é do time (-Cause outside → degrau 1).
+    $recause = ($from -eq $target) -and ($target -eq $red) -and [bool]$Reason
+    if ($from -eq $target -and -not $recause) { [Console]::Error.WriteLine("mark: $Task já está $target."); exit 2 }
     # v3.64.2: sair de 🔴 diz como — retomar como está ou replanejar com o Arquiteto antes do dev.
     $replanWhy = ''
     if ($from -eq $red -and $target -ne $red) {
@@ -169,8 +194,10 @@ try {
             if (-not $byGiven) { $By = 'Arquiteto · replanejar' }
         }
     }
-    $ix = $bl[$row].IndexOf($from)
-    $bl[$row] = $bl[$row].Substring(0, $ix) + $target + $bl[$row].Substring($ix + $from.Length)
+    if (-not $recause) {
+        $ix = $bl[$row].IndexOf($from)
+        $bl[$row] = $bl[$row].Substring(0, $ix) + $target + $bl[$row].Substring($ix + $from.Length)
+    }
 
     # 2 · Série do burndown: a composição recontada, a estimativa e as Tasks restantes como estavam (R24 — só o ✅ baixa)
     $bdText = Read-Text $bdPath; $bnl = if ($bdText.Contains("`r`n")) { "`r`n" } else { "`n" }
@@ -191,13 +218,14 @@ try {
         if ($mk -eq $from) { $v = [Math]::Max(0, $v - 1) } elseif ($mk -eq $target) { $v++ }
         $cells += "$v"
     }
-    $lines.Insert($se + 1, '| ' + ($cells -join ' | ') + ' |')
+    if (-not $recause) { $lines.Insert($se + 1, '| ' + ($cells -join ' | ') + ' |') }
 
     # 3 · Registro de transições: no burndown; quadro anterior à v3.44.1 o tem no sprint-backlog.md
     $regRow = "| $Task | $from → $target | $now | $By · sessão (``mark.ps1``)$(if ($roundRef) { " · após a rodada $roundRef" }) |"
     $where = Split-Path $bdPath -Leaf
     $re = Get-TableEnd $lines '^##\s+Registro de transi'
-    if ($re -ge 0) { $lines.Insert($re + 1, $regRow) }
+    if ($recause) { }
+    elseif ($re -ge 0) { $lines.Insert($re + 1, $regRow) }
     else {
         $rb = Get-TableEnd $bl '^##\s+Registro de transi'
         if ($rb -lt 0) { [Console]::Error.WriteLine('mark: nem o burndown nem o Sprint Backlog têm tabela no "## Registro de transições".'); exit 2 }
@@ -215,17 +243,28 @@ try {
             $hd = @(Split-Row $tl[$hs] | ForEach-Object { Clean-Cell $_ })
             $k = 0; for ($i = $hs + 1; $i -le $be; $i++) { $c0 = Clean-Cell (Split-Row $tl[$i])[0]; if ($c0 -match '^\d+$' -and [int]$c0 -gt $k) { $k = [int]$c0 } }
             $day = Get-Date -Format 'yyyy-MM-dd'; $why = (($Reason -replace '\|', '/') -replace '\s+', ' ').Trim()
-            $envy = $why -match '(?i)alvo|ambiente|emulador|aparelho|estado de partida'
-            $startSt = $why -match '(?i)estado de partida'   # v3.54.2: o next não reabre; o stakeholder decide
+            # v3.68.2 (F3): o dono e o degrau vêm da causa (matriz §1c), não de palavra-chave no motivo.
+            $startSt = $bc.Cause -eq 'starting-state'   # v3.54.2: o next não reabre; o stakeholder decide
             # v3.64.1 (sprint 6 do projeto piloto, Q-S6e): o next só reabre sozinho a linha com a etiqueta da prova no alvo
             # pendente (Get-TargetPendingIds). "ambiente: suíte Karma…" levava a promessa e ficava em 🔴 para sempre — e o alvo
             # responder não prova que o Karma roda.
             $tpTag = $why.IndexOf($script:TargetPendingTag, [StringComparison]::OrdinalIgnoreCase) -ge 0
+            $ver = Get-PluginVersion
+            $mkC = "causa $($bc.Cause)$(if ($ver) { " · v$ver" })"
+            $own = Get-ImpasseOwnerName $bc.Owner
+            $deg = switch ($bc.Reaches) { 'direct' { "escalado ao stakeholder em $day" } 'afterLadder' { "par PO+Arquiteto desde $day" } default { "$own desde $day" } }
+            $quem = if ($startSt) { 'stakeholder (estado de partida do app: baseline ou cenário) — reabre com mark.ps1 -To qa' }
+                elseif ($tpTag) { 'stakeholder (ambiente) — o run.ps1 next reabre quando o alvo responder' }
+                elseif ($bc.Reaches -eq 'direct') { "stakeholder ($($bc.Label)) — reparo fora do repositório: mark.ps1 -To build -Reopen resume; decisão que muda o plano: -Reopen replan -Decision `"…`" (Arquiteto antes do dev)" }
+                elseif ($bc.Reaches -eq 'afterLadder') { 'PO + Arquiteto' }
+                else { "$own ($($bc.Label)) — o run.ps1 next o aciona; não sobe ao stakeholder" }
             $cells = @(foreach ($h in $hd) {
                 if ($h -eq '#') { "$($k + 1)" } elseif ($h -match '(?i)^Task') { $Task } elseif ($h -match '(?i)Natureza') { $why }
-                elseif ($h -match '(?i)Degrau') { if ($envy) { "escalado ao stakeholder em $day" } else { "par PO+Arquiteto desde $day" } }
-                elseif ($h -match '(?i)Quem') { if ($startSt) { 'stakeholder (estado de partida do app: baseline ou cenário) — reabre com mark.ps1 -To qa' } elseif ($tpTag) { 'stakeholder (ambiente) — o run.ps1 next reabre quando o alvo responder' } elseif ($envy) { 'stakeholder (ambiente) — reparo fora do repositório: mark.ps1 -To build -Reopen resume; decisão que muda o plano: -Reopen replan -Decision "…" (Arquiteto antes do dev)' } else { 'PO + Arquiteto' } }
+                elseif ($h -match '(?i)Degrau') { "$deg · $mkC" }
+                elseif ($h -match '(?i)Quem') { $quem }
                 elseif ($h -match '(?i)Desde') { $day } else { '' } })
+            # sem a coluna Degrau (quadro antigo), a causa vai no fim da Natureza
+            if (-not @($hd | Where-Object { $_ -match '(?i)Degrau' }).Count) { for ($ci2 = 0; $ci2 -lt $hd.Count; $ci2++) { if ($hd[$ci2] -match '(?i)Natureza') { $cells[$ci2] = "$why ($mkC)" } } }
             $tl.Insert($be + 1, '| ' + ($cells -join ' | ') + ' |')
             $blkTxt = "; Bloqueios: linha $($k + 1) em $bw"
         } else { $blkTxt = '; sem tabela "Bloqueios e riscos abertos" no kanban.md nem no quadro — grave a linha à mão' }
@@ -249,7 +288,8 @@ try {
     [System.IO.File]::WriteAllText($bdPath, ($lines -join $bnl), $utf8)
     if ($sepChart) { [System.IO.File]::WriteAllText($chartPath, ($kLines -join $knl), $utf8) }
     if ($recFs) { Exit-FileLock $recFs $bdPath }
-    [Console]::Out.WriteLine("mark: $Task $from → $target · quadro, Série e Registro gravados (Registro em $where; por quem: $By)$blkTxt")
+    if ($recause) { [Console]::Out.WriteLine("mark: $Task segue $target · nova causa ($($bc.Cause) → $(if ($bc.Reaches -eq 'afterLadder') { 'PO + Arquiteto (degrau 1)' } else { Get-ImpasseOwnerName $bc.Owner }))$blkTxt") }
+    else { [Console]::Out.WriteLine("mark: $Task $from → $target · quadro, Série e Registro gravados (Registro em $where; por quem: $By)$blkTxt") }
     if ($Reopen -eq 'replan') {
         $rpf = Join-Path $S "handoff/$Task-replan.md"
         New-Item -ItemType Directory -Force (Split-Path $rpf) | Out-Null

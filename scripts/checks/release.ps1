@@ -123,7 +123,7 @@ try {
         foreach ($k in $mrows.Keys) { if (-not $jtypes.ContainsKey($k)) { $ibad += "tipo '$k' na matriz e não no JSON" } }
         # §1a causas e §1b papéis (etapa 2): iguais no JSON; o tipo de cada causa existe e o dono dele tem papel em §1b.
         $cSec = [regex]::Match($imText, '(?ms)^### 1a\..*?(?=^### 1b\.|^## 2\.)').Value
-        $rSec = [regex]::Match($imText, '(?ms)^### 1b\..*?(?=^## 2\.)').Value
+        $rSec = [regex]::Match($imText, '(?ms)^### 1b\..*?(?=^### 1c\.|^## 2\.)').Value
         $mCauses = @{}; foreach ($ln in ($cSec -split "`r?`n")) { $cm = [regex]::Match($ln, '^\|\s*`([a-z-]+)`\s*\|\s*`([a-z-]+)`\s*\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|'); if ($cm.Success) { $sq = (@([regex]::Matches($cm.Groups[4].Value, '`([a-z-]+)`') | ForEach-Object { $_.Groups[1].Value }) -join '>'); $mCauses[$cm.Groups[1].Value] = "$($cm.Groups[2].Value)|$($cm.Groups[3].Value)|$sq" } }
         $mRoles = @{}; foreach ($ln in ($rSec -split "`r?`n")) { $rm = [regex]::Match($ln, '^\|\s*`([a-z-]+)`\s*\|\s*`([^`]+)`\s*\|\s*([^|]+?)\s*\|'); if ($rm.Success) { $mRoles[$rm.Groups[1].Value] = "$($rm.Groups[2].Value)|$($rm.Groups[3].Value)" } }
         $jCauses = @{}; if ($ij.causes) { foreach ($pp in $ij.causes.PSObject.Properties) { $jCauses[$pp.Name] = "$([string]$pp.Value.type)|$([string]$pp.Value.label)|$((@($pp.Value.sequence) | Where-Object { $_ }) -join '>')" } }
@@ -137,12 +137,25 @@ try {
             if (-not $jtypes.ContainsKey($ct)) { $ibad += "causa '$k' aponta o tipo '$ct', que não existe" }
             elseif (-not $jRoles.ContainsKey([string]$jtypes[$ct].owner)) { $ibad += "causa '$k': o dono '$($jtypes[$ct].owner)' do tipo '$ct' sem papel em §1b" }
         }
+        # v3.68.2 · §1c causas do bloqueio: iguais no JSON e na matriz; o tipo de cada uma existe.
+        $bSec = [regex]::Match($imText, '(?ms)^### 1c\..*?(?=^### 1d\.|^## 2\.)').Value
+        $mB = @{}; foreach ($ln in ($bSec -split "`r?`n")) { $bm = [regex]::Match($ln, '^\|\s*`([a-z-]+)`\s*\|\s*`([a-z-]+)`\s*\|\s*([^|]+?)\s*\|'); if ($bm.Success) { $mB[$bm.Groups[1].Value] = "$($bm.Groups[2].Value)|$($bm.Groups[3].Value)" } }
+        $jB = @{}; if ($ij.blockCauses) { foreach ($pp in $ij.blockCauses.PSObject.Properties) { $jB[$pp.Name] = "$([string]$pp.Value.type)|$([string]$pp.Value.label)" } }
+        foreach ($k in $jB.Keys) { if (-not $mB.ContainsKey($k)) { $ibad += "causa de bloqueio '$k' no JSON e não na matriz §1c" } elseif ($mB[$k] -ne $jB[$k]) { $ibad += "causa de bloqueio '${k}': '$($jB[$k])' no JSON × '$($mB[$k])' na matriz" }; if (-not $jtypes.ContainsKey(($jB[$k] -split '\|')[0])) { $ibad += "causa de bloqueio '$k' aponta um tipo que não existe" } }
+        foreach ($k in $mB.Keys) { if (-not $jB.ContainsKey($k)) { $ibad += "causa de bloqueio '$k' na matriz §1c e não no JSON" } }
         $known = @{}; foreach ($t in @($ij.types)) { $known[[string]$t.type] = 1; foreach ($l in @($t.legacyRoutes)) { $known[[string]$l] = 1 } }
         $routes = @{}
+        # v3.68.2 (F1 · F4): a rota de tipo afterLadder (bloqueio, gap-produto) gravada por script leva -WaitsFor (espera o
+        # degrau) ou -Evidence (o degrau já aconteceu) — sem um dos dois, ela subia ao stakeholder sem o degrau 1.
+        $ladderR = @{}; foreach ($t in @($ij.types | Where-Object { [string]$_.reachesStakeholder -eq 'afterLadder' })) { foreach ($l in @($t.legacyRoutes)) { $ladderR[[string]$l] = 1 }; $ladderR[[string]$t.type] = 1 }
         $scDir = Join-Path $Root 'scripts/checks'
         foreach ($sf in @(if (Test-Path -LiteralPath $scDir) { Get-ChildItem -LiteralPath $scDir -Filter '*.ps1' -File })) {
-            foreach ($mm in [regex]::Matches((Read-Text $sf.FullName), 'Set-AskRoute\s+\$Root\s+(\$\(if[^\r\n]*?\}\s*\)|''[^'']*'')')) {
-                foreach ($q in [regex]::Matches($mm.Groups[1].Value, "'([a-z-]*)'")) { $v = $q.Groups[1].Value; if ($v) { $routes[$v] = $sf.Name } }
+            foreach ($mm in [regex]::Matches((Read-Text $sf.FullName), 'Set-AskRoute\s+\$Root\s+(\$\(if[^\r\n]*?\}\s*\)|''[^'']*'')([^\r\n]*)')) {
+                foreach ($q in [regex]::Matches($mm.Groups[1].Value, "'([a-z-]*)'")) {
+                    $v = $q.Groups[1].Value; if (-not $v) { continue }
+                    $routes[$v] = $sf.Name
+                    if ($ladderR.ContainsKey($v) -and $mm.Groups[2].Value -notmatch '-WaitsFor\s|-Evidence\s') { $ibad += "rota '$v' ($($sf.Name)) de tipo afterLadder sem -WaitsFor nem -Evidence (matriz §1d)" }
+                }
             }
         }
         foreach ($rt in $routes.Keys) { if (-not $known.ContainsKey($rt)) { $ibad += "rota '$rt' ($($routes[$rt])) sem tipo na matriz" } }
