@@ -163,14 +163,15 @@ try {
         if (-not $cfg) { [Console]::Error.WriteLine('target: guards.json sem targets.web'); exit 2 }
         . (Join-Path $PSScriptRoot 'targets/web.ps1'); $init = Initialize-Web $cfg $Root; $health = { Test-WebHealth }; $fix = { Repair-Web }
     }
-    if ($init) { [Console]::Out.WriteLine("target ${Target}: FALHA DE AMBIENTE — $init"); exit 4 }
+    if ($init) { [Console]::Out.WriteLine("target ${Target}: FALHA DE AMBIENTE — $init"); if ($Repair) { Set-AskRouteRepairFailed $Root $init }; exit 4 }
     $lock = Enter-TargetLock $Root $Target "target.ps1 $Target"
     if ($lock) { [Console]::Out.WriteLine("target ${Target}: FALHA DE AMBIENTE — $lock"); exit 4 }
     try {
         $h = & $health
         if ($h -and $Repair) { [Console]::Out.WriteLine("target ${Target}: $h — tentando o reparo"); $h = & $fix }
     } finally { Exit-TargetLock $Root }
-    if ($h) { [Console]::Out.WriteLine("target ${Target}: FALHA DE AMBIENTE — $h" + $(if (-not $Repair) { ' (rode com -Repair para tentar consertar)' } else { '' })); exit 4 }
+    # v3.68.2 (§1d): o reparo que falhou libera a rota de ambiente que esperava por ele (o formulário só agora).
+    if ($h) { [Console]::Out.WriteLine("target ${Target}: FALHA DE AMBIENTE — $h" + $(if (-not $Repair) { ' (rode com -Repair para tentar consertar)' } else { '' })); if ($Repair) { Set-AskRouteRepairFailed $Root $h }; exit 4 }
     [Console]::Out.WriteLine("target ${Target}: pronto")
     exit 0
 } catch {

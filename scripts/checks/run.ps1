@@ -339,7 +339,7 @@ function Save-EnvDiagState($T, [string]$S, $St) {
 # diagnóstico só com AMBIENTE × PROVA e o vaivém direto ao stakeholder.
 function Write-ToolingRoute($T, [string]$S, [string]$n, [string]$What, [string]$Ref, [string]$Src) {
     $w = (($What -replace '["|]', "'") -replace '\s+', ' ').Trim(); if ($w.Length -gt 240) { $w = $w.Substring(0, 240) + '…' }
-    Set-AskRoute $Root ''
+    Set-AskRoute $Root '' -Because 'ferramenta do projeto: o Arquiteto corrige no plano'
     Add-RunLog $S $n $T.Id "ferramenta do projeto ($w) → /arc question corrige no plano; sem reparo do alvo e sem queda; depois dev novo" $Src $Ref
     Out "run: $($T.Id) — FERRAMENTA DO PROJETO: $w. O alvo está de pé: não é ambiente (o reparo não resolve) nem defeito do app; é o script do projeto. Sem reparo e sem formulário (v3.67.10):"
     Out "  $(Get-AgentLine 'architect')"
@@ -613,7 +613,7 @@ function Invoke-ProveByTest($T, [string]$Because, [string]$By) {
     }
     if ($T.Mark -eq $redMk) { $mo = Set-Mark $T.Id 'build' 'SM (prova por teste)' 'resume'; if ($mo) { $lines += $mo } }   # o script já aplicou a decisão no plano
     Add-RunLog $S $n $T.Id "prova por teste: $(if ($ids.Count) { ($ids -join ', ') + ' (teste)' } else { 'nenhum cenário de tela' }); a conferência no aparelho vai à validação do sprint" "$Because — decidido por $By" "sprints/$n/device-pending.md"
-    Set-AskRoute $Root ''
+    Set-AskRoute $Root '' -Because 'decidido: a Task se prova por teste (run.ps1 prove)'
     return $lines
 }
 # Coluna Cenários do quadro, só na linha da Task: cada id de $Ids sem "(teste)" ganha o sufixo. $true se mudou o arquivo.
@@ -1225,7 +1225,7 @@ try {
                 if ($rl.Freed) { $relNote = $rl.Text } elseif ($rl.Text -match 'em uso') { $relNote = "emulador mantido — $($rl.Text)" }
             }
         }
-        Set-AskRoute $Root ''   # v3.58.3 (G24): dev em voo — a rota ao stakeholder que havia já foi decidida ou superada
+        Set-AskRoute $Root '' -Because 'o dev começou de novo (run.ps1 start)'   # v3.58.3 (G24): dev em voo — a rota ao stakeholder que havia já foi decidida ou superada
         # v3.64.0 (item 6 B): antes do retrato dos alheios, o pendente que é do escopo de OUTRA Task aberta vai num checkpoint dela
         # (no piloto, os arquivos da T-090 parada travaram a T-093). O que não tem dono nenhum fica como aviso e no run-log, uma
         # vez por Task: commit como chore, apagar, ou guards.json → treeIgnore.
@@ -1408,7 +1408,8 @@ try {
             Out "  sequência deste 🔺 GAP (matriz de impasses, §1a; a G7 a confere): $(@($gSeq | ForEach-Object { $_ }) -join ' → ') (e o operator, que mede)"
             if ($gOwn -and $gOwn.Role -ne 'architect') {
                 $o = @($gOwn.Role, $gOwn.Command, $gOwn.Label.ToUpperInvariant(), $gOwn.Short); $gline = if ($gl.Count) { $gl[0] -replace '^[#>*\-\s]+', '' } else { 'GAP no relatório do dev' }
-                if ($nat -eq 'requirement') { Set-AskRoute $Root 'gap-produto' $T.Id $gline }
+                # v3.68.2 (F4): a rota espera o PO — o que ele subir em STAKEHOLDER: passa a ready pelo impasse.ps1 ladder.
+                if ($nat -eq 'requirement') { Set-AskRoute $Root 'gap-produto' $T.Id $gline -WaitsFor 'po'; Out "  o PO devolveu STAKEHOLDER: <pergunta> → $plugin/impasse.ps1 ladder -Summary `"<o que o PO subiu>`" -Text `"<a pergunta em linguagem simples>`" e só então o formulário (a G24 recusa antes)" }
                 Add-RunLog $S $n $T.Id "🔺 GAP [$nat · $natSrc] → $($o[1]) em instância nova$(if ($nat -ne 'scenario') { '; o Arquiteto registra a decisão no plano (parecer curto)' }); o dev volta pelo start" $gline "sprints/$n/delivery/$($T.Id).md"
                 Out "run: $($T.Id) com 🔺 GAP de causa $($o[2]) — quem decide é $($o[3]), não o Arquiteto (v3.63.0):"
                 Out "  $(Get-AgentLine $o[0])"
@@ -1461,7 +1462,7 @@ try {
                 Set-AskRoute $Root 'configuracao-do-alvo' $T.Id $cS
                 Add-RunLog $S $n $T.Id "accept: configuração do alvo ($cS) → 🔴 sem reparo nem reabertura automática; decisão do stakeholder" 'configuration no result.json do accept' "accept/$n/$($T.Id)/result.md"
                 Out "run: $($T.Id) — o accept parou na CONFIGURAÇÃO DO ALVO: $cS. Não é defeito do código, nem queda do alvo, nem decisão do Arquiteto: o reparo não resolve e o dev não depura."
-                Out "  1. $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"configuração do alvo — $cS`""
+                Out "  1. $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"configuração do alvo — $cS`" -Cause target-configuration"
                 Out "  2. devolva `"$($T.Id) 🔴 bloqueada: configuração do alvo · a fila segue`". A sessão leva ao stakeholder num formulário (R22) a correção que a mensagem aponta (guards.json → targets.android, ou o build de debug do app — são dele); corrigido, mark.ps1 -Task $($T.Id) -To qa -Reopen resume e o accept pelo operator."
                 exit 0
             }
@@ -1491,7 +1492,7 @@ try {
                 Set-AskRoute $Root 'estado-de-partida' $T.Id $stS
                 Add-RunLog $S $n $T.Id "accept parado no estado de partida ($stS) → 🔴 sem reabertura automática; decisão do stakeholder" 'startState no result.json do accept (2 primeiros cenários na mesma tela, nenhum passou)' "accept/$n/$($T.Id)/result.md"
                 Out "run: $($T.Id) — o accept parou no ESTADO DE PARTIDA: $stS. Não é defeito do código nem queda do alvo: o reparo do emulador não muda a tela de partida e o dev não depura. Nenhum papel caro é chamado."
-                Out "  1. $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"estado de partida — $stS`" (sem a etiqueta da prova pendente: o run.ps1 next não a reabre sozinho)"
+                Out "  1. $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"estado de partida — $stS`" -Cause starting-state (sem a etiqueta da prova pendente: o run.ps1 next não a reabre sozinho)"
                 Out "  2. devolva `"$($T.Id) 🔴 bloqueada: estado de partida · a fila segue`". A sessão leva ao stakeholder num formulário (R22), com a captura $(if ($shS) { $shS } else { "de accept/$n/$($T.Id)/shots/" }): declarar o estado de partida (guards.json → targets.android.baseline = o nome de uma massa de targets.android.seeds) ou o QA ajustar o cenário; depois mark.ps1 -Task $($T.Id) -To qa e o accept pelo operator. Decidido 'provar por teste': run.ps1 prove -Task $($T.Id) -By stakeholder -Because `"<motivo>`" (e ofereça gravar a política em guards.json → run.deviceProofFallback = `"teste`")."
                 exit 0
             }
@@ -1601,7 +1602,7 @@ try {
                         Add-AskRoutePlain "O teste no aparelho de $(Get-RunLabel $T.Id) parou várias vezes, e duas conferências dizem que a causa é o ambiente da máquina ($cz), não o app. Escolha: eu ajeito a máquina e o time retoma; ou a tarefa segue provada pelos testes automáticos e o aparelho fica para a revisão final."
                         Add-RunLog $S $n $T.Id "quedas repetidas, AMBIENTE pela 2ª vez ($cz) → 🔴 sem reabertura automática; decisão do stakeholder" 'diagnóstico AMBIENTE × PROVA (v3.65.14)' $edRel
                         Out "run: $($T.Id) — AMBIENTE pela 2ª vez nas quedas repetidas: $cz. Reparo e dev novo não resolveram; nenhum papel caro é chamado."
-                        Out "  1. $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"ambiente instável — $cz`" (sem a etiqueta da prova pendente: o next não a reabre sozinho)"
+                        Out "  1. $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"ambiente instável — $cz`" -Cause environment (sem a etiqueta da prova pendente: o next não a reabre sozinho)"
                         Out "  $(Get-AskFormLine)"
                         Out "  2. devolva `"$($T.Id) 🔴 bloqueada: ambiente instável · a fila segue`". A sessão leva ao stakeholder num formulário (R22) a escolha gravada em .ask-route → plain; ajeitado, mark.ps1 -Task $($T.Id) -To qa -Reopen resume; 'provar por teste': run.ps1 prove -Task $($T.Id) -By stakeholder -Because `"<motivo>`"."
                         exit 0
@@ -1631,16 +1632,16 @@ try {
             else { foreach ($nm in $names) { Out "  1. $plugin/target.ps1 -Target $nm -Repair" } }
             Out "  2. pronto → dev em instância NOVA: run.ps1 start -Task $($T.Id) (o relatório em delivery/ diz o que já foi feito; rode de novo o que falhou)"
             # v3.58.3 (G24): sem reparo, o bloqueio de ambiente vai ao stakeholder; com o reparo, o start apaga a rota.
-            Set-AskRoute $Root 'ambiente' $T.Id 'queda de ambiente; o formulário só se o reparo não resolver'
+            Set-AskRoute $Root 'ambiente' $T.Id 'queda de ambiente; o formulário só se o reparo não resolver' -WaitsFor 'repair'   # v3.68.2 (F4): a rota espera o reparo falhar (target.ps1 -Repair a libera)
             # v3.53.6 (sprint 5 do garden, item 9): o accept da Task parou por ambiente e o reparo falhou → 🔴 com "prova no alvo
             # pendente" em Bloqueios (mark.ps1 -Reason), nunca ✅ com "nenhum aplicável — emulador fora do ar". O next reabre.
             $aenv = ''; $arj = Join-Path ((Get-VerifyDir $Root $T.Id) -replace '[\\/]verify[\\/]', '/accept/') 'result.json'
             if (Test-Path -LiteralPath $arj) { try { $aenv = [string](Read-Text $arj | ConvertFrom-Json).environment } catch { } }
             if ($aenv -and $names.Count) {
                 $aenv = (($aenv -replace '["|]', "'") -replace '\s+', ' ').Trim(); if ($aenv.Length -gt 100) { $aenv = $aenv.Substring(0, 100) + '…' }
-                Out "  3. sem reparo → $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"$($script:TargetPendingTag) — $aenv`" (grava a linha em Bloqueios; o run.ps1 next reabre a Task em 🟪 e manda rodar o accept quando o alvo voltar). Não feche a Task sem a prova. Devolva `"$($T.Id) 🔴 bloqueada: $($script:TargetPendingTag) · a fila segue`""
+                Out "  3. sem reparo → $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"$($script:TargetPendingTag) — $aenv`" -Cause environment (grava a linha em Bloqueios; o run.ps1 next reabre a Task em 🟪 e manda rodar o accept quando o alvo voltar). Não feche a Task sem a prova. Devolva `"$($T.Id) 🔴 bloqueada: $($script:TargetPendingTag) · a fila segue`""
             } else {
-                Out "  3. sem reparo → $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"ambiente: <motivo>`" (grava a linha em Bloqueios, com a ação para o stakeholder); a fila segue"
+                Out "  3. sem reparo → $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"ambiente: <motivo>`" -Cause environment (grava a linha em Bloqueios, com a ação para o stakeholder); a fila segue"
             }
             exit 0
         }
@@ -1975,6 +1976,34 @@ try {
     $gapWait = @((Get-PackState).gaps.Keys)
     $defined = Get-Defined $Root
     $hasTargets = [bool](Get-TargetsConfig $Root)
+    # v3.68.2 (F7; garden S8, 05/12: seis Tasks paradas por causas que a v3.67.12 e a v3.68.0 já corrigiam continuaram em 🔴
+    # depois do /team update e subiram ao stakeholder): a Task que parou numa versão anterior do plugin (a coluna Degrau grava
+    # "causa … · v<versão>"; linha sem versão é anterior à v3.68.2) volta uma vez a 🟨, pelo cartão. Parada de novo, a linha nova
+    # leva a versão atual e ela não volta outra vez. A "prova no alvo pendente" tem a reabertura dela (o alvo de volta).
+    $curV = Get-PluginVersion
+    if ($curV) {
+        $biU = Get-BlockInfo $S
+        $reop = @()
+        foreach ($rt0 in @($tasks | Where-Object { $_.Mark -eq $redMk })) {
+            if (-not $biU.ContainsKey($rt0.Id)) { continue }
+            $bi0 = $biU[$rt0.Id]
+            if ($bi0.Why.IndexOf($script:TargetPendingTag, [StringComparison]::OrdinalIgnoreCase) -ge 0) { continue }
+            if (-not (Test-VersionBefore $bi0.Version $curV)) { continue }
+            $mo0 = Set-Mark $rt0.Id 'build' "run.ps1 next — versão nova do plugin (v$curV)" 'resume'
+            if ($mo0) {
+                $reop += $rt0.Id
+                Add-RunLog $S $n $rt0.Id "reaberta pela versão nova do plugin ($(if ($bi0.Version) { "v$($bi0.Version)" } else { 'antes da v3.68.2' }) → v$curV), uma vez; o executor retoma pelo cartão" (& { $x = ($bi0.Why -replace '\s+', ' ').Trim(); if ($x.Length -gt 200) { $x.Substring(0, 200) + '…' } else { $x } }) "sprints/$n/kanban.md"
+                Out "  $mo0 (parada numa versão anterior do plugin: retomada uma vez na v$curV)"
+            }
+        }
+        if ($reop.Count) {
+            $tasks = @(Get-SprintTasks $S)
+            $script:RunNews += "Retomei $(if ($reop.Count -eq 1) { 'uma parte que tinha parado' } else { "$($reop.Count) partes que tinham parado" }) antes da versão nova do time — a versão nova pode já resolver o que as parou; se pararem de novo, sigo pelo dono da causa. "
+        }
+    }
+    # v3.68.2 (F6; garden S8, pendência 234): a pendência que uma rota do run gravou na §7 vence quando as Tasks dela saem de 🔴.
+    $stale = @(Resolve-StalePendings $Root @($tasks | Where-Object { $_.Mark -eq $redMk } | ForEach-Object { [string]$_.Id }))
+    if ($stale.Count) { Out "  §7: pendência(s) $($stale -join ', ') vencida(s) — as Tasks delas saíram de 🔴 (v3.68.2)" }
     # v3.64.2: a decisão do stakeholder que muda o plano (mark.ps1 -Reopen replan) — o Arquiteto emenda antes de qualquer dev;
     # emendado e com o plan.ps1 verde, a Task vai a 🟨 e a fila segue (o executor retoma pelo cartão).
     foreach ($rt in @($tasks | Where-Object { $_.Mark -ne $E.Done -and $_.Mark -ne $redMk })) {
@@ -1997,10 +2026,11 @@ try {
                     $mt = Read-Text $rs.Marker
                     $seen = @([regex]::Matches($mt, '(?m)^- plan\.ps1 reprovou em \d{4}-\d{2}-\d{2} \d{2}:\d{2}: (.*)$') | Where-Object { $_.Groups[1].Value.Trim() -eq $sig }).Count
                     if ($seen) {
-                        Set-AskRoute $Root 'bloqueio' $rt.Id "plano emendado da $($rt.Id) reprova igual pela 2ª vez no plan.ps1"
+                        Set-AskRoute $Root 'bloqueio' $rt.Id "plano emendado da $($rt.Id) reprova igual pela 2ª vez no plan.ps1" -WaitsFor 'ladder'   # v3.68.2 (F4): o degrau 1 antes
                         Add-RunLog $S $n $rt.Id 'plano emendado reprovou igual pela 2ª vez no plan.ps1 → degrau 1 (PO + Arquiteto); sem outro Arquiteto igual' $sig "sprints/$n/handoff/$($rt.Id)-replan.md"
                         Out "PRÓXIMA AÇÃO: o plano emendado da $($rt.Id) reprovou IGUAL pela 2ª vez no plan.ps1 — degrau 1 (PO + Arquiteto decidem o que muda: o plano, a regra ou a Task); sem solução, formulário ao stakeholder (R22). Não dispare outro Arquiteto igual nem dev (v3.64.3)."
                         Out "  plan.ps1: $sig"
+                        Out "  sem solução no degrau 1: $plugin/impasse.ps1 ladder -Summary `"<o que o par concluiu>`" — só então o formulário (a G24 recusa antes, v3.68.2)"
                         Say "$(Get-RunLabel $rt.Id): o plano ajustado ainda não passa na conferência. O dono do produto e o arquiteto vão decidir; se não resolverem, trago a decisão para você."
                         exit 0
                     }
@@ -2024,7 +2054,7 @@ try {
             continue
         }
         if (-not $rs.Plan) { Out "  $($rt.Id): decisão para replanejar em $mRel, mas a Task não tem plano — o preparo da construção escreve o plano (o Arquiteto lê a decisão)"; continue }
-        Set-AskRoute $Root ''
+        Set-AskRoute $Root '' -Because 'o Arquiteto emenda o plano com a decisão'
         # v3.65.0 (A3-05): a 1ª reprovação do plano emendado fica no fim do marcador e o torna mais novo que o plano — o next
         # seguinte cai aqui. A reprovação (e a regra do tamanho com a construção começada) não pode sumir do prompt.
         $rej = @([regex]::Matches((Read-Text $rs.Marker), '(?m)^- plan\.ps1 reprovou em [^:]+:\d{2}: (.*)$') | ForEach-Object { $_.Groups[1].Value.Trim() }) | Select-Object -Last 1
@@ -2358,7 +2388,7 @@ try {
             Out "PRÓXIMA AÇÃO: esperar — a $($next.Id) já tem $agTxt. Não dispare outro executor nem dev: seriam duas instâncias no mesmo alvo. Dispare o watcher (abaixo) e encerre o turno; o aviso de volta do agente ou o do watcher reabre a sessão (se o agente é de outra sessão, a volta dele chega lá). Sem sinal de vida por 20 min, ou com a interrupção na transcrição dele, o registro deixa de valer e o next segue."
             Say "$(Get-RunLabel $next.Id) continua em construção; o time está trabalhando nela."
             # v3.53.5: o comando que o agente espera, com o sinal de vida (CPU, arquivo, POSSÍVEL TRAVAMENTO).
-            if ($wA) { Out "  espera: $($wA.Text)"; if ($wA.PSObject.Properties['NoProgress'] -and $wA.NoProgress) { Set-AskRoute $Root 'sem-avanco' $next.Id $wA.NoProgress; Out "  SEM AVANÇO: $($wA.NoProgress). O accept não vai passar assim: leve ao stakeholder (formulário) — encerrar o accept (ele decide) e preparar o estado de partida (targets.android.baseline) ou o cenário, ou seguir esperando." } }
+            if ($wA) { Out "  espera: $($wA.Text)"; if ($wA.PSObject.Properties['NoProgress'] -and $wA.NoProgress) { Set-AskRoute $Root 'sem-avanco' $next.Id $wA.NoProgress; Out "  SEM AVANÇO: $($wA.NoProgress). O accept não vai passar assim: leve ao stakeholder (formulário) — encerrar o accept (ele decide) e preparar o estado de partida (targets.android.baseline), ou seguir esperando. O cenário é da QA (/qa), sem formulário (v3.68.2)." } }
             Out (Get-WatcherLine "$(([string]$a.type) -replace '^.*:', '') $([string]$a.agent_id)")
             Set-NextVerdict $Root 'esperar' $next.Id "agente: $agTxt"
             exit 3
@@ -2374,7 +2404,7 @@ try {
             if ($wN.Pulse.Stalled -and -not $noProgN) { exit (Write-StallAction $next $S $n $wN) }
             Out "PRÓXIMA AÇÃO: esperar — a $($next.Id) ainda tem $($wN.Text) rodando (um dev esperava por ele). Não dispare executor nem dev: seriam dois na mesma Task e no mesmo alvo. Nenhum agente acompanha este comando: dispare o watcher (abaixo) e encerre o turno; rode run.ps1 next quando o aviso dele chegar."
             Say "$(Get-RunLabel $next.Id): esperando os testes ou a compilação terminarem."
-            if ($noProgN) { Set-AskRoute $Root 'sem-avanco' $next.Id $wN.NoProgress; Out "  SEM AVANÇO: $($wN.NoProgress). O accept não vai passar assim: leve ao stakeholder (formulário) — encerrar o accept (ele decide) e preparar o estado de partida (targets.android.baseline) ou o cenário, ou seguir esperando." }
+            if ($noProgN) { Set-AskRoute $Root 'sem-avanco' $next.Id $wN.NoProgress; Out "  SEM AVANÇO: $($wN.NoProgress). O accept não vai passar assim: leve ao stakeholder (formulário) — encerrar o accept (ele decide) e preparar o estado de partida (targets.android.baseline), ou seguir esperando. O cenário é da QA (/qa), sem formulário (v3.68.2)." }
             Out (Get-WatcherLine)
             Set-NextVerdict $Root 'esperar' $next.Id "comando: $($wN.Text)"
             exit 3
@@ -2399,7 +2429,7 @@ try {
         # v3.64.4: plano emendado depois do último relatório — o relatório é de antes da emenda; começar pelo done mediria o código velho.
         $replannedN = (Test-Path -LiteralPath $rdN) -and (-not (Test-Path -LiteralPath $dv) -or (Get-Item -LiteralPath $dv).LastWriteTime -le (Get-Item -LiteralPath $rdN).LastWriteTime)
         $resume = if ($replannedN) { " O plano foi emendado com a decisão do stakeholder depois do último relatório (.team-project/sprints/$n/handoff/$($next.Id)-replanned.md): comece por run.ps1 start — o dev em instância nova aplica a emenda pelo cartão. Não comece por run.ps1 done: o relatório que existe é de antes da emenda." } elseif ($cur -and (Test-Path -LiteralPath $dv)) { " A Task já está em $($next.Mark) com relatório em .team-project/sprints/$n/delivery/$($next.Id).md: se o dev voltou com a entrega, comece por run.ps1 done; se caiu no meio, run.ps1 start retoma pelo cartão." } else { '' }
-        Set-AskRoute $Root ''   # v3.58.3 (G24): a fila anda — nenhuma decisão do stakeholder pendente nesta rodada
+        Set-AskRoute $Root '' -Because 'a fila andou (uma Task ficou elegível)'   # v3.58.3 (G24): a fila anda — nenhuma decisão do stakeholder pendente nesta rodada
         Out "PRÓXIMA AÇÃO: construir $($next.Id) — $($next.Title) (executor de Task)"
         Say "Construindo $(Get-RunLabel $next.Id)."
         # v3.65.10 (item B): o alvo android sem APK local a instalar e conferir é dito, não calado.
@@ -2422,9 +2452,10 @@ try {
         Out "PRÓXIMA AÇÃO: nenhuma Task elegível — $(($open | ForEach-Object { "$($_.Id) espera $((& $blockers $_) -join ',')" }) -join '; '). Bloqueio sobe pelo degrau 1 (R22)."
         Say 'Nada pode avançar agora: o que falta depende de partes que estão paradas. O dono do produto e o arquiteto vão tentar destravar; se não conseguirem, trago a decisão para você.'
         # v3.58.3 (G24): fila esgotada — o formulário de bloqueio passa a caber, DEPOIS do par PO + Arquiteto (R25 c).
-        Set-AskRoute $Root 'bloqueio' (($open | ForEach-Object { [string]$_.Id }) -join ',') 'nenhuma Task elegível; formulário só com o degrau 1 (PO + Arquiteto) sem solução'
+        Set-AskRoute $Root 'bloqueio' (($open | ForEach-Object { [string]$_.Id }) -join ',') 'nenhuma Task elegível; formulário só com o degrau 1 (PO + Arquiteto) sem solução' -WaitsFor 'ladder'   # v3.68.2 (F4): a rota espera o impasse.ps1 ladder
         # v3.57.0 (item 6): diz por que — ciclo de espera (a Task espera a que a espera) e espera por Task que não está no quadro
         # (a mãe dividida em A/B, que nunca fecha) — em vez de deixar o Arquiteto descobrir relendo o .scn e os planos.
+        Out "  sem solução no degrau 1: $plugin/impasse.ps1 ladder -Summary `"<o que o par concluiu>`" — só então o formulário (a G24 recusa antes, v3.68.2)"
         $edgesW = @{}; foreach ($ot in $open) { $edgesW[[string]$ot.Id] = @(& $blockers $ot) }
         $cycW = @(Find-WaitCycle $edgesW)
         if ($cycW.Count) { Out "  CICLO de espera: $($cycW -join ' → ') — nenhuma delas pode começar. Quem desfaz é o par PO + Arquiteto: o '# aguarda' do .scn aponta para a Task que CRIA os nomes de teste (não para uma que também espera), ou a dependência sai do plano." }
@@ -2534,7 +2565,7 @@ try {
             $pend = @(@($cp.Arch | Where-Object { @($dc.arch_gaps) -contains $_ }) + @($cp.Req | Where-Object { $dc.base.ContainsKey($_) -and (Get-DocHash $_) -eq [string]$dc.base[$_] }))
             if ($pend.Count) {
                 if ($st.Mark -ne $redMk) {
-                    $mk = Invoke-Child 'mark.ps1' @('-Task', $st.Id, '-To', 'blocked', '-Reason', "SDD não aplicado na consolidação: $($pend -join ', ')", '-By', 'sessão (run.ps1 next — Task do SDD)', '-Root', $Root)
+                    $mk = Invoke-Child 'mark.ps1' @('-Task', $st.Id, '-To', 'blocked', '-Reason', "SDD não aplicado na consolidação: $($pend -join ', ')", '-Cause', 'outside', '-By', 'sessão (run.ps1 next — Task do SDD)', '-Root', $Root)
                     if ($mk.Code -eq 0) { Out "  $((($mk.Out -split "`r?`n") | Where-Object { $_ -match '^mark:' } | Select-Object -First 1))" }
                 }
                 $docGaps += "Task do SDD $($st.Id) com documento não aplicado: $($pend -join ', ')"

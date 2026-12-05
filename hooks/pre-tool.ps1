@@ -178,6 +178,26 @@ function Test-G24([object]$ToolInput) {
     if ($null -ne $ar) {
         $age = 999; try { $age = ((Get-Date) - [datetime]::ParseExact([string]$ar.at, 'yyyy-MM-dd HH:mm:ss', $null)).TotalHours } catch { }
         if ($age -lt 24) {
+            # v3.68.2 (F4 · F5, garden S8 05/12 14:24): a rota em espera (ready: false) ainda não é pergunta ao stakeholder — o
+            # reparo do alvo, o degrau 1 ou o PO vêm antes; e cada pergunta do formulário precisa da rota dela (no garden, a
+            # pendência 234, já vencida, saiu junto com a rota S8-I40, e a guarda só olhava a primeira pergunta).
+            if ($ar.PSObject.Properties['ready'] -and $ar.ready -eq $false) {
+                $wf = switch ([string]$ar.waitsFor) {
+                    'repair' { 'o reparo do alvo (target.ps1 -Target <alvo> -Repair): a pergunta só sai se ele falhar, e o próprio reparo libera a rota' }
+                    'ladder' { 'o degrau 1 (o par PO + Arquiteto, R25): a conclusão deles libera a rota com impasse.ps1 ladder -Summary "<o que concluíram>" — causa do time (técnica, prova, plugin) só sobe como -Type accepted-risk -Detail "<o que muda para o usuário>"' }
+                    'po' { 'o PO decidir o achado: o que ele subir libera a rota com impasse.ps1 ladder -Summary "<o que o PO subiu>"' }
+                    default { [string]$ar.waitsFor }
+                }
+                Deny 'G24' $q "R36 (matriz de impasses §1d): a rota '$([string]$ar.rota)'$(if ($ar.task) { " ($([string]$ar.task))" }) está em espera — falta $wf. Siga o que o run.ps1 next mandou (o disparo do dono) e rode o next de novo; o formulário passa quando a rota estiver pronta."
+            }
+            if ($ar.PSObject.Properties['prefix'] -and [string]$ar.prefix) {
+                $pfx = [string]$ar.prefix
+                $off = @(@($ToolInput.questions) | ForEach-Object { [string]$_.question } | Where-Object { $qt = $_.TrimStart('*', ' ', "`t"); $qt -match '^\[[^\]]+\]' -and -not $qt.StartsWith($pfx) })   # sem prefixo nenhum: a G3 (R34) recusa com o prefixo pronto
+                if ($off.Count) {
+                    $o1 = $off[0]; if ($o1.Length -gt 100) { $o1 = $o1.Substring(0, 100) + '…' }
+                    Deny 'G24' $q "R36 (v3.68.2): cada pergunta do formulário precisa da rota dela. A rota gravada é '$([string]$ar.rota)'$(if ($ar.task) { " ($([string]$ar.task))" }), prefixo $pfx$(if ($ar.PSObject.Properties['pendencia'] -and $ar.pendencia) { " (pendência $([string]$ar.pendencia) da §7)" }); esta pergunta não é dela: '$o1'. Tire-a do formulário — pergunta de outra pendência, ou de uma que já venceu, não vai junto; se ainda for do stakeholder, o run.ps1 next grava a rota dela."
+                }
+            }
             # v3.60.1 (sprint 6 do garden: depois de uma rota legítima, "arquivos soltos" e "pedir ao QA os cenários" passaram
             # pela mesma rota): a rota vale para UM formulário — o primeiro uso grava "usado", e só as refações nos 10 min
             # seguintes (a G3 recusou a forma, o formulário volta corrigido) passam. Pergunta nova pede rota nova do run.ps1.
@@ -208,7 +228,7 @@ function Test-G24([object]$ToolInput) {
         return
     }
     Deny 'G24' $q ("R25 (c): durante o sprint run o formulário ao stakeholder só sai pela rota que o run.ps1 imprime (.team-project/.ask-route ausente ou vencida) — fim da fila, bloqueio sem Task elegível depois do par PO + Arquiteto, GAP de produto, estado de partida, ambiente sem reparo, travamento repetido, comandos dos planos, portão. Esta pergunta não tem rota; decida pelo roteiro, sem formulário: " +
-        "cenário que só se prova por teste → '(teste)' na coluna Cenários e linha no run-log; nome de teste (id) que falta → 🔺 GAP ao Arquiteto (ele estende o plano); Task bloqueada (teste vermelho fora dela, premissa errada, conflito de plano) → mark.ps1 -To blocked e o par PO + Arquiteto decide — a fila segue nas independentes; " +
+        "cenário que só se prova por teste → '(teste)' na coluna Cenários e linha no run-log; nome de teste (id) que falta → 🔺 GAP ao Arquiteto (ele estende o plano); Task bloqueada (teste vermelho fora dela, premissa errada, conflito de plano) → mark.ps1 -To blocked -Reason ""<motivo>"" -Cause outside e o par PO + Arquiteto decide — a fila segue nas independentes; " +
         "'sigo?', 'tento de novo?', 'retomo?' → rode run.ps1 next; estado de processo, arquivo ou log → leia você mesmo; devolução de plano externo recusada → diga em uma linha. Se o run.ps1 next mandar levar ao stakeholder, a rota fica gravada e o formulário passa. " +
         "Cenário de tela que não roda neste alvo (estado de partida) e já decidido 'provar por teste' → run.ps1 prove -Task <T-ID>; arquivo alterado por outra Task → não é da Task em curso (o close o ignora desde o start dela), siga; id dinâmico que falta → o Arquiteto declara no código (// testid-dinamico: <padrão>), sem formulário. " +
         "Se o stakeholder interrompeu e pediu a pergunta, é a parada (d): run.ps1 pause antes ($(Get-RunbookRef 'Ordem da fila'), paradas legítimas).")

@@ -13,6 +13,22 @@
 
 ---
 
+## v3.68.2 — 2026-12-05
+**Branch:** `fix/v3.68.2` a partir de `develop` (`d9570e0`, com a v3.68.1) · **Origem:** pedido do stakeholder (05/12), sobre as duas perguntas do garden S8 depois da v3.68.1 ("revisão final: autorizar fechar o app / aceitar o testado / consertar o computador de testes" e "T-104,T-108,T-111,T-113,T-114,T-122 bloqueio"): "Esse tipo de falha não é tratada o impasse para saber para onde deveria ser encaminhado?", depois "precisa identificar outros furos que podem não passar no impasse" e "implemente e destrave o garden" · **Processo:** addendum v3.68.2 · **Plano:** [melhorias/plano-v3.68.2-impasse-pela-causa.md](melhorias/plano-v3.68.2-impasse-pela-causa.md)
+
+**O caso.** No portão do S8, seis Tasks em 🔴 chegaram ao stakeholder como uma pergunta só, de ambiente. As causas eram outras: teto de tempo (do Arquiteto), passo de toque do executor e falha do plugin já corrigida na v3.68.1. O portão escolhia a rota por palavra do motivo, a causa ficava só no texto, e a rota ia ao formulário antes do reparo, do degrau 1 ou do PO. A G24 só conferia a primeira pergunta, e uma pendência já vencida saiu junto.
+
+- **A causa vira campo** (`mark.ps1 -To blocked -Reason … -Cause <causa>`, matriz §1c, `blockCauses` do `hooks/impasses.json`): environment · ceiling · executor · plugin · design · requirement · outside · starting-state · target-configuration. Cada causa tem tipo, dono e alcance. Sem `-Cause` (e sem etiqueta do script), o `mark` recusa e nada é gravado. A coluna Degrau grava `causa X · vY` e o Quem destrava vem da causa. Task já em 🔴 com `-Reason` novo ganha só a linha da nova causa.
+- **O portão vai pela causa** (`gate.ps1`): causa do time, ou linha sem causa, vai ao dono (triagem do Arquiteto), sem formulário. Levada 2 vezes e ainda em 🔴, vai ao degrau 1 (PO + Arquiteto). Só a causa do stakeholder (ambiente que o reparo não resolveu, estado de partida, configuração do alvo) abre a rota pronta, com a evidência.
+- **Rota em espera** (`.ask-route` com `ready: false` e `waitsFor` repair · ladder · po; matriz §1d): o reparo que falha (`target.ps1 -Repair`) libera a de ambiente; o `impasse.ps1 ladder -Summary` libera a do degrau 1 ou do PO. Causa do time só sobe com `-Type accepted-risk -Detail` (ou scope, schedule). A G24 recusa o formulário da rota em espera e a pergunta que traz o prefixo de outra rota.
+- **Trilha honesta** (`Close-ImpasseRoutes`): a rota apagada fecha como "respondido" só com a pendência resolvida; senão "superado: <por quê>". A tabela de decisões conta os superados.
+- **Pendência vencida** (`Resolve-StalePendings`, no `run.ps1 next`): a pendência gravada pela rota fecha quando todas as Tasks dela saem de 🔴.
+- **Retomada depois da atualização** (`run.ps1 next`): a Task parada numa versão anterior do plugin volta uma vez a 🟨, com linha no run-log e a notícia ao stakeholder.
+- **C3** (`release.ps1`): a §1c bate com `blockCauses`; `Set-AskRoute` de rota afterLadder sem `-WaitsFor` ou `-Evidence` reprova.
+- **Corrigido de passagem:** `Get-BlockLines` e `Get-BuildStarts` liam a tabela de uma linha só como células (o `@()` em volta do `Get-Tables`).
+- **Garden destravado:** T-104, T-108, T-111, T-113, T-114 e T-122 reabertas com `-Reopen resume`, pendências 234 e 237 resolvidas como superadas e a `.ask-route` apagada; o `run.ps1 next` segue em "construir T-122".
+- **Testes:** novos casos de conferência (mark sem causa, causa ceiling, nova causa, Get-BlockInfo, retomada uma vez, pendência vencida, rota em espera → ready, portão pela causa, ladder com e sem tipo) e 3 de guarda (G24).
+
 ## v3.68.1 — 2026-12-05
 **Branch:** `fix/v3.68.1` a partir de `develop` (`dd3152f`, com a v3.68.0) · **Origem:** pedido do stakeholder (05/12): "pode corrigir na v3.68.1 com os pontos 2 e 4", sobre o relato do S8 do garden · **Processo:** addendum v3.68.1
 

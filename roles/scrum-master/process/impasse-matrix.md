@@ -78,6 +78,38 @@ O `run.ps1 done -Result gap -Cause <causa>` e o `gate.ps1` (o achado do `validat
 | `quality-assurance` | `/qa` | o QA |
 | `scrum-master` | `/sm` | o SM |
 
+### 1c. As causas do bloqueio (`mark.ps1 -To blocked -Cause`)
+Desde a v3.68.2, a Task que para em 🔴 com linha em "Bloqueios e riscos abertos" leva a causa como campo, não como palavra no texto. O `mark.ps1 -Reason "<motivo>" -Cause <causa>` grava, na coluna Degrau, `causa <causa> · v<versão do plugin>`. O dono e a subida vêm do tipo (§1):
+- **o portão (`gate.ps1`)** leva cada Task parada ao dono da causa dela, e não ao stakeholder por palavra-chave;
+- **o `run.ps1 next`** reabre uma vez a Task que parou numa versão anterior do plugin.
+
+Sem `-Cause`, o `mark.ps1` só aceita os motivos com etiqueta do próprio script: "prova no alvo pendente" (`environment`), "estado de partida" (`starting-state`) e "configuração do alvo" (`target-configuration`). Linha antiga, sem causa, vai à triagem do Arquiteto e nunca direto ao stakeholder.
+
+| Causa (`blockCauses`) | Tipo (`type`) | Rótulo (`label`) |
+|---|---|---|
+| `environment` | `environment` | o ambiente de teste (alvo, máquina, serviço) que o reparo não trouxe de volta |
+| `ceiling` | `technical` | o comando andava e chegou ao teto de tempo do projeto |
+| `executor` | `proof` | o executor de prova do plugin (toque, leitura de tela) |
+| `plugin` | `plugin-failure` | script, modelo ou permissão do plugin |
+| `design` | `technical` | decisão técnica que o plano não cobre |
+| `requirement` | `product-gap` | regra de produto que muda o que o usuário vê |
+| `outside` | `blocked` | fora da Task: teste vermelho de outra parte, premissa, ordem da fila |
+| `starting-state` | `starting-state` | o estado de partida do app no aparelho |
+| `target-configuration` | `target-configuration` | a configuração do aparelho de teste ou do build de debug |
+
+### 1d. A rota em espera (v3.68.2)
+A rota que o `run.ps1` e o `gate.ps1` gravam passa pela matriz como as outras: o tipo e a evidência dele. A rota gravada **antes** da condição dela fica em espera (`.ask-route` com `ready: false` e `waitsFor`), e a G24 recusa o formulário até a condição chegar:
+
+| `waitsFor` | Espera | Quem passa a rota a `ready` |
+|---|---|---|
+| `repair` | o reparo do alvo falhar | o `target.ps1 -Repair` que sai com exit 4 |
+| `ladder` | o par PO + Arquiteto concluir (degrau 1, R25) | `impasse.ps1 ladder -Summary "<o que o par concluiu>"` |
+| `po` | o PO decidir o achado de requisito do portão | `impasse.ps1 ladder -Summary "<o que o PO subiu>"` |
+
+**O degrau 1 não sobe causa do time.** Quando as Tasks da rota têm causa cujo tipo é `never` (`technical`, `proof` ou `plugin-failure`), o `ladder` só passa a rota a `ready` com `-Type` de um tipo que sobe, normalmente `accepted-risk` (conviver sem a prova), e o `-Detail` do que muda para o usuário. Sem isso, a causa fica com o dono dela, e a falha do plugin vai a `note.md`. No garden (S8, T-104), o par concluiu "decisão do PO/stakeholder" para uma falha do executor de toque, que o plugin já tinha corrigido.
+
+**A trilha diz o que houve.** A rota apagada fecha os impasses do run como "respondido" só se a pendência da §7 foi resolvida. Senão, fecha como "superado: <o que mudou>".
+
 ## 2. Declarar o impasse — `impasse.ps1`
 
 ```
@@ -90,12 +122,14 @@ powershell -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/checks/impasse.ps1" r
 - **Evidência:** confere a do tipo (§1).
 - **Tipo do time:** imprime o dono e a linha `Agent` pronta. Não grava rota.
 - **Tipo que sobe:** grava a rota (`.team-project/.ask-route`) com o texto simples, de onde o formulário parte (R22, H1). Em projeto com Identificador remoto, grava também a pendência **dentro** da §7 do README, com o prefixo R34 e o `{subject:}`, e diz com que prefixo a pergunta começa; o `close` a marca como resolvida.
-- **As rotas do `run.ps1` e do `gate.ps1`:** entram no mesmo registro pelo `Set-AskRoute` (`lib.ps1`), com o tipo pela rota antiga, sem recusar nada (a escada deles continua a deles); a rota apagada fecha os impasses que o run abriu.
+- **As rotas do `run.ps1` e do `gate.ps1`:** entram no mesmo registro pelo `Set-AskRoute` (`lib.ps1`), com o tipo pela rota antiga, a evidência e o `waitsFor` (§1d). A rota apagada fecha os impasses que o run abriu: "respondido" com a pendência resolvida, "superado" sem ela.
 - **Durante o `sprint run`:** só o `run.ps1` e o `gate.ps1` levam ao stakeholder (R25 c). O `raise` de tipo que sobe é recusado, com uma exceção: o `stakeholder-request`, quando o stakeholder interrompeu, e nesse caso a parada (d) é `run.ps1 pause` antes. Os tipos do time seguem registrados.
 
 **`close -Id <id> -Summary "<a decisão em frase simples>" -Ref "<arquivo>#<âncora>" [-Allow "<cmd>;<cmd>"]`:** fecha o caso, ligando-o ao lugar onde o dono gravou a decisão. O `-Allow` traz os comandos que a decisão aprovou:
 - os que vão a `runCommands` passam pelo `run.ps1 allow`;
 - os de instalação, rede ou push, que a G14 nunca libera ao papel, ficam no registro, e a sessão os roda em nome da decisão citada.
+
+**`ladder -Summary "<o que o degrau concluiu>" [-Type <tipo que sobe> -Detail "<…>"] [-Ref "<arquivo>"]`** (v3.68.2): passa a rota em espera (`ladder` ou `po`, §1d) a `ready`, grava a conclusão no registro e a pendência na §7. Recusa sem rota em espera, e recusa a causa do time sem `-Type` de um tipo que sobe.
 
 **`owner -Path <arquivo>`:** o dono do arquivo pelo `hooks/ownership.json`, com a linha `Agent`.
 
@@ -135,7 +169,7 @@ Os casos medidos nos projetos piloto, que até a v3.65 viviam na tabela "a decis
 | `routine` | cenário que só se prova por teste de código | o roteiro | o QA declara `# teste: SC-… — <por quê>` no `.scn`; o `run.ps1 next` marca `(teste)` na coluna Cenários e a linha no run-log (v3.67.4), sem formulário |
 | `technical` | massa de dados (`seed`) ou id de teste que os cenários pedem e nenhuma Task do sprint cria; o QA voltou duas vezes sem escrever nem declarar os mesmos cenários (v3.67.4) | Arquiteto | `impasse.ps1 raise -Type technical` (o `next` imprime o comando): ele põe no plano ou na ficha a Task que cria o script da massa ou o id, e o QA declara `# aguarda <T-ID>`; ou decide a prova por teste (`# teste:`). A declaração da massa em `guards.json` → `targets.<alvo>.seeds` é da sessão quando a Task fecha |
 | `technical` | nome de teste (id) que falta na tela | Arquiteto | 🔺 GAP: ele estende o plano ou o contrato de ids |
-| `blocked` | teste vermelho fora da Task, premissa da sessão, em que commit entra uma correção, ordem da fila | par PO + Arquiteto (degrau 1) | `mark.ps1 -To blocked`; a fila segue nas independentes |
+| `blocked` | teste vermelho fora da Task, premissa da sessão, em que commit entra uma correção, ordem da fila | par PO + Arquiteto (degrau 1) | `mark.ps1 -To blocked -Reason "<motivo>" -Cause outside`; a fila segue nas independentes |
 | `technical` | dois planos para a mesma Task, ajuste de lint previsto no plano | Arquiteto / o próprio plano | comparar e seguir; avisar em uma linha |
 | `routine` | "sigo?", "tento de novo?", "retomo o sprint?" | o roteiro | `run.ps1 next` (ou, em outro comando, dizer em uma linha como retomar) |
 | `routine` | estado de um processo, de um arquivo, de um log | quem pergunta | ler; nunca pedir ao stakeholder que rode um comando de leitura |

@@ -1526,6 +1526,17 @@ Put-Bom $rp 'scripts/checks/y.ps1' "Set-AskRoute `$Root 'rota-nova' 'T-1' 'x'`n"
 $r = Invoke-Check 'release.ps1' @('-Root', $rp)
 Check 'v3.66.0 C3: rota gravada por script sem tipo na matriz — falha (a regra não volta a se espalhar)' $r 1 @("\| impasses \| falhou \| rota 'rota-nova' \(y\.ps1\) sem tipo na matriz")
 Remove-Item -LiteralPath (Join-Path $rp 'scripts/checks/y.ps1') -Force
+# v3.68.2 (F1 · F4): rota de tipo afterLadder gravada por script sem -WaitsFor nem -Evidence — iria ao formulário antes do degrau 1.
+Edit-File (Join-Path $rp 'hooks/impasses.json') '"type": "environment", "owner": "stakeholder", "reachesStakeholder": "direct"' '"type": "environment", "owner": "stakeholder", "reachesStakeholder": "afterLadder"'
+Edit-File (Join-Path $rp 'roles/scrum-master/process/impasse-matrix.md') '| `environment` | `stakeholder` | `direct` |' '| `environment` | `stakeholder` | `afterLadder` |'
+$r = Invoke-Check 'release.ps1' @('-Root', $rp)
+Check 'v3.68.2 C3: rota afterLadder gravada por script sem -WaitsFor nem -Evidence — falha' $r 1 @("\| impasses \| falhou \| rota 'ambiente' \(x\.ps1\) de tipo afterLadder sem -WaitsFor")
+Put-Bom $rp 'scripts/checks/x.ps1' "Set-AskRoute `$Root 'ambiente' 'T-1' 'x' -WaitsFor 'ladder'`n"
+$r = Invoke-Check 'release.ps1' @('-Root', $rp)
+Check 'v3.68.2 C3: a mesma rota com -WaitsFor passa' $r 0 @('\| impasses \| ok')
+Put-Bom $rp 'scripts/checks/x.ps1' "Set-AskRoute `$Root 'ambiente' 'T-1' 'x'`n"
+Edit-File (Join-Path $rp 'hooks/impasses.json') '"reachesStakeholder": "afterLadder"' '"reachesStakeholder": "direct"'
+Edit-File (Join-Path $rp 'roles/scrum-master/process/impasse-matrix.md') '| `environment` | `stakeholder` | `afterLadder` |' '| `environment` | `stakeholder` | `direct` |'
 Edit-File (Join-Path $rp 'hooks/impasses.json') '"type": "scope", "owner": "stakeholder"' '"type": "scope", "owner": "architect"'
 $r = Invoke-Check 'release.ps1' @('-Root', $rp)
 Check 'v3.66.0 C3: dono diferente entre a matriz e o JSON — falha' $r 1 @("\| impasses \| falhou \| scope: dono 'architect' no JSON × 'stakeholder' na matriz")
@@ -2862,7 +2873,7 @@ Edit-File $psb 'nenhum aplicável — emulador fora do ar no dia' 'SC-014 (novo)
 $r = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'qa', '-Reason', 'x', '-Root', $p)
 Check 'v3.53.6 item 9b: -Reason só com -To blocked (exit 2)' $r 2 @('só vale com -To blocked')
 $r = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'prova no alvo pendente — o site não responde', '-Root', $p)
-Check 'v3.53.6 item 9b: mark -To blocked -Reason grava a linha em Bloqueios, com degrau nomeado' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($psb, $utf8) } 0 @('T-041a ⬜ → 🔴', 'Bloqueios: linha 2 em sprint-backlog\.md', '\| 2 \| T-041a \| prova no alvo pendente — o site não responde \| escalado ao stakeholder em \d{4}-\d\d-\d\d \| stakeholder \(ambiente\)')
+Check 'v3.53.6 item 9b: mark -To blocked -Reason grava a linha em Bloqueios, com degrau nomeado' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($psb, $utf8) } 0 @('T-041a ⬜ → 🔴', 'Bloqueios: linha 2 em sprint-backlog\.md', '\| 2 \| T-041a \| prova no alvo pendente — o site não responde \| escalado ao stakeholder em \d{4}-\d\d-\d\d · causa environment · v\d+\.\d+\.\d+ \| stakeholder \(ambiente\)')
 $r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p)
 Check 'v3.53.6 item 9b: a linha gravada tem o degrau que o R25 lê' $r 0 @('\| R25 \| ok')
 Edit-File $psb "| $($e.qa) T-041 |" "| $($e.ok) T-041 |"
@@ -2921,7 +2932,7 @@ $r = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'e
 Check 'v3.54.2: bloqueio por estado de partida vai ao stakeholder e não diz que o next reabre' @{ Code = $r.Code; Out = [System.IO.File]::ReadAllText((Join-Path $p '.team-project/sprints/1/sprint-backlog.md'), $utf8) } 0 @('T-041 \| estado de partida — br\.x/\.IntroActivity \| escalado ao stakeholder.*reabre com mark\.ps1 -To qa')
 # v3.64.1 (sprint 6 do projeto piloto, Q-S6e): só a etiqueta da prova no alvo pendente leva a promessa de reabrir pelo next.
 $pk641 = Join-Path $tmp 'v3641-mark'; New-Project $pk641
-$r = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'ambiente: suíte Karma cai com Chrome Headless desconectado', '-Root', $pk641)
+$r = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'ambiente: suíte Karma cai com Chrome Headless desconectado', '-Cause', 'environment', '-Root', $pk641)
 $r2 = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'prova no alvo pendente — nenhum emulador', '-Root', $pk641)
 $sb641 = [System.IO.File]::ReadAllText((Join-Path $pk641 '.team-project/sprints/1/sprint-backlog.md'), $utf8)
 Check 'v3.64.1: bloqueio de ambiente sem a etiqueta da prova no alvo → reabre pelo mark.ps1 (-Reopen resume ou replan, v3.64.2), não pelo next; com a etiqueta, a promessa fica' @{ Code = $r.Code + $r2.Code; Out = $sb641 } 0 @('T-041 \| ambiente: suíte Karma[^\r\n]*mark\.ps1 -To build -Reopen resume[^\r\n]*-Reopen replan', 'T-041a \| prova no alvo pendente — nenhum emulador[^\r\n]*o run\.ps1 next reabre quando o alvo responder', '^(?![\s\S]*T-041 \| ambiente: suíte Karma[^\r\n]*quando o alvo responder)')
@@ -2948,13 +2959,13 @@ $sb642 = [System.IO.File]::ReadAllText((Join-Path $pk641 '.team-project/sprints/
 Check 'v3.64.2: plano emendado e plan.ps1 verde → a Task vai a 🟨, a decisão sai do handoff e a fila segue (aqui, o preparo da T-041a)' @{ Code = $r.Code; Out = $r.Out + "`nRP=$(Test-Path -LiteralPath $rp642)`nB=" + $sb642 } 0 @('mark: T-041 🟦 → 🟨', 'por quem: sessão \(run\.ps1 next — plano emendado\)', 'RP=False', 'B=[\s\S]*🟨 T-041 \|', '^(?![\s\S]*emendar o plano da T-041)', '^(?![\s\S]*não passa no plan\.ps1)')
 # v3.64.3 (sprint 6 do projeto piloto, Q-S6e): o plano emendado acima do teto de tamanho não prende a Task num laço.
 $pf643 = Join-Path $pk641 '.team-project/sprints/1/plan/T-041-export.md'
-$null = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'ambiente: suíte caiu de novo', '-Root', $pk641)
+$null = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'ambiente: suíte caiu de novo', '-Cause', 'environment', '-Root', $pk641)
 $null = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'build', '-Reopen', 'replan', '-Decision', 'mudar a espera', '-Root', $pk641)
 (Get-Item -LiteralPath $rp642).LastWriteTime = (Get-Date).AddMinutes(-10)
 Edit-File $pf643 '## 9. Onde parar' ("## 8. Notas do Arquiteto`n" + (('- a emenda da espera do Karma, com o motivo e o que fica de fora ' * 6 + "`n") * 90) + "`n## 9. Onde parar")
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $pk641)
 Check 'v3.64.3/v3.64.4: plano emendado acima do teto de tamanho → Arquiteto substitui o texto que a decisão derrubou (regra do start, v3.54.1), sem cortar nem dividir; a Task não vai a 🟨' @{ Code = $r.Code; Out = $r.Out + "`nRP=" + [System.IO.File]::ReadAllText($rp642, $utf8) } 0 @('não passa no plan\.ps1 — Arquiteto \(instância nova\) corrige e regrava', 'substitua no plano o texto que a decisão derrubou', 'não a acrescente ao lado e não corte o que segue valendo', 'RP=[\s\S]*- plan\.ps1 reprovou em [^\r\n]*\| tamanho \| falhou', '^(?![\s\S]*mark: T-041 🟦 → 🟨)', '^(?![\s\S]*team:developer)')
-$null = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'ambiente: suíte caiu outra vez', '-Root', $pk641)
+$null = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'ambiente: suíte caiu outra vez', '-Cause', 'environment', '-Root', $pk641)
 $null = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'build', '-Reopen', 'replan', '-Decision', 'mudar a espera de novo', '-Root', $pk641)
 (Get-Item -LiteralPath $rp642).LastWriteTime = (Get-Date).AddMinutes(-10)
 Edit-File $pf643 '**Risco:** infraestrutura' '**Risco:** a decidir'
@@ -2991,7 +3002,7 @@ $r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'env', '-Root
 Check 'v3.62.0: done -Result env com configuration no result.json → bloqueio "configuração do alvo", rota ao stakeholder, sem reparo nem Arquiteto' @{ Code = $r.Code; Out = $r.Out + "`nrota=" + $(try { (Get-Content -LiteralPath (Join-Path $p '.team-project/.ask-route') -Raw -Encoding UTF8) } catch { '' }) } 0 @('CONFIGURAÇÃO DO ALVO: o APK não liga a depuração da WebView', 'nem decisão do Arquiteto', 'mark\.ps1 -Task T-041 -To blocked -Reason "configuração do alvo — o APK não liga', 'rota=.*configuracao-do-alvo', '^(?![\s\S]*-Repair)', '^(?![\s\S]*team:architect)')
 Put $p '.team-project/accept/1/T-041/result.json' '{ "environment": "IDS NÃO PUBLICADOS: …", "startState": "br.x/br.x.MainActivity · textos: Cultiva", "results": [ { "id": "SC-165", "status": "FALHOU", "shot": ".team-project/accept/1/T-041/shots/SC-165-falha.png" } ] }'
 # v3.60.1 (sprint 6 do garden, T-090): "provar por teste" aplicado pelo script — plano, quadro, lista da validação, 🔴 → 🟨.
-$null = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'ids não publicados pela WebView — br.x', '-Root', $p)
+$null = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'ids não publicados pela WebView — br.x', '-Cause', 'target-configuration', '-Root', $p)
 $plP = Join-Path $p '.team-project/sprints/1/plan/T-041-export.md'
 Edit-File $plP "# Plano de Implementação — T-041 Endpoint de exportação`n" "# Plano de Implementação — T-041 Endpoint de exportação`n**Cenários:** SC-014`n"
 Edit-File $plP "# Plano de Implementação — T-041 Endpoint de exportação`r`n" "# Plano de Implementação — T-041 Endpoint de exportação`r`n**Cenários:** SC-014`r`n"
@@ -4529,7 +4540,7 @@ Check 'v3.64.0 item 8 B: achado code sem Q-S que o cite, com a Q-S1b aberta → 
 Edit-File $sb64 '| corrige a rodada 2 |' '| corrige a rodada 2 e S1-F5 |'
 Put $pg '.team-project/sprints/1/validation.md' "# V`n**Veredito:** $fail63 reprovado`n`n## Achados`n| ID | Task | Achado | Onde | Cause | Owner | State |`n|---|---|---|---|---|---|---|`n| S1-F5 | T-001 | R`$0.00 em vez de 0,00 | vendas | code | dev | open |`n"
 $r = & $g63 $pg
-Check 'v3.64.0 item 8 B: o achado já está na Q-S1b, que está 🔴 → a rota do bloqueio dela (exit 0), nunca "esperar" (exit 3)' $r 0 @('destravar Q-S1b \(🔴\) .*Q-S1b: ambiente: suíte caiu com a máquina ocupada', 'Não abra outra Q-S1', '^(?![\s\S]*PRÓXIMA AÇÃO: esperar)')
+Check 'v3.64.0 item 8 B: o achado já está na Q-S1b, que está 🔴 → a rota do bloqueio dela (exit 0), nunca "esperar" (exit 3)' $r 0 @('destravar Q-S1b \(🔴\) pelo dono da causa — Arquiteto.*Q-S1b \(sem causa gravada\): ambiente: suíte caiu com a máquina ocupada', 'team:architect', 'Não abra outra Q-S1', '^(?![\s\S]*formulário ao stakeholder)', '^(?![\s\S]*PRÓXIMA AÇÃO: esperar)')
 # v3.64.1 (sprint 6 do projeto piloto, 18/11): a Q-S6e em 🔴 pelo Karma, o código parcial dela na árvore e o portão mediu de novo.
 (Get-Item -LiteralPath (Join-Path $qd63 'result.json')).LastWriteTime = (Get-Date).AddMinutes(10)
 $r = & $g63 $pg
@@ -4537,11 +4548,35 @@ Check 'v3.64.1: medição mais nova que o veredito com a Q-S1b 🔴 → a rota d
 Put $pg 'src/a.ts' "export const a = 3`n"
 $r = & $g63 $pg
 $ar641 = $(try { (Get-Content -LiteralPath (Join-Path $pg '.team-project/.ask-route') -Raw -Encoding UTF8) } catch { '' })
-Check 'v3.64.1: produção mudou com a Q-S1b 🔴 → sem medir (nenhum operator, quality nem accept): a rota do bloqueio dela, com o motivo e o mark -To build; rota ambiente ao stakeholder' @{ Code = $r.Code; Out = $r.Out + "`nrota=$ar641" } 0 @('destravar Q-S1b \(🔴\) — a medição do portão do sprint espera', 'Q-S1b: ambiente: suíte caiu com a máquina ocupada', 'mark\.ps1 -Task <ID> -To build', 'rota=.*"rota":"ambiente"', '^(?![\s\S]*team:operator)', '^(?![\s\S]*accept\.ps1 -Task S1 -Resume)', '^(?![\s\S]*quality\.ps1)')
+Check 'v3.64.1 · v3.68.2: produção mudou com a Q-S1b 🔴 → sem medir (nenhum operator, quality nem accept); levada 2 vezes ao Arquiteto e ainda parada → degrau 1, com a rota EM ESPERA (nunca ambiente por palavra)' @{ Code = $r.Code; Out = $r.Out + "`nrota=$ar641" } 0 @('destravar Q-S1b \(🔴\) — degrau 1: PO \+ Arquiteto.*a medição do portão do sprint espera', 'Q-S1b \(sem causa gravada\): ambiente: suíte caiu com a máquina ocupada', 'mark\.ps1 -Task <ID> -To build', 'impasse\.ps1 ladder -Summary', 'rota=.*"rota":"bloqueio".*"ready":false.*"waitsFor":"ladder"', '^(?![\s\S]*"rota":"ambiente")', '^(?![\s\S]*team:operator)', '^(?![\s\S]*accept\.ps1 -Task S1 -Resume)', '^(?![\s\S]*quality\.ps1)')
 Edit-File $sb64 "| $ok63 T-001 | a |" "| $([char]::ConvertFromUtf32(0x1F534)) T-001 | a |"
 Edit-File $sb64 "| $([char]::ConvertFromUtf32(0x1F534)) Q-S1b |" "| $ok63 Q-S1b |"
 $r = & $g63 $pg
-Check 'v3.64.1: Task original em 🔴 (sem correção parada) também segura a medição' $r 0 @('destravar T-001 \(🔴\) — a medição do portão do sprint espera', 'T-001: motivo não registrado', '^(?![\s\S]*team:operator)')
+Check 'v3.64.1 · v3.68.2: Task original em 🔴 (sem correção parada) também segura a medição; sem causa gravada → triagem do Arquiteto' $r 0 @('destravar T-001 \(🔴\) pelo dono da causa — Arquiteto.*a medição do portão do sprint espera', 'T-001 \(sem causa gravada\): motivo não registrado', '^(?![\s\S]*team:operator)')
+# v3.68.2 (F2 · F11, garden S8 05/12 14:24): cada Task em 🔴 vai ao dono da causa (mark.ps1 -Cause, matriz §1c).
+$kb682 = '.team-project/sprints/1/kanban.md'
+$kbH682 = "# K`n`n### Bloqueios e riscos abertos`n`n| # | Task / História | Natureza | Degrau | Quem destrava | Desde |`n|---|---|---|---|---|---|`n"
+Put $pg $kb682 ($kbH682 + "| 1 | T-001 | a suíte andava e chegou ao teto de 40 min | Arquiteto desde 2026-12-05 · causa ceiling · v3.68.2 | Arquiteto | 2026-12-05 |`n")
+Remove-Item -LiteralPath (Join-Path $pg '.team-project/.ask-route') -Force -ErrorAction SilentlyContinue
+$r = & $g63 $pg
+Check 'v3.68.2 F2: Task em 🔴 com causa ceiling → o Arquiteto (dono da causa), sem formulário e sem rota ao stakeholder' @{ Code = $r.Code; Out = $r.Out + "`nAR=$(Test-Path -LiteralPath (Join-Path $pg '.team-project/.ask-route'))" } 0 @('destravar T-001 \(🔴\) pelo dono da causa — Arquiteto', 'T-001 \(causa ceiling\): a suíte andava', 'team:architect', 'a causa é do time, não precisa de você', '-Cause outside', 'AR=False', '^(?![\s\S]*formulário ao stakeholder)')
+$null = & $g63 $pg
+$r = & $g63 $pg
+$ar682 = $(try { (Get-Content -LiteralPath (Join-Path $pg '.team-project/.ask-route') -Raw -Encoding UTF8) } catch { '' })
+Check 'v3.68.2 F2: levada 2 vezes ao dono e ainda em 🔴 → degrau 1 (PO + Arquiteto), rota em espera; causa do time só sobe como risco aceito' @{ Code = $r.Code; Out = $r.Out + "`nrota=$ar682" } 0 @('destravar T-001 \(🔴\) — degrau 1: PO \+ Arquiteto', 'impasse\.ps1 ladder -Summary', '-Type accepted-risk', 'sem formulário ainda \(a G24 recusa\)', 'rota=.*"rota":"bloqueio".*"ready":false.*"waitsFor":"ladder"')
+$r = Invoke-Check 'impasse.ps1' @('ladder', '-Summary', 'decisão do PO/stakeholder: provar só pelo teste de página', '-Root', $pg)
+Check 'v3.68.2 F11: o degrau 1 não sobe causa do time sem um tipo que sobe — recusado, com o dono e o accepted-risk' $r 2 @('causa do time, que não sobe ao\s+stakeholder', 'T-001:\s+causa\s+ceiling\s+→\s+Arquiteto', '-Type\s+accepted-risk\s+-Detail')
+$r = Invoke-Check 'impasse.ps1' @('ladder', '-Summary', 'o prazo não cabe sem mudar a configuração', '-Type', 'accepted-risk', '-Detail', 'a suíte completa fica sem rodar neste sprint', '-Root', $pg)
+$ar682b = $(try { (Get-Content -LiteralPath (Join-Path $pg '.team-project/.ask-route') -Raw -Encoding UTF8) } catch { '' })
+Check 'v3.68.2 F11: com -Type accepted-risk e o que muda para o usuário, a rota passa a ready com o tipo novo' @{ Code = $r.Code; Out = $r.Out + "`nrota=$ar682b" } 0 @('passou a ready', 'rota=.*"rota":"accepted-risk".*"ready":true', '"rotaAntes":"bloqueio"')
+$r = & $g63 $pg
+Check 'v3.68.2: rota pronta → o formulário ao stakeholder, com a conclusão do degrau 1' $r 0 @('formulário ao stakeholder — T-001 \(🔴\): o degrau 1 concluiu', 'mark\.ps1 -Task <ID> -To build -Reopen resume')
+Remove-Item -LiteralPath (Join-Path $pg '.team-project/.ask-route') -Force -ErrorAction SilentlyContinue
+Put $pg $kb682 ($kbH682 + "| 1 | T-001 | prova no alvo: o emulador não volta com o reparo | escalado ao stakeholder em 2026-12-05 · causa environment · v3.68.2 | stakeholder | 2026-12-05 |`n")
+$r = & $g63 $pg
+$ar682c = $(try { (Get-Content -LiteralPath (Join-Path $pg '.team-project/.ask-route') -Raw -Encoding UTF8) } catch { '' })
+Check 'v3.68.2 F2: causa environment (o reparo não resolveu) → a rota ambiente ao stakeholder, pronta e com a evidência' @{ Code = $r.Code; Out = $r.Out + "`nrota=$ar682c" } 0 @('destravar T-001 \(🔴\)', 'ambiente de teste que o reparo não resolveu', 'rota=.*"rota":"ambiente".*"evidence":"bloqueio gravado com causa environment', '^(?![\s\S]*"ready":false)')
+Remove-Item -LiteralPath (Join-Path $pg '.team-project/.ask-route') -Force -ErrorAction SilentlyContinue
 Edit-File $sb64 "| $([char]::ConvertFromUtf32(0x1F534)) T-001 | a |" "| $ok63 T-001 | a |"
 Edit-File $sb64 "| $ok63 Q-S1b |" "| $([char]::ConvertFromUtf32(0x1F534)) Q-S1b |"
 Put $pg 'src/a.ts' "export const a = 2`n"
@@ -5089,7 +5124,7 @@ Put $p66 'horta_backup.zip' 'zip'
 $t66b = & $wt66 $p66
 Check 'v3.64.0 item 6 B: arquivo em guards.json → treeIgnore fica fora da impressão da árvore e dos pendentes' @{ Code = 0; Out = "A=$($t66a -replace '\s+', ' ') B=$($t66b -replace '\s+', ' ')" } 0 @('^A=(\S+) \| *B=\1 \|')
 Put $p66 'src/a.ts' "export const a = 2`n"
-$r = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'ambiente: emulador fora do ar', '-Root', $p66)
+$r = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'ambiente: emulador fora do ar', '-Cause', 'environment', '-Root', $p66)
 $log66 = & git -C $p66 log -1 --format='%s%n%b' 2>$null | Out-String
 Check 'v3.64.0 item 6 A: Task em 🟨 vai a 🔴 com código do plano no disco → checkpoint só do escopo, com Task-State: parcial; o marcador fica 🔴' @{ Code = $r.Code; Out = $r.Out + "`nLOG=" + $log66 + "`nBOARD=" + [System.IO.File]::ReadAllText((Join-Path $p66 '.team-project/sprints/1/sprint-backlog.md'), $utf8) } 0 @('mark: checkpoint da T-041: \S+ \(1 arquivo\(s\) do plano, sem fechar — parada em 🔴: ambiente: emulador fora do ar\)', 'LOG=T-041 \(checkpoint, sem fechar\): Endpoint de exportação', 'Task-State: parcial', "\| $([char]::ConvertFromUtf32(0x1F534)) T-041 \|")
 $t66c = (& powershell -NoProfile -Command ". '$(Join-Path $checks 'lib.ps1')'; Get-WorkTree '$p66'" | Out-String).Trim()
@@ -5687,7 +5722,7 @@ $pG = Join-Path $tmp 'v3660-rota'; New-Project $pG
 $prG = Join-Path $tmp 'v3660-route-probe.ps1'
 [System.IO.File]::WriteAllText($prG, (". '$(Join-Path $checks 'lib.ps1')'; . '$com66'" + "`n" + "Set-AskRoute '$pG' 'bloqueio' 'T-041' 'nenhuma Task elegível'; Set-AskRoute '$pG' 'bloqueio' 'T-041' 'nenhuma Task elegível'; Get-Content -Raw -Encoding UTF8 '$pG/.team-project/.ask-route'; Set-AskRoute '$pG' ''; Get-Content -Raw -Encoding UTF8 '$pG/.team-project/sprints/1/team-decisions.jsonl'"), (New-Object System.Text.UTF8Encoding($true)))
 $oG = & powershell -NoProfile -ExecutionPolicy Bypass -File $prG 2>&1 | Out-String
-Check 'v3.66.0 G: a rota do run.ps1 entra no registro da trilha com o tipo da matriz (blocked), uma vez só no next repetido, e fecha quando o run a apaga' @{ Code = 0; Out = $oG } 0 @('"rota":"bloqueio".*"impasse":"S1-I1"', '"id":"S1-I1","event":"raise".*"origin":"run.ps1","type":"blocked","part":"T-041"', '^(?![\s\S]*"id":"S1-I2")', '"id":"S1-I1","event":"close".*"summary":"respondido; o run seguiu com a decisão"')
+Check 'v3.66.0 G: a rota do run.ps1 entra no registro da trilha com o tipo da matriz (blocked), uma vez só no next repetido, e fecha quando o run a apaga' @{ Code = 0; Out = $oG } 0 @('"rota":"bloqueio".*"impasse":"S1-I1"', '"id":"S1-I1","event":"raise".*"origin":"run.ps1","type":"blocked","part":"T-041"', '^(?![\s\S]*"id":"S1-I2")', '"id":"S1-I1","event":"close".*"summary":"superado: a rota saiu sem resposta registrada do stakeholder"')
 $pJ66 = Join-Path $tmp 'v3660-r34'; New-Project $pJ66
 $rmJ = [System.IO.File]::ReadAllText((Join-Path $pJ66 '.team-project/README.md'), $utf8)
 [System.IO.File]::WriteAllText((Join-Path $pJ66 '.team-project/README.md'), ($rmJ -replace '## 2\. Situação atual', "**Identificador remoto:** HORTA`n`n## 2. Situação atual" -replace '1\. nenhuma', "1. [RESOLVIDO em 2026-11-20 — x] [HORTA · S1 · ③ pacote] Aprova?`n`n## 7a. Registro de consultores`n`nnada"), $utf8)
@@ -5739,6 +5774,40 @@ $prH = Join-Path $tmp 'v3660-gaproute-probe.ps1'
 [System.IO.File]::WriteAllText($prH, (". '$(Join-Path $checks 'lib.ps1')'" + "`n" + "'REQ=' + ((Set-GapRoute '$pH' 'T-077' 'requirement') -join '>'); 'ENV=' + ((Set-GapRoute '$pH' 'T-077' 'environment') -join '>'); 'SCN=' + ((Set-GapRoute '$pH' 'T-077' 'scenario') -join '>'); Clear-GapRoute '$pH' 'T-099'; 'KEPT=' + [string](Get-GapRoute '$pH').task; Clear-GapRoute '$pH' 'T-077'; 'GONE=' + [string](`$null -eq (Get-GapRoute '$pH'))"), (New-Object System.Text.UTF8Encoding($true)))
 $oH = & powershell -NoProfile -ExecutionPolicy Bypass -File $prH 2>&1 | Out-String
 Check 'v3.66.0 H: a sequência do GAP vem da matriz (requisito PO → Arquiteto → dev; sem causa na matriz, Arquiteto → dev; cenário QA → dev) e sai com a Task' @{ Code = 0; Out = $oH } 0 @('REQ=product-owner>architect>developer', 'ENV=architect>developer', 'SCN=quality-assurance>developer', 'KEPT=T-077', 'GONE=True')
+
+# ---- v3.68.2: o impasse pela causa (garden S8, 05/12/2026) ----
+$p682 = Join-Path $tmp 'v3682-causa'; New-Project $p682
+$sb682 = Join-Path $p682 '.team-project/sprints/1/sprint-backlog.md'
+$r = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'ambiente: suíte estoura o teto de 40 min', '-Root', $p682)
+Check 'v3.68.2 F3: -To blocked -Reason sem -Cause e sem etiqueta do script — recusado, com as causas da matriz §1c' $r 2 @('pede -Cause <causa>', 'environment · ceiling · executor · plugin', 'Nada gravado')
+$r = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'a suíte andava e chegou ao teto de 40 min', '-Cause', 'ceiling', '-Root', $p682)
+Check 'v3.68.2 F3: -Cause ceiling → o dono é o Arquiteto, não sobe ao stakeholder; a coluna Degrau grava a causa e a versão' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($sb682, $utf8) } 0 @('T-041a \S+ → 🔴', '\| T-041a \| a suíte andava e chegou ao teto de 40 min \| Arquiteto desde \d{4}-\d\d-\d\d · causa ceiling · v\d+\.\d+\.\d+ \| Arquiteto \(o comando andava[^|]*não sobe ao stakeholder', '^(?![\s\S]*T-041a \| a suíte[^\r\n]*escalado ao stakeholder)')
+$r = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'decidir se a suíte fica sem rodar neste sprint', '-Cause', 'outside', '-Root', $p682)
+Check 'v3.68.2: Task já em 🔴 com -Reason ganha a linha da nova causa, sem trocar o marcador' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($sb682, $utf8) } 0 @('mark: T-041a segue 🔴 · nova causa \(outside → PO \+ Arquiteto \(degrau 1\)\)', '\| T-041a \| decidir se a suíte[^|]*\| par PO\+Arquiteto desde [^|]*causa outside')
+$o682 = & $lib63 "`$b = Get-BlockInfo '$(Join-Path $p682 '.team-project/sprints/1')'; 'C=' + `$b['T-041a'].Cause + ';V=' + `$b['T-041a'].Version; 'OLD=' + (Test-VersionBefore '' '3.68.2') + ';SAME=' + (Test-VersionBefore '3.68.2' '3.68.2') + ';BEFORE=' + (Test-VersionBefore '3.67.10' '3.68.2')"
+Check 'v3.68.2: Get-BlockInfo lê a causa e a versão da última linha; linha sem versão conta como anterior' @{ Code = 0; Out = $o682 } 0 @('C=outside;V=\d+\.\d+\.\d+', 'OLD=True;SAME=False;BEFORE=True')
+# F7: a Task parada numa versão anterior volta uma vez a 🟨 no next; parada de novo na versão atual, fica.
+$p682r = Join-Path $tmp 'v3682-reabre'; New-Project $p682r
+$sb682r = Join-Path $p682r '.team-project/sprints/1/sprint-backlog.md'
+$null = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'o toque cai na mensagem do primeiro toque', '-Cause', 'executor', '-Root', $p682r)
+$sbT682 = [System.IO.File]::ReadAllText($sb682r, $utf8)
+[System.IO.File]::WriteAllText($sb682r, ([regex]::Replace($sbT682, 'causa executor · v\d+\.\d+\.\d+', 'causa executor · v3.0.0')), $utf8)
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p682r)
+$rl682 = $(try { [System.IO.File]::ReadAllText((Join-Path $p682r '.team-project/sprints/1/run-log.md'), $utf8) } catch { '' })
+Check 'v3.68.2 F7: Task em 🔴 parada numa versão anterior do plugin → o next a reabre uma vez (🟨), com a linha no run-log e a notícia ao stakeholder' @{ Code = $r.Code; Out = $r.Out + "`nRL=" + $rl682 } 0 @('mark: T-041a 🔴 → 🟨', 'retomada uma vez na v\d', 'Retomei uma parte que tinha parado', 'RL=[\s\S]*T-041a \| reaberta pela versão nova do plugin \(v3\.0\.0 → v')
+$null = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'o toque cai de novo na mensagem', '-Cause', 'executor', '-Root', $p682r)
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p682r)
+Check 'v3.68.2 F7: parada de novo na versão atual → o next não a reabre outra vez' $r 0 @('^(?![\s\S]*retomada uma vez)', '^(?![\s\S]*mark: T-041a 🔴 → 🟨)')
+# F6 e F9: a pendência da rota vence quando as Tasks saem de 🔴; a rota apagada fecha como "respondido" só com a resposta.
+$p682s = Join-Path $tmp 'v3682-pend'; New-Project $p682s
+$rm682 = [System.IO.File]::ReadAllText((Join-Path $p682s '.team-project/README.md'), $utf8)
+[System.IO.File]::WriteAllText((Join-Path $p682s '.team-project/README.md'), ($rm682 -replace '## 2\. Situação atual', "**Identificador remoto:** HORTA`n`n## 2. Situação atual" -replace '1\. nenhuma', "1. [HORTA · S1 · T-104,T-108 bloqueio] A revisão final espera. — material: rota bloqueio do sprint run: Task em 🔴 — 2026-12-05 14:24`n2. [HORTA · S1 · revisão final] Algo manual. — material: kanban.md — 2026-12-05 02:59`n`n## 7a. Registro`n`nnada"), $utf8)
+$o682s = & $lib63 "'V=' + ((Resolve-StalePendings '$p682s' @('T-108')) -join ','); 'W=' + ((Resolve-StalePendings '$p682s' @()) -join ','); [System.IO.File]::ReadAllText('$p682s/.team-project/README.md')"
+Check 'v3.68.2 F6: pendência da rota vence só quando TODAS as Tasks dela saem de 🔴; a pendência escrita à mão não é tocada' @{ Code = 0; Out = $o682s } 0 @('V=\s', 'W=1\b', '1\. \[RESOLVIDO em \d{4}-\d\d-\d\d — vencida: T-104, T-108 saiu de parado sem precisar da resposta\] \[HORTA · S1 · T-104,T-108 bloqueio\]', '2\. \[HORTA · S1 · revisão final\] Algo manual')
+$prS682 = Join-Path $tmp 'v3682-route-probe.ps1'
+[System.IO.File]::WriteAllText($prS682, (". '$(Join-Path $checks 'lib.ps1')'; . '$com66'" + "`n" + "Set-AskRoute '$p682s' 'bloqueio' 'T-200' 'nenhuma Task elegível' -WaitsFor 'ladder'; 'A=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/.ask-route'); `$x = Set-AskRouteReady '$p682s' 'o par concluiu que falta decidir o escopo'; 'B=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/.ask-route'); `$null = Set-ImpassePendingResolved '$p682s' ([int]`$x.pendencia) 'tirar do sprint'; Set-AskRoute '$p682s' 'bloqueio' 'T-200' 'nenhuma Task elegível' -WaitsFor 'ladder'; 'C=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/.ask-route'); Set-AskRoute '$p682s' ''; Set-AskRoute '$p682s' 'ambiente' 'T-201' 'queda' -WaitsFor 'repair'; Set-AskRouteRepairFailed '$p682s' 'adb offline'; 'D=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/.ask-route'); Set-AskRoute '$p682s' '' -Because 'o dev começou de novo'; 'J=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/sprints/1/team-decisions.jsonl')"), (New-Object System.Text.UTF8Encoding($true)))
+$oS682 = & powershell -NoProfile -ExecutionPolicy Bypass -File $prS682 2>&1 | Out-String
+Check 'v3.68.2 F1 · F4 · F9: a rota em espera não grava pendência; o ladder a passa a ready com a pendência; o next repetido não a volta a esperar; o reparo que falha libera a de ambiente; a trilha diz respondido × superado' @{ Code = 0; Out = $oS682 } 0 @('A=\{"rota":"bloqueio"[^\r\n]*"ready":false,"waitsFor":"ladder"', 'A=(?![^\r\n]*pendencia)', 'B=[^\r\n]*"ready":true[^\r\n]*"prefix":"\[HORTA · S1 · T-200 bloqueio\]"', 'C=[^\r\n]*"ready":true', 'D=[^\r\n]*"rota":"ambiente"[^\r\n]*"ready":true[^\r\n]*o reparo do alvo falhou[^\r\n]*adb offline', '"event":"raise"[^\r\n]*"type":"blocked"[^\r\n]*"consulted":"run\.ps1 next"[^\r\n]*"waitsFor":"ladder"', '"event":"close"[^\r\n]*"summary":"respondido: tirar do sprint"', '"event":"close"[^\r\n]*"summary":"superado: o dev começou de novo"')
 
 # ---- v3.66.1: a suíte do plugin mais rápida e que sobrevive à sessão (run-all-tests.ps1, suite-blocks.ps1) ----
 # Um repositório falso (develop + branch) com scripts, hooks, um documento e duas suítes falsas — uma de conferências, uma de

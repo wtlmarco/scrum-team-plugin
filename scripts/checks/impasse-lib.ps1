@@ -31,7 +31,25 @@ function Get-ImpasseMatrix([string]$ProjectDir = '') {
             }
         }
     }
-    return [pscustomobject]@{ Types = @($types); OfferPhrases = @($m.offerPhrases); Rejected = $rejected; Version = [string]$m.version; Causes = $m.causes; Roles = $m.roles }
+    return [pscustomobject]@{ Types = @($types); OfferPhrases = @($m.offerPhrases); Rejected = $rejected; Version = [string]$m.version; Causes = $m.causes; Roles = $m.roles; BlockCauses = $m.blockCauses }
+}
+
+# v3.68.2 (garden S8: seis Tasks em 🔴 subiram juntas ao stakeholder por palavra-chave, três delas com causa do time): a causa
+# do bloqueio (mark.ps1 -Cause, matriz §1c) diz o tipo, e o tipo diz o dono e se sobe. @{ Cause; Label; Type (o objeto da
+# matriz); Owner; Reaches } ou $null para causa desconhecida.
+function Get-BlockCause([string]$Cause, $Matrix = $null) {
+    if (-not $Cause) { return $null }
+    if (-not $Matrix) { $Matrix = Get-ImpasseMatrix }
+    $c = $Matrix.BlockCauses.($Cause.Trim().ToLowerInvariant())
+    if (-not $c) { return $null }
+    $t = Get-ImpasseType $Matrix ([string]$c.type)
+    if (-not $t) { return $null }
+    return [pscustomobject]@{ Cause = $Cause.Trim().ToLowerInvariant(); Label = [string]$c.label; Type = $t; Owner = [string]$t.owner; Reaches = [string]$t.reachesStakeholder }
+}
+function Get-BlockCauseNames($Matrix = $null) {
+    if (-not $Matrix) { $Matrix = Get-ImpasseMatrix }
+    if (-not $Matrix.BlockCauses) { return @() }
+    return @($Matrix.BlockCauses.PSObject.Properties | ForEach-Object { $_.Name })
 }
 
 # v3.66.0 (etapa 2, item G): o dono de uma causa de 🔺 GAP (run.ps1 done) ou de achado do portão (gate.ps1), pela matriz —
@@ -81,9 +99,11 @@ function Get-RoleByOwnerName([string]$Name) {
 }
 
 # v3.66.0 (item G): toda rota que o run.ps1 e o gate.ps1 gravam (Set-AskRoute, lib.ps1) entra no registro da trilha, com o tipo
-# da matriz pela rota antiga. Não recusa nada: o run e o portão têm a escada deles (a 2ª queda, o 2º travamento), e a suíte deles
-# não muda. A mesma rota com o mesmo motivo, ainda aberta, não ganha linha nova (o next repetido regrava a rota). Devolve o id.
-function Register-ImpasseRoute([string]$ProjectDir, [string]$Rota, [string]$Task, [string]$Motivo) {
+# da matriz pela rota antiga. A mesma rota com o mesmo motivo, ainda aberta, não ganha linha nova (o next repetido regrava a
+# rota). Devolve o id.
+# v3.68.2 (F1): o registro leva a evidência do tipo e o que a rota espera (waitsFor: repair · ladder · po) — antes, toda rota
+# entrava com "consultei: run.ps1 next" e o tipo afterLadder subia sem o degrau 1. O dono é o da matriz.
+function Register-ImpasseRoute([string]$ProjectDir, [string]$Rota, [string]$Task, [string]$Motivo, [string]$WaitsFor = '', [string]$Evidence = '') {
     $mx = Get-ImpasseMatrix $ProjectDir
     $t = Get-ImpasseType $mx $Rota
     if (-not $t) { return '' }
@@ -94,19 +114,58 @@ function Register-ImpasseRoute([string]$ProjectDir, [string]$Rota, [string]$Task
     if ($open) { return $open.Id }
     $n = @(Read-ImpasseEvents $tr.Path | Where-Object { [string]$_.event -in 'raise', 'refused' }).Count
     $iid = "$($tr.Id)-I$($n + 1)"
-    Add-ImpasseEvent $tr.Path ([ordered]@{ id = $iid; event = 'raise'; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); origin = 'run.ps1'; type = [string]$t.type; part = $part; subject = (ConvertTo-ImpasseSubject $Rota); owner = 'stakeholder'; reaches = [string]$t.reachesStakeholder; text = $txt; consulted = 'run.ps1 next'; route = $Rota })
+    $ev = [ordered]@{ id = $iid; event = 'raise'; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); origin = 'run.ps1'; type = [string]$t.type; part = $part; subject = (ConvertTo-ImpasseSubject $Rota); owner = [string]$t.owner; reaches = [string]$t.reachesStakeholder; text = $txt; consulted = $(if ($Evidence) { $Evidence } else { 'run.ps1 next' }); route = $Rota }
+    if ($WaitsFor) { $ev['waitsFor'] = $WaitsFor }
+    Add-ImpasseEvent $tr.Path $ev
     return $iid
 }
 
-# A rota apagada pelo run.ps1 (start, construir, pausa) fecha os impasses abertos que ele mesmo registrou: a decisão já foi
-# aplicada e está no run-log.md da trilha.
-function Close-ImpasseRoutes([string]$ProjectDir) {
+# A rota apagada pelo run.ps1 (start, construir, pausa) fecha os impasses abertos que ele mesmo registrou.
+# v3.68.2 (F9; garden S8-I38, "respondido" às 13:56 sem resposta): "respondido" só se a pendência da §7 ligada a ele foi
+# resolvida; senão "superado: <o que mudou>" ($Because, ou o texto padrão).
+function Close-ImpasseRoutes([string]$ProjectDir, [string]$Because = '') {
     $tr = Get-ImpasseTrail $ProjectDir
     if (-not (Test-Path -LiteralPath $tr.Path)) { return }
     $ref = "$($tr.Rel)/run-log.md"
+    $evs = @(Read-ImpasseEvents $tr.Path)
     foreach ($d in @(Get-TeamDecisions $tr.Path | Where-Object { $_.Origin -eq 'run.ps1' -and $_.Result -eq 'escalated' })) {
-        Add-ImpasseEvent $tr.Path ([ordered]@{ id = $d.Id; event = 'close'; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); summary = 'respondido; o run seguiu com a decisão'; ref = $ref })
+        $rv = @($evs | Where-Object { [string]$_.id -eq $d.Id -and [string]$_.event -eq 'raise' }) | Select-Object -First 1
+        $pn = 0; if ($rv -and $rv.PSObject.Properties['pending'] -and $rv.pending) { $pn = [int]$rv.pending }
+        if (-not $pn) { $lv = @($evs | Where-Object { [string]$_.id -eq $d.Id -and [string]$_.event -eq 'ladder' -and $_.PSObject.Properties['pending'] -and $_.pending }) | Select-Object -Last 1; if ($lv) { $pn = [int]$lv.pending } }
+        $ans = if ($pn) { Get-PendingResolution $ProjectDir $pn } else { '' }
+        $sum = if ($ans) { "respondido: $ans" } else { "superado: $(if ($Because) { $Because } else { 'a rota saiu sem resposta registrada do stakeholder' })" }
+        Add-ImpasseEvent $tr.Path ([ordered]@{ id = $d.Id; event = 'close'; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); summary = $sum; ref = $(if ($ans) { ".team-project/README.md §7 $pn" } else { $ref }) })
     }
+}
+
+# O texto da decisão da pendência N da §7 ("[RESOLVIDO em … — <decisão>]"), ou '' se ela segue aberta ou não existe.
+function Get-PendingResolution([string]$ProjectDir, [int]$N) {
+    $rd = Join-Path $ProjectDir '.team-project/README.md'
+    if (-not (Test-Path -LiteralPath $rd)) { return '' }
+    $sec = [regex]::Match((Read-ImpText $rd), '(?ms)^##\s+7\.\s.*?(?=^##\s|\z)')
+    if (-not $sec.Success) { return '' }
+    $m = [regex]::Match($sec.Value, "(?m)^\s*$N\.\s+\*{0,2}\[RESOLVIDO em [^\]—]*—\s*([^\]]+)\]")
+    if ($m.Success) { return $m.Groups[1].Value.Trim() } else { return '' }
+}
+
+# v3.68.2 (F6; garden S8, pendência 234 refeita depois de a T-115 fechar): a pendência gravada por uma rota do run (material
+# "rota … do sprint run") cujas Tasks saíram todas de 🔴 vence — "[RESOLVIDO em … — vencida: …]". $RedIds = as Tasks em 🔴
+# agora. Devolve os números vencidos.
+function Resolve-StalePendings([string]$ProjectDir, [string[]]$RedIds) {
+    $rd = Join-Path $ProjectDir '.team-project/README.md'
+    if (-not (Test-Path -LiteralPath $rd)) { return @() }
+    $sec = [regex]::Match((Read-ImpText $rd), '(?ms)^##\s+7\.\s.*?(?=^##\s|\z)')
+    if (-not $sec.Success) { return @() }
+    $done = @()
+    foreach ($m in [regex]::Matches($sec.Value, '(?m)^\s*(\d+)\.\s+(?!\*{0,2}\[RESOLVID)\*{0,2}\[[A-Z]{3,8} · [^·\]]+ · ([^\]]+)\](.*)$')) {
+        if ($m.Groups[3].Value -notmatch '—\s*material:\s*rota\s') { continue }
+        $ids = @([regex]::Matches($m.Groups[2].Value, '\b[A-Z]{1,3}-[A-Z]?\d+[a-z]?\b') | ForEach-Object { $_.Value })
+        if (-not $ids.Count) { continue }
+        if (@($ids | Where-Object { @($RedIds) -contains $_ }).Count) { continue }
+        $n = [int]$m.Groups[1].Value
+        if (Set-ImpassePendingResolved $ProjectDir $n "vencida: $($ids -join ', ') saiu de parado sem precisar da resposta") { $done += $n }
+    }
+    return $done
 }
 
 # O tipo pelo nome (em inglês) ou pela rota antiga que o run.ps1 e o gate.ps1 gravam (legacyRoutes). $null se não existe.
@@ -205,7 +264,7 @@ function Get-TeamDecisions([string]$Path) {
     foreach ($k in $by.Keys) {
         $r = $by[$k].Raise; $c = $by[$k].Close
         $res = if ([string]$r.event -eq 'refused') { 'refused-already-decided' }
-            elseif ($c) { if ([string]$r.reaches -eq 'never') { 'team-resolved' } else { 'decided-by-stakeholder' } }
+            elseif ($c) { if ([string]$r.reaches -eq 'never') { 'team-resolved' } elseif ([string]$c.summary -match '^superado:') { 'superseded' } else { 'decided-by-stakeholder' } }
             else { if ([string]$r.reaches -eq 'never') { 'routed' } else { 'escalated' } }
         $o += [pscustomobject]@{ Id = $k; At = [string]$r.at; Type = [string]$r.type; Part = [string]$r.part; Subject = [string]$r.subject; Owner = [string]$r.owner; Reaches = [string]$r.reaches; Text = [string]$r.text; Origin = [string]$r.origin; From = [string]$r.from; Result = $res; Summary = $(if ($c) { [string]$c.summary } else { '' }); Ref = $(if ($c) { [string]$c.ref } else { [string]$r.ref }); ClosedAt = $(if ($c) { [string]$c.at } else { '' }) }
     }
@@ -417,6 +476,7 @@ function Format-TeamDecisionsTable($Items, $Matrix, [string]$Nl) {
             'routed' { $what = "em andamento: $($d.Text)"; $who = Get-ImpasseOwnerName $d.Owner; $why = $plain }
             'refused-already-decided' { $what = "não perguntou de novo: $($d.Text)"; $who = 'o time'; $why = "já decidido$(if ($d.Ref) { " ($($d.Ref))" })" }
             'escalated' { $what = "esperando você: $($d.Text)"; $who = 'você'; $why = "subiu a você: $plain" }
+            'superseded' { $what = "$($d.Summary) — $($d.Text)"; $who = 'o time (sem a sua resposta)'; $why = "ia subir a você ($plain), mas a situação mudou antes" }
             default { $what = $d.Summary; $who = 'você'; $why = "subiu a você: $plain" }
         }
         $where = if ($d.Ref) { "$($d.Ref) ($($d.Part))" } else { "($($d.Part))" }
@@ -431,7 +491,7 @@ function Get-TeamDecisionCounts([string]$Path) {
     return [pscustomobject]@{
         Team = @($all | Where-Object { $_.Result -eq 'team-resolved' }).Count
         Routed = @($all | Where-Object { $_.Result -eq 'routed' }).Count
-        Up = @($all | Where-Object { $_.Result -in 'escalated', 'decided-by-stakeholder' }).Count
+        Up = @($all | Where-Object { $_.Result -in 'escalated', 'decided-by-stakeholder', 'superseded' }).Count
         Refused = @($all | Where-Object { $_.Result -eq 'refused-already-decided' }).Count
         Total = $all.Count
     }
