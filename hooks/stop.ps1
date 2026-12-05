@@ -1,6 +1,6 @@
 ﻿# Stop — G20 (v3.51, proposta a das paradas do run): durante o sprint run, a sessão não encerra o turno com Task elegível
 # no quadro. Paradas legítimas (sprint-run.md §Ordem da fila): fim da fila → formulário da Review · bloqueio sem elegível
-# · pré-condição falha · interrupção do stakeholder — em todas a sessão apaga o .active-run antes. v3.52: ponto seguro
+# · pré-condição falha · interrupção do stakeholder — o marcador sai pelo run.ps1 (v3.67.12: next em a e c, pause em d e e). v3.52: ponto seguro
 # (.safe-point, Task recém-fechada) também libera, sem apagar o .active-run — a sessão curta por Task (R29). Esperar agente
 # também não é parada: a notificação reabre a sessão (.active-agents, gravado pela PreToolUse). v3.52.2 (note.md item 2): todo
 # agente é assíncrono — vale qualquer agente desta sessão, sem olhar "bg".
@@ -172,7 +172,7 @@ try {
         $ar = Get-Marker $projectDir '.ask-route'
         if ($null -ne $ar -and [string]$ar.at -ge [string]$nv.at) { Write-GuardLog $projectDir 'G20' $hookInput ([string]$ar.task) "liberado: a rota ao stakeholder ($([string]$ar.rota)) veio depois da ação pendente"; exit 0 }
         Write-GuardLog $projectDir 'G20' $hookInput ([string]$nv.task) "bloqueio: ação pendente do run.ps1 next sem agente em voo ($([string]$nv.motivo))"
-        [Console]::Error.WriteLine("[G20] O sprint run está em andamento (.active-run, sprint $([string]$run.id)) e o run.ps1 next deixou uma ação pendente: $([string]$nv.motivo). Nenhum agente desta sessão está em voo, então encerrar o turno aqui deixa o time parado. Se o agente ainda não foi disparado, dispare-o agora com o prompt que o next imprimiu e encerre o turno (o aviso reabre a sessão). Se ele já voltou, rode run.ps1 next e faça a PRÓXIMA AÇÃO que ele imprimir. Só encerre por parada legítima (sprint-run.md §Ordem da fila): fim da fila, bloqueio sem elegível, pré-condição falha, interrupção ou pausa pedida pelo stakeholder — nesses casos apague o .active-run antes.")
+        [Console]::Error.WriteLine("[G20] O sprint run está em andamento (.active-run, sprint $([string]$run.id)) e o run.ps1 next deixou uma ação pendente: $([string]$nv.motivo). Nenhum agente desta sessão está em voo, então encerrar o turno aqui deixa o time parado. Se o agente ainda não foi disparado, dispare-o agora com o prompt que o next imprimiu e encerre o turno (o aviso reabre a sessão). Se ele já voltou, rode run.ps1 next e faça a PRÓXIMA AÇÃO que ele imprimir. Só encerre por parada legítima ($(Get-RunbookRef 'Ordem da fila')): fim da fila, bloqueio sem elegível, pré-condição falha, interrupção ou pausa pedida pelo stakeholder — nesses casos apague o .active-run antes.")
         exit 2
     }
 
@@ -213,7 +213,7 @@ try {
         Write-GuardLog $projectDir 'G20' $hookInput $t.Id 'liberado: a Task tem agente vivo de outra sessão (run.ps1 next manda esperar)'; exit 0
     }
     Write-GuardLog $projectDir 'G20' $hookInput $t.Id 'bloqueio: fim de turno com Task elegível'
-    [Console]::Error.WriteLine("[G20] O sprint run está em andamento (.active-run, sprint $([string]$run.id)) e a Task $($t.Id) está elegível. Encerrar o turno aqui não é parada legítima (sprint-run.md §Ordem da fila): siga — rode run.ps1 next e faça a PRÓXIMA AÇÃO que ele imprimir (dev de volta: run.ps1 done -Task <ID> -Result ok|gap|env|teto). Só encerre por (a) fim da fila → formulário de autorização da Review, (b) Task marcada 🔴 sem elegível restante → formulário de R22, (c) pré-condição falha, (d) interrupção do stakeholder, (e) pausa pedida pelo stakeholder entre Tasks (sprint-run.md §Pausa segura) — nesses casos apague o .active-run antes; (f) ponto seguro: o run.ps1 done que fecha a Task grava .team-project/.safe-point e libera o fim de turno sem apagar o .active-run. Para esperar um agente: dispare e encerre o turno; o aviso reabre a sessão.")
+    [Console]::Error.WriteLine("[G20] O sprint run está em andamento (.active-run, sprint $([string]$run.id)) e a Task $($t.Id) está elegível. Encerrar o turno aqui não é parada legítima ($(Get-RunbookRef 'Ordem da fila')): siga — rode run.ps1 next e faça a PRÓXIMA AÇÃO que ele imprimir (dev de volta: run.ps1 done -Task <ID> -Result ok|gap|env|teto). Só encerre por (a) fim da fila → formulário de autorização da Review, (b) Task marcada 🔴 sem elegível restante → formulário de R22, (c) pré-condição falha, (d) interrupção do stakeholder, (e) pausa pedida pelo stakeholder entre Tasks ($(Get-RunbookRef 'Pausa segura')) — nesses casos o marcador sai pelo run.ps1 (o next em a e c, o pause em d e e), nunca à mão; (f) ponto seguro: o run.ps1 done que fecha a Task grava .team-project/.safe-point e libera o fim de turno sem apagar o .active-run. Para esperar um agente: dispare e encerre o turno; o aviso reabre a sessão.")
     exit 2
 } catch {
     # v3.65.0 (A1-02): a falha aberta deixa rastro — o COVERAGE promete a linha `erro` no guards.log em todo despachante

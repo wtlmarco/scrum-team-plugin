@@ -57,6 +57,7 @@
 <section class="camada">
   <button id="p.engole" onclick="lido('engole ' + (++engoleN))">engole</button>
   <button id="p.cancela" style="margin-left: 120px">cancela</button>
+<form id="p.form" onsubmit="event.preventDefault(); envia()"><botao-envio id="p.envia">envia</botao-envio></form>
 </section>
 
 <!-- página em cache: o mesmo id fora da tela, dentro de um escopo declarado em hiddenScopes -->
@@ -124,6 +125,25 @@
     get children() { return document.createDocumentFragment().children; }
     get childNodes() { return document.createDocumentFragment().childNodes; }
   });
+  // v3.67.12 (garden T-104, SC-314): botão de envio como o ion-button type="submit" do Ionic 8 — o clique no host dispara,
+  // dentro dele, o .click() de um <button> oculto que o componente põe no <form> (fora do host). O envio abre um aviso por
+  // cima do botão, como o toast de validação: um segundo toque cairia nele.
+  customElements.define('botao-envio', class extends HTMLElement {
+    connectedCallback() {
+      if (this._ok) return; this._ok = true;
+      this.attachShadow({ mode: 'open' }).innerHTML = '<button style="padding: 8px 24px"><slot></slot></button>';
+      const f = this.closest('form'), h = document.createElement('button'); h.type = 'submit'; h.style.display = 'none'; f.appendChild(h);
+      this.addEventListener('click', (ev) => { ev.preventDefault(); h.click(); });
+    }
+  });
+  let enviaN = 0;
+  function envia() {
+    lido('envia ' + (++enviaN));
+    const r = document.getElementById('p.envia').getBoundingClientRect(), t = document.createElement('div');
+    t.className = 'aviso'; t.textContent = 'preencha os campos';
+    t.style.cssText = `position: fixed; left: 0; right: 0; top: ${r.top - 10}px; height: ${r.height + 20}px; background: #333; color: #fff`;
+    document.body.appendChild(t); setTimeout(() => t.remove(), 4000);
+  }
   let engoleN = 0, cancelaN = 0, peliculaUsada = false;
   document.getElementById('p.engole').addEventListener('pointerdown', (e) => {
     if (peliculaUsada) return; peliculaUsada = true;

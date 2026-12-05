@@ -206,7 +206,7 @@ function Test-G24([object]$ToolInput) {
         "cenário que só se prova por teste → '(teste)' na coluna Cenários e linha no run-log; nome de teste (id) que falta → 🔺 GAP ao Arquiteto (ele estende o plano); Task bloqueada (teste vermelho fora dela, premissa errada, conflito de plano) → mark.ps1 -To blocked e o par PO + Arquiteto decide — a fila segue nas independentes; " +
         "'sigo?', 'tento de novo?', 'retomo?' → rode run.ps1 next; estado de processo, arquivo ou log → leia você mesmo; devolução de plano externo recusada → diga em uma linha. Se o run.ps1 next mandar levar ao stakeholder, a rota fica gravada e o formulário passa. " +
         "Cenário de tela que não roda neste alvo (estado de partida) e já decidido 'provar por teste' → run.ps1 prove -Task <T-ID>; arquivo alterado por outra Task → não é da Task em curso (o close o ignora desde o start dela), siga; id dinâmico que falta → o Arquiteto declara no código (// testid-dinamico: <padrão>), sem formulário. " +
-        "Se o stakeholder interrompeu e pediu a pergunta, é a parada (d): run.ps1 pause antes (sprint-run.md §Paradas legítimas).")
+        "Se o stakeholder interrompeu e pediu a pergunta, é a parada (d): run.ps1 pause antes ($(Get-RunbookRef 'Ordem da fila'), paradas legítimas).")
 }
 
 # G19 (v3.51, C1) — a sessão não retoma por SendMessage um papel caro parado há mais de 5 min: o cache do subagente dura
@@ -219,7 +219,7 @@ function Test-G19([object]$ToolInput) {
     # passava a sondar o disco (sunscape-P-r1: as esperas da sessão). Retomada = instância nova com o cartão (v3.52.2: dispare
     # e encerre o turno; o aviso reabre a sessão).
     if ($null -ne (Get-Marker $script:projectDir '.active-run')) {
-        Deny 'G19' $to "retomada por SendMessage durante o run: o SendMessage volta na hora, o agente segue sozinho e a sessão ficaria sondando o disco. Abra uma instância NOVA com o cartão de passagem (run.ps1 start -Task <ID> regera o cartão e o prompt do dev; GAP: run.ps1 done -Result gap), dispare e encerre o turno; o aviso reabre a sessão — sprint-run.md §Retomada."
+        Deny 'G19' $to "retomada por SendMessage durante o run: o SendMessage volta na hora, o agente segue sozinho e a sessão ficaria sondando o disco. Abra uma instância NOVA com o cartão de passagem (run.ps1 start -Task <ID> regera o cartão e o prompt do dev; GAP: run.ps1 done -Result gap), dispare e encerre o turno; o aviso reabre a sessão — $(Get-RunbookRef 'Retomada')."
     }
     $u = Join-Path $script:projectDir '.team-project/usage.jsonl'
     if (-not (Test-Path -LiteralPath $u)) { return }
@@ -230,7 +230,7 @@ function Test-G19([object]$ToolInput) {
     $ts = $null; try { $ts = [datetime]::Parse([string]$last.ts) } catch { return }
     $idle = ((Get-Date) - $ts).TotalMinutes
     if ($idle -gt 5) {
-        Deny 'G19' $to ("o $([string]$last.role) ($to) está parado há $([int]$idle) min e o cache dele (5 min) já venceu: retomar regravaria todo o contexto no modelo $([string]$last.model). Abra uma instância NOVA com os caminhos do cartão de passagem (run.ps1 handoff -Task <ID>) e do artefato que motivou a volta (sprint-run.md §Retomada).")
+        Deny 'G19' $to ("o $([string]$last.role) ($to) está parado há $([int]$idle) min e o cache dele (5 min) já venceu: retomar regravaria todo o contexto no modelo $([string]$last.model). Abra uma instância NOVA com os caminhos do cartão de passagem (run.ps1 handoff -Task <ID>) e do artefato que motivou a volta ($(Get-RunbookRef 'Retomada')).")
     }
 }
 
