@@ -122,6 +122,11 @@ function Test-G3([object]$ToolInput) {
         if ($remoteId) {
             $pm = [regex]::Match($text, '^\s*(\[' + [regex]::Escape($remoteId) + ' · [^\]]+\])')
             if (-not $pm.Success) {
+                # v3.68.1: a rota do run.ps1 já gravou a pendência e guardou o prefixo — a recusa o diz, pronto para copiar.
+                $arP = Get-Marker $script:projectDir '.ask-route'
+                if ($arP -and $arP.PSObject.Properties['prefix'] -and [string]$arP.prefix -and $pending.Contains([string]$arP.prefix)) {
+                    Deny 'G3' $text "R34: a pergunta começa com o prefixo da pendência $([string]$arP.pendencia), já gravada na §7 pela rota do sprint run: $([string]$arP.prefix) — copie-o no início da pergunta. Refaça o formulário."
+                }
                 Deny 'G3' $text "R34: neste projeto (Identificador remoto $remoteId) toda pergunta começa com [$remoteId · <onde> · <ponto>] — ex.: [$remoteId · S4 · ③ pacote]. Refaça o formulário."
             }
             if (-not $pending.Contains($pm.Groups[1].Value)) {
@@ -1006,7 +1011,7 @@ function Test-G14([object]$ToolInput) {
         # v3.52.3 (note.md item 3): a ferramenta move para segundo plano o comando que passa de 600 s, e o aviso de conclusão
         # CHEGA ao papel — negado o sono, o dev do garden passou a sondar o log (Get-Date + Get-Content a cada ~5 s, 51 chamadas).
         if ($badSeg -match '^(?i)(start-sleep|wait-process)\b') { $why = "espera com $(($badSeg -split '\s')[0]) durante o run (``$badSeg``) — o papel fica parado consumindo contexto. Comando longo: o verify.ps1 e o detach.ps1 o rodam em processo próprio e voltam com exit 3 enquanto ele roda — rode o MESMO comando de novo, no mesmo turno, sem espera à mão (v3.62.2: o Claude Code encerra o comando que moveu para segundo plano quando o papel dá a resposta final, e o aviso não vem). Esperar o alvo (emulador, servidor): ``target.ps1 -Target <alvo> -Repair``, que espera ele ficar pronto. O accept.ps1 volta com exit 3 (parcial) e continua do ponto na chamada seguinte" }
-        elseif ($badSeg -match '^(?i)(\S*[\\/])?adb(\.exe)?\b') { $why = "``adb`` direto (``$badSeg``) — o alvo se confere e se repara pelo ``target.ps1 -Target android`` (com ``-Repair`` reinicia e espera o emulador), e os cenários rodam pelo ``accept.ps1``; inspeção da tela é do operator pela pasta do job" }
+        elseif ($badSeg -match '^(?i)(\S*[\\/])?adb(\.exe)?\b') { $why = "``adb`` direto (``$badSeg``) — o alvo se confere e se repara pelo ``target.ps1 -Target android`` (com ``-Repair`` reinicia e espera o emulador; ``-StopApp`` fecha o app e ``-RestartApp`` fecha e abre do zero — v3.68.1, no lugar de ``am force-stop``), e os cenários rodam pelo ``accept.ps1``; inspeção da tela é do operator pela pasta do job" }
         elseif ($badSeg -match '^(?i)(robocopy|xcopy)\b') { $why = "cópia em massa (``$badSeg``) — réplica do projeto para medir ou provar é trabalho do operator, na pasta do job (R28)" }
         elseif ($badSeg -match '^(?i)cmd(\.exe)?\s+/[ck]\b') { $why = "``cmd /c`` (``$badSeg``) — a G14 lê o comando de dentro quando ele vem entre aspas duplas (cmd /c ""<comando> > <log>""); o trecho de dentro não está na lista ou o destino não se resolve no projeto" }
         elseif ($misroute) { $why = "caminho errado do script do plugin (``$badSeg``) — o $misroute fica em ``scripts/checks/``: rode ``& `"`${CLAUDE_PLUGIN_ROOT}/scripts/checks/$misroute`" …`` (ou ``powershell -File`` com o mesmo caminho), que a G14 já libera. Não peça run allow: script do plugin não vai a runCommands (v3.64.1)" }

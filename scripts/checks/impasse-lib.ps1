@@ -292,6 +292,26 @@ function Add-ImpassePending([string]$ProjectDir, [string]$TrailId, [string]$Part
     return [pscustomobject]@{ N = $n; Prefix = $prefix }
 }
 
+# v3.68.1 (garden S8, pendência 234: a guarda recusou o formulário 4 vezes): a rota ao stakeholder gravada pelo run.ps1 ou
+# pelo gate.ps1 grava ela mesma a pendência na §7, com o prefixo [<ID> · <trilha> · <ponto>]. A mesma pendência ainda aberta
+# não se grava duas vezes. @{ N; Prefix; Existing } ou $null (projeto sem Identificador remoto, ou README sem §7).
+function Add-RoutePending([string]$ProjectDir, [string]$Point, [string]$Text, [string]$Material) {
+    $rd = Join-Path $ProjectDir '.team-project/README.md'
+    if (-not (Test-Path -LiteralPath $rd)) { return $null }
+    $t = Read-ImpText $rd
+    $im = [regex]::Match($t, '(?m)^\*\*Identificador remoto:\*\*\s*([A-Z]{3,8})\b')
+    $sec = [regex]::Match($t, '(?ms)^##\s+7\.\s.*?(?=^##\s|\z)')
+    if (-not $im.Success -or -not $sec.Success) { return $null }
+    $tr = Get-ImpasseTrail $ProjectDir
+    $Point = ($Point -replace '[\[\]·]', ' ' -replace '\s+', ' ').Trim()
+    $prefix = "[$($im.Groups[1].Value) · $($tr.Id) · $Point]"
+    $open = [regex]::Match($sec.Value, '(?m)^\s*(\d+)\.\s+(?!\*{0,2}\[RESOLVID)\*{0,2}' + [regex]::Escape($prefix))
+    if ($open.Success) { return [pscustomobject]@{ N = [int]$open.Groups[1].Value; Prefix = $prefix; Existing = $true } }
+    $r = Add-ImpassePending $ProjectDir $tr.Id $Point $Text '' $Material
+    if (-not $r) { return $null }
+    return [pscustomobject]@{ N = $r.N; Prefix = $r.Prefix; Existing = $false }
+}
+
 # v3.67.3: a pendência gravada FORA da §7 — o item numerado "N. [RESOLVIDO …]" ou "N. [<ID> · …]" que caiu em outra seção
 # (no garden, os itens 167 a 191 e o "④ Voltar" do S7 foram acrescentados no fim do arquivo, depois de "## Regras", e a G3
 # recusou o formulário três vezes com a linha já gravada). Lista de @{ Line; N; Text; Heading } (Heading = a seção onde está).

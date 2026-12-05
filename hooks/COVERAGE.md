@@ -298,3 +298,7 @@ Na preparação do sprint 7 do projeto piloto (23/11/2026), 15 de 22 chamadas ao
 - `knowledge.ps1 -Consolidated` — apaga o `architect/consolidation.md`.
 - `release.ps1` (C3, linha `impasses`) — a matriz contra o JSON (tipos, §1a causas, §1b papéis) e as rotas dos scripts.
 - Etapa 2: o `run.ps1` (GAP) e o `gate.ps1` (achado) acham o dono por `Resolve-ImpasseOwner`; o `Set-AskRoute` registra a rota no `team-decisions.jsonl` da trilha e a fecha quando o run a apaga; o `raise` grava a pendência R34 dentro da §7, e o formulário passa na G3 de primeira.
+
+**v3.68.1 (sprint 8 do projeto piloto):**
+- **G14 (`adb` direto):** a recusa indica `target.ps1 -Target android -StopApp` (fecha o app) e `-RestartApp` (fecha e abre do zero), no lugar de `am force-stop`. O classificador de permissões tinha negado o `adb shell am force-stop` que uma nota do Arquiteto mandava rodar, e a Task parou como "ambiente". Casos em `run-guard-tests.ps1` (bloco v3.68.1).
+- **G3 (R34):** a pergunta sem prefixo, com a rota do sprint run já gravada, recebe na recusa o prefixo da pendência que a rota gravou na §7. O `run.ps1` (a fala ao stakeholder) grava a pendência pelo `Add-RoutePending` do `impasse-lib.ps1` e imprime o formato que a G3 confere. A pendência 234 teve 4 recusas e nenhum formulário. Casos em `run-guard-tests.ps1` e `run-check-tests.ps1` (blocos v3.68.1).

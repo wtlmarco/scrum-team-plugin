@@ -564,6 +564,12 @@ function Get-CommandExpectation([string]$Root, [string]$Key, [string]$Cmd) {
     $spt = @($ok | Where-Object { $_.PSObject.Properties['secPerTest'] -and [double]$_.secPerTest -gt 0 } | ForEach-Object { [double]$_.secPerTest } | Sort-Object)
     return [pscustomobject]@{ N = $ok.Count; MedianSec = $med; P90Sec = $p90; SecPerTest = $(if ($spt.Count) { $spt[[int][Math]::Floor(($spt.Count - 1) / 2)] } else { 0 }); FirstSec = [double]$ok[0].seconds; LastSec = [double]$ok[-1].seconds }
 }
+# v3.68.1 (garden S8, T-115): o relato do dev de que a FERRAMENTA negou um comando (classificador de permissões do Claude
+# Code, pedido de permissão recusado). Não casa com o "Permission denied" do sistema (arquivo, adb sem root) nem com a recusa
+# de uma guarda do plugin (G14 e outras), que já trazem a rota na própria mensagem.
+function Get-PermissionDeniedPattern {
+    '(?i)\b(negad[oa]s?|recusad[oa]s?|bloquead[oa]s?|barrad[oa]s?)\s+(pel[oa]s?\s+)?(classificador|harness|permiss\w*|ferramenta|modo\s+auto)|classificador\s+de\s+permiss\w*|pedido\s+de\s+permiss\w*\s+(foi\s+)?(negado|recusado)|permission\s+(to\s+use\s+\S+\s+|for\s+this\s+(action|tool\s+use)\s+)(was\s+|has\s+been\s+)?denied|(blocked|denied)\s+by\s+the\s+(auto[\s-]mode\s+|permission\s+)?classifier'
+}
 # v3.68.0: as falhas de ambiente que o verify gravou na rodada mais recente da Task (na árvore atual), com a causa de cada
 # comando: ceiling · silence · stall · slow · suspended · runner · tool · machine. @( @{ Key; Cause; Text } ).
 function Get-VerifyEnvCauses([string]$Root, [string]$Id) {
@@ -2078,15 +2084,37 @@ function Set-AskRoute([string]$Root, [string]$Rota, [string]$Task = '', [string]
 # v3.65.11 (garden S6, 22/11 02:21 e 06:48: a sessão escreveu a pergunta do zero, com hash, exit 4 e nome de arquivo, e o
 # stakeholder respondeu "não entendi nada"): a rota gravada nesta chamada leva o texto em linguagem simples do próprio script
 # (a linha PARA O STAKEHOLDER), de onde o formulário parte. O run.ps1 Say chama aqui.
-function Add-AskRoutePlain([string]$Text) {
-    $p = $script:AskRouteNew
+# v3.68.1 (garden S8, pendência 234): com Identificador remoto, a mesma chamada grava a pendência na §7 (Add-RoutePending) e
+# guarda prefix e pendencia na .ask-route — o formulário já começa com o prefixo que a G3 confere. -NoPending: quem chama já
+# gravou a dele (impasse.ps1 raise). A rota 'ambiente' não grava: o formulário só sai se o reparo não resolver, e cada queda
+# encheria a §7. $script:AskRoutePending fica com @{ N; Prefix; Existing } ou $null.
+function Add-AskRoutePlain([string]$Text, [switch]$NoPending) {
+    $p = $script:AskRouteNew; $script:AskRoutePending = $null
     if (-not $p -or -not $Text -or -not (Test-Path -LiteralPath $p)) { return }
     try {
         $ar = Read-Text $p | ConvertFrom-Json
         $ar | Add-Member -NotePropertyName plain -NotePropertyValue $Text -Force
+        if (-not $NoPending -and [string]$ar.rota -ne 'ambiente' -and (Get-Command Add-RoutePending -ErrorAction SilentlyContinue)) {
+            $root = Split-Path (Split-Path $p -Parent) -Parent
+            $pt = if ([string]$ar.task) { "$([string]$ar.task) $([string]$ar.rota)" } else { [string]$ar.rota }
+            $mat = "rota $([string]$ar.rota) do sprint run$(if ([string]$ar.motivo) { ': ' + [string]$ar.motivo })"
+            $pd = $null; try { $pd = Add-RoutePending $root $pt $Text $mat } catch { }
+            if ($pd) {
+                $ar | Add-Member -NotePropertyName prefix -NotePropertyValue $pd.Prefix -Force
+                $ar | Add-Member -NotePropertyName pendencia -NotePropertyValue $pd.N -Force
+                $script:AskRoutePending = $pd
+            }
+        }
         [System.IO.File]::WriteAllText($p, ($ar | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))
     } catch { }
     $script:AskRouteNew = ''
+}
+# v3.68.1: a linha do formulário que o run.ps1 e o gate.ps1 imprimem junto com a fala ao stakeholder — o formato que a G3
+# confere, para a pergunta sair na primeira tentativa (no garden S8, a pendência 234 teve 4 recusas e nenhum formulário).
+function Get-AskFormLine {
+    $pd = $script:AskRoutePending
+    $pre = if ($pd) { "comece a pergunta com $($pd.Prefix) (pendência $($pd.N) $(if ($pd.Existing) { 'já aberta' } else { 'gravada agora' }) na §7 do README; decidida: pending.ps1 resolve -N $($pd.N) -Summary `"<a decisão>`"); " } else { '' }
+    "formulário (no formato da G3): ${pre}parta do texto ao stakeholder gravado em .team-project/.ask-route → plain; a pergunta diz o problema em linguagem simples e traz um 'Exemplo:' do produto; cada opção descrita, a recomendada primeiro e 'Pedir mais contexto' por último; sem código de tarefa, hash, nome de arquivo, de comando ou de regra"
 }
 function Exit-TargetLock([string]$Root) {
     $lp = Join-Path $Root '.team-project/.target-lock'

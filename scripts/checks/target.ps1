@@ -16,6 +16,10 @@
 # -Release (v3.58.4) desliga o emulador local que a construção não está usando (memória); o accept seguinte o religa.
 # -Kill (v3.57.0) encerra o que o run registrou em .target-<alvo>.json; v3.63.1: e o dono da trava do alvo (o accept.ps1 ou o
 # target.ps1 do plugin, reconhecido pela hora de criação e pela linha de comando), com a árvore dele.
+# -StopApp / -RestartApp (v3.68.1, só android): fecha o app (am force-stop) ou fecha e abre do zero (como o accept faz antes
+# de cada cenário), pelo adb do plugin, com a trava do alvo e o pacote de targets.android.package ou do APK construído. Nenhum
+# papel roda adb direto: no sprint 8 do projeto piloto, o "adb shell am force-stop" que a nota do Arquiteto mandava rodar foi
+# negado pelo classificador de permissões, e a Task parou como "ambiente".
 # Exit 0 = alvo pronto · 2 = erro de uso · 4 = FALHA DE AMBIENTE (o motivo e a ação na saída). Quem vê 4 não depura o app.
 
 param(
@@ -26,6 +30,8 @@ param(
     [switch]$Release,
     [switch]$Who,
     [switch]$KillDuplicates,
+    [switch]$StopApp,
+    [switch]$RestartApp,
     [string]$Root = (Get-Location).Path
 )
 
@@ -108,6 +114,30 @@ try {
     }
     $targets = Get-TargetsConfig $Root
     $cfg = if ($targets -and $targets.PSObject.Properties[$Target]) { $targets.$Target } else { $null }
+    if ($StopApp -or $RestartApp) {
+        $verb = if ($RestartApp) { '-RestartApp' } else { '-StopApp' }
+        if ($Target -ne 'android') { [Console]::Out.WriteLine("target ${Target}: $verb só vale para android"); exit 2 }
+        . (Join-Path $PSScriptRoot 'targets/android.ps1')
+        $init = Initialize-Android $cfg
+        if ($init) { [Console]::Out.WriteLine("target android: FALHA DE AMBIENTE — $init"); exit 4 }
+        if (-not $script:Pkg) { Set-AndroidPackage (Get-ApkPackage (Resolve-AndroidApk $Root '')) }
+        if (-not $script:Pkg) { [Console]::Out.WriteLine("target android: $verb sem o pacote do app — declare targets.android.package ou construa o APK"); exit 2 }
+        $lock = Enter-TargetLock $Root $Target "target.ps1 $Target $verb"
+        if ($lock) { [Console]::Out.WriteLine("target android: $verb não aplicado — $lock"); exit 4 }
+        try {
+            $h = Test-AndroidHealth
+            if ($h) { [Console]::Out.WriteLine("target android: FALHA DE AMBIENTE — $h (target.ps1 -Target android -Repair antes)"); exit 4 }
+            if ($RestartApp) {
+                try { Launch } catch { $m = $_.Exception.Message; [Console]::Out.WriteLine("target android: -RestartApp — $($m -replace '^AMBIENTE:\s*', 'FALHA DE AMBIENTE — ')"); exit $(if ($m -match '^AMBIENTE:') { 4 } else { 1 }) }
+                [Console]::Out.WriteLine("target android: -RestartApp — $($script:Pkg) fechado e aberto do zero, na frente (dados mantidos)")
+            } else {
+                Sh am force-stop $script:Pkg | Out-Null
+                if ($script:AdbTimeout) { [Console]::Out.WriteLine("target android: FALHA DE AMBIENTE — $($script:AdbTimeout)"); exit 4 }
+                [Console]::Out.WriteLine("target android: -StopApp — $($script:Pkg) fechado (dados mantidos; -RestartApp fecha e abre do zero)")
+            }
+        } finally { Exit-TargetLock $Root }
+        exit 0
+    }
     # -Release (v3.58.4): desliga o emulador local quando a construção não precisa dele (run.ps1 start, entre Tasks; verify full,
     # com pouca memória livre antes da suíte). Com a trava do alvo: nunca no meio de um accept ou de um reparo. Exit 0 com o
     # emulador desligado ou nada a desligar · 4 quando não pode (alvo em uso, container, sem reparo declarado) — quem chama segue.
