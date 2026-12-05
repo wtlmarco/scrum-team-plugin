@@ -206,7 +206,7 @@ if (-not $escal) {
 
 # Sobe ao stakeholder: a rota da G24, com o texto simples de onde o formulário parte.
 Set-AskRoute $Root $t.type $P $Text.Trim() -NoRegister
-Add-AskRoutePlain "$($Text.Trim())$(if ($Detail) { " — $($Detail.Trim())" })"
+Add-AskRoutePlain "$($Text.Trim())$(if ($Detail) { " — $($Detail.Trim())" })" -NoPending   # v3.68.1: a pendência é a do raise, acima
 try {
     $arp = Join-Path $tp '.ask-route'; $arj = Read-Text $arp | ConvertFrom-Json
     $arj | Add-Member -NotePropertyName impasse -NotePropertyValue $iid -Force

@@ -13,6 +13,19 @@
 
 ---
 
+## v3.68.1 — 2026-12-05
+**Branch:** `fix/v3.68.1` a partir de `develop` (`dd3152f`, com a v3.68.0) · **Origem:** pedido do stakeholder (05/12): "pode corrigir na v3.68.1 com os pontos 2 e 4", sobre o relato do S8 do garden · **Processo:** addendum v3.68.1
+
+**O caso.** Na T-115 do garden, a nota K-55 do Arquiteto mandava o agente rodar `adb shell am force-stop`. O classificador de permissões do Claude Code negou o comando, e a Task parou como "ambiente": o run mandou reparar o alvo e abrir outro dev, e nenhum dos dois muda uma permissão. Depois, a pergunta ao stakeholder (pendência 234) foi recusada 4 vezes pela guarda (prefixo R34, exemplo, jargão) e o formulário não saiu.
+
+- **Fechar e reabrir o app pelo plugin** (`target.ps1 -Target android -StopApp | -RestartApp`): fecha o app (`am force-stop`) ou o fecha e abre do zero, como o `accept` antes de cada cenário. Usa a trava do alvo, confere o alvo antes e acha o pacote em `targets.android.package` ou no APK construído. Os dados ficam.
+- **G14:** a recusa do `adb` direto indica os dois verbos no lugar do `am force-stop`.
+- **Permissão negada vai ao Arquiteto** (`run.ps1 done -Result env`): sem causa do verify nem queda do accept, a negação lida na seção mais recente do relatório do dev ("negado pelo classificador", "permission … denied", `Get-PermissionDeniedPattern`) manda o `/arc question` trocar o passo pelo verbo do plugin e corrigir a nota de conhecimento. Não há reparo, não conta queda e não sai formulário. O "Permission denied" do sistema (adb sem root) segue a queda comum.
+- **Pergunta ao stakeholder já no formato** (`Add-AskRoutePlain`, `Get-AskFormLine`, `lib.ps1`; `Add-RoutePending`, `impasse-lib.ps1`): em projeto com Identificador remoto, a fala ao stakeholder do run grava a pendência na §7, uma vez por prefixo aberto (`[<ID> · <trilha> · <Task> <rota>]`). O prefixo e o número vão para a `.ask-route`, e a linha do formulário diz o prefixo, o "Exemplo:", as opções descritas com "Pedir mais contexto" por último e sem jargão. A rota `ambiente` não grava, porque o formulário só sai se o reparo falhar. A rota de ambiente repetido passou a imprimir a mesma linha. O `impasse.ps1 raise` segue gravando a sua pendência.
+- **G3:** a pergunta sem prefixo, com a rota que já gravou a pendência, recebe o prefixo pronto na recusa.
+- **Documentos:** `how-to.md` (verbos do app, permissão negada, G3), roteiro do dev, `impasse-matrix.md` (linha `technical` da permissão negada), `hooks/COVERAGE.md`.
+- **Testes:** 7 novos (G14 com `am force-stop`, G3 com o prefixo da rota, `done` com a negação ao Arquiteto, "Permission denied" do sistema e a negação em seção antiga na queda comum, pendência gravada uma vez com a linha do formulário e a rota `ambiente` sem pendência, `-StopApp` fora do android).
+- **Fora desta entrega:** não travar a revisão final por Task bloqueada por ambiente. Muda o processo e espera a decisão do stakeholder.
 ## v3.68.0 — 2026-12-05
 **Branch:** `feat/v3.68.0` a partir de `develop` (`fd486b0`) · **Origem:** pedido do stakeholder (04/12): "verifique no projeto garden sprint 8 as tasks t-108 e T-122 que ambos falharam por problema de ambiente no docker, veja se não é um problema que o plugin poderia tratar"; depois, "não seria possível ter uma indicação do que foi o comando iniciado e sobre a sua função determinar se realmente precisa encerrá-lo além de medi-lo e tratá-lo devidamente como o comando precisa?" e "pode implementar como v3.68.0" · **Processo:** v3.68 (o comando tratado pelo que ele faz)
 
