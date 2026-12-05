@@ -160,10 +160,13 @@ function probe(op, args, cfg) {
     // parar a rolagem.
     case 'arm': {
       window.__teamPd = null; window.__teamPdPath = null; window.__teamArmEl = args.id ? find(args.id) : null;
-      window.__teamClickPath = null; window.__teamUp = null;
+      // v3.67.12 (garden T-104, SC-314): TODOS os cliques do toque, não só o último. O ion-button type="submit" (Ionic 8)
+      // dispara, dentro do próprio clique, o .click() de um <button> oculto no <form>: guardado só o último, o toque certo
+      // parecia "engolido", o executor tocava de novo e o segundo toque caía no toast da validação ("coberto").
+      window.__teamClickPaths = []; window.__teamUp = null;
       if (!window.__teamPdOn) { window.addEventListener('pointerdown', (e) => { const p = e.composedPath(); window.__teamPd = p[0] || e.target; window.__teamPdPath = p; }, true); window.__teamPdOn = true; }
       if (!window.__teamClickOn) {
-        window.addEventListener('click', (e) => { window.__teamClickPath = e.composedPath(); }, true);
+        window.addEventListener('click', (e) => { (window.__teamClickPaths = window.__teamClickPaths || []).push(e.composedPath()); }, true);
         const up = (e) => { window.__teamUp = { prevented: !!(e.defaultPrevented || (window.__teamUp && window.__teamUp.prevented)) }; };
         window.addEventListener('touchend', up, false); window.addEventListener('mouseup', up, false);
         window.__teamClickOn = true;
@@ -172,8 +175,8 @@ function probe(op, args, cfg) {
     }
     case 'armed': {
       const el = window.__teamArmEl || find(args.id); const t = window.__teamPd; const p = window.__teamPdPath || [];
-      const cp = window.__teamClickPath; const u = window.__teamUp;
-      return { got: !!t, ok: !!(el && t && (p.includes(el) || within(el, t))), by: describe(t), clicked: !!(el && cp && (cp.includes(el) || (cp[0] && within(el, cp[0])))),
+      const cps = window.__teamClickPaths || []; const u = window.__teamUp;
+      return { got: !!t, ok: !!(el && t && (p.includes(el) || within(el, t))), by: describe(t), clicked: !!(el && cps.some((cp) => cp.includes(el) || (cp[0] && within(el, cp[0])))),
         up: !!u, upPrevented: !!(u && u.prevented), connected: !!(el && el.isConnected) };
     }
     // Rolagem em curso (v3.65.3): ms desde o último evento de scroll em qualquer rolador (captura em window). Na 1ª chamada o

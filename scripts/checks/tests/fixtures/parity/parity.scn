@@ -138,6 +138,11 @@ assert-text p.lido = fim da tela
 tap p.filtro.5
 assert-text p.lido = filtro 5
 
+scenario PAR-27 botão de envio que repassa o clique a um botão oculto do formulário (ion-button submit): o toque conta uma vez, sem repetir sob o aviso
+open
+tap p.envia
+assert-text p.lido = envia 1
+
 scenario PAR-26 primeiro filtro com a faixa fora da tela pelo alto: a tela volta, não a faixa
 open
 tap p.tela.fim

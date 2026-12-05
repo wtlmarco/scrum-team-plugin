@@ -33,6 +33,13 @@ if (-not $Id -and $Track -eq 'sprint') {
 if (-not $Id) { [Console]::Error.WriteLine('git-flow: sem -Id e sem .active-run — diga o sprint (-Id 7) ou o fix (-Track fix -Id B-002).'); exit 2 }
 
 if ($Action -eq 'begin') {
+    # v3.67.12: no fix run, o marcador do run sai daqui, junto com a branch — antes, a sessão gravava o .active-run e depois
+    # rodava o begin (dois passos de memória; no sprint run, o esquecido deixou o S8 do projeto piloto sem branch e sem guardas).
+    $arP = Join-Path $tp '.active-run'
+    if ($Track -eq 'fix' -and (Test-Path -LiteralPath $tp) -and -not (Test-Path -LiteralPath $arP)) {
+        [System.IO.File]::WriteAllText($arP, (@{ trilha = 'fix'; id = $Id; desde = (Get-Date -Format 'yyyy-MM-dd HH:mm') } | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))
+        Say "run: run ativo gravado (.team-project/.active-run · fix $Id) — as guardas do run valem daqui em diante; a sessão não grava nem apaga o marcador"
+    }
     $r = Invoke-GitBegin $Root $Track $Id
     foreach ($l in $r.Lines) { Say $l }
     if (-not $r.Lines.Count -and $r.Branch) { Say "git: já na branch $($r.Branch)" }
@@ -52,6 +59,11 @@ if ($Track -eq 'sprint') {
 }
 $r = Invoke-GitFinish $Root $Track $Id $Title $pending $verdict
 foreach ($l in $r.Lines) { Say $l }
+# v3.67.12: o fechamento do bloco encerra o fix run — o marcador sai aqui, não pela mão da sessão.
+if ($Track -eq 'fix') {
+    $arP = Join-Path $tp '.active-run'
+    if (Test-Path -LiteralPath $arP) { try { $j = Read-Text $arP | ConvertFrom-Json; if ([string]$j.trilha -eq 'fix' -and [string]$j.id -eq $Id) { Remove-Item -LiteralPath $arP -Force; Say "run: fix $Id fechado — run ativo encerrado (.active-run apagado)" } } catch { } }
+}
 if ($r.Title) {
     $branch = Get-RunBranchName $Track $Id
     $prDir = Join-Path $tp 'pr'; New-Item -ItemType Directory -Force $prDir | Out-Null

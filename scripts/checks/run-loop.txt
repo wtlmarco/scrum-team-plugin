@@ -1,0 +1,13 @@
+# v3.67.12 — as regras do laço da sessão que orquestra o sprint run. O run.ps1 next as imprime UMA vez por sessão (a do
+# .run-session), no lugar do cartão sprint-run-session.md. Linhas com # não saem. Mudou o laço: mude aqui e no sprint-run.md.
+REGRAS DO LAÇO (uma vez por sessão; valem até o fim desta conversa):
+  1. Leitura: só o que o next imprime. O sprint-run.md é consulta: leia só as linhas que o next ou uma guarda citar (Read com offset e limit), nunca o arquivo inteiro.
+  2. Faça a PRÓXIMA AÇÃO do next — o disparo vem pronto (papel, model, prompt). Não decida o passo relendo roteiro: pergunte ao script.
+  3. Disparou um agente: encerre o turno. O aviso de conclusão reabre a sessão; aí, run.ps1 next de novo. Um agente por vez (R1); a Task é do executor de Task (team:task-runner), que devolve uma linha.
+  4. Espera: o next imprime "quem avisa:" e a linha do watcher — dispare-o e encerre o turno. Ele volta quando a espera muda (terminou, travado, teto): run.ps1 next. O agente esperado voltou antes: TaskStop no watcher e next.
+  5. Nunca: Start-Sleep, sondagem do disco, comando em segundo plano (G22), comando longo na sessão (vai ao operator, R28), SendMessage (G19).
+  6. O marcador do run (.active-run) e a branch do sprint são do next: a sessão não os grava nem apaga. Pausa pedida pelo stakeholder: run.ps1 pause -Because "<o pedido>".
+  7. Fala ao stakeholder: a linha PARA O STAKEHOLDER: do next, copiada, uma por turno, sem termo técnico. Turno sem next novo: nenhuma fala.
+  8. Formulário só quando o run.ps1 manda levar ao stakeholder (ele grava a rota; a G24 nega sem ela). Decisão técnica, de desenho, de produto ou de prova fica no time. Formulário de bloqueio de ambiente: antes, target.ps1 -Target <alvo> (sem -Repair) e cite a linha dele; voltou pronto, não há bloqueio: run.ps1 next.
+  9. Paradas legítimas: (a) fim da fila, (b) bloqueio sem Task elegível depois do degrau 1, (c) pré-condição falha, (d)/(e) interrupção ou pausa do stakeholder (run.ps1 pause), (f) ponto seguro. "Sigo?", fim de Task fora do ponto seguro, tamanho da fila e consumo não são parada.
+  10. Reinício por teto ou queda: o mesmo comando retoma (/clear e /sm sprint run); o next mostra RETOMADA: e segue.

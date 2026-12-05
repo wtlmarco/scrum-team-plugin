@@ -378,7 +378,7 @@ Cada chamada da conversa reenvia tudo o que ela carrega. Três ajustes mantêm a
 
 - **O que o time não usa sai da conversa** (opcional, com a sua aprovação no `/team init` ou no `/team update`): ferramentas, conectores da conta e habilidades de Word, PowerPoint, Excel, gráficos e Google Drive. Medido: ~28 mil tokens a menos em cada conversa nova. Vale para todas as conversas do projeto. Para ver o estado: `powershell -NoProfile -File "<plugin>/scripts/checks/lean-session.ps1" -Check`; para desfazer: `… -Off`.
 - **A conversa do `sprint run` reinicia em 100 mil tokens** (`guards.json` → `run.sessionContextCap`; 0 desliga). Acima disso o Haiku cobra 5×. Quando o time pedir, digite `/clear` e `/sm sprint run`: nada se perde.
-- **A conversa abre pelo cartão curto da sessão** (`sprint-run-session.md`), e não pelo roteiro inteiro do sprint (~70 mil caracteres).
+- **A conversa abre pelo `run.ps1 next`**, que traz as regras do laço uma vez por sessão, e não pelo roteiro inteiro do sprint (~73 mil caracteres). O marcador do run e a branch do sprint também são dele (v3.67.12).
 
 ## Conhecimento do projeto: o que o sprint ensinou volta para o próximo (v3.56.0)
 

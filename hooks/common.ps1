@@ -801,3 +801,19 @@ function Format-BenchAnswers([string[]]$Answers) {
     if ($Answers.Count -eq 1) { return "resposta do stakeholder: $($Answers[0])" }
     return 'resposta do stakeholder: ' + (@(0..($Answers.Count - 1) | ForEach-Object { "pergunta $($_ + 1) → $($Answers[$_])" }) -join ' · ')
 }
+
+# v3.67.12 (caminho único do run): a citação de uma seção do sprint-run.md sai com o caminho e as linhas, para a sessão ler só
+# o trecho (Read com offset/limit) — o roteiro inteiro tem ~73 mil caracteres. Sem guarda de Read: um hook em todo Read de
+# todo papel custaria um PowerShell por leitura; a regra 1 do laço (run-loop.txt) e a citação por linhas bastam.
+# As linhas vêm do título (## <Titulo>), calculadas na hora: mudar o texto acima da seção não desatualiza a citação.
+function Get-RunbookRef([string]$Title) {
+    $f = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\roles\scrum-master\process\sprint-run.md'))
+    if (-not (Test-Path -LiteralPath $f)) { return "sprint-run.md §$Title" }
+    $ls = [System.IO.File]::ReadAllLines($f, (New-Object System.Text.UTF8Encoding($false)))
+    $a = 0
+    for ($i = 0; $i -lt $ls.Count; $i++) { if ($ls[$i] -match '^##\s' -and $ls[$i].Substring(2).Trim().StartsWith($Title)) { $a = $i + 1; break } }
+    if (-not $a) { return "sprint-run.md §$Title" }
+    $b = $ls.Count
+    for ($j = $a; $j -lt $ls.Count; $j++) { if ($ls[$j] -match '^##\s') { $b = $j; break } }
+    return "sprint-run.md §$Title — leia só as linhas $a-$b de $($f -replace '\\', '/') (Read offset $a limit $($b - $a + 1))"
+}
