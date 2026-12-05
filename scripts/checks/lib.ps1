@@ -471,13 +471,129 @@ function Get-LogProgress([string]$Path, [string]$Re, [int]$Bytes = 65536) {
     $tot = 0; if ($m.Groups.Count -gt 2) { $null = [int]::TryParse($m.Groups[2].Value, [ref]$tot) }
     return [pscustomobject]@{ Done = $done; Total = $tot }
 }
+# v3.68.0 (garden S8, T-108/T-111/T-122, 02–04/12): a suíte do Karma andava (3363 de 3497, sem falha) quando o teto fixo de
+# 40 min a derrubou, três Tasks seguidas, e o run tratou como queda do alvo. O comando passa a ser tratado pelo que ele FAZ:
+# o PERFIL diz como ele termina e o que prova que está vivo. contado (suite*, focused, accept-*): a contagem de testes; o
+# prazo vira a projeção pelo ritmo. finito (build, lint, coverage…): o log crescendo; no prazo, se ele ainda escreve, o prazo
+# estende. residente (watch): não passa por aqui. guards.json → verify.profiles.<chave> troca kind, pattern, stallMinutes,
+# silenceMinutes e hardCapMinutes (o teto duro: a última trava contra o comando que anda para sempre).
+function Get-CommandProfile([string]$Root, [string]$Key, [string]$Cmd) {
+    $kind = if ($Key -match '^(suite\d*|focused|accept-)') { 'counted' } elseif ($Key -match '^watch') { 'resident' } else { 'finite' }
+    $prog = Get-ProgressConfig $Root
+    $o = [ordered]@{ Kind = $kind; Progress = $prog; SilenceMin = 5.0; HardCapMin = 0.0 }
+    $gj = Join-Path $Root '.team-project/guards.json'
+    if (Test-Path -LiteralPath $gj) {
+        try {
+            $g = Read-Text $gj | ConvertFrom-Json
+            $pf = $null
+            if ($g.PSObject.Properties['verify'] -and $g.verify -and $g.verify.PSObject.Properties['profiles'] -and $g.verify.profiles) {
+                $pr = $g.verify.profiles
+                foreach ($k in @($Key, ($Key -replace '\d+$', ''))) { if ($k -and $pr.PSObject.Properties[$k]) { $pf = $pr.$k; break } }
+            }
+            if ($pf) {
+                if ($pf.PSObject.Properties['kind'] -and [string]$pf.kind -in 'counted', 'finite', 'resident') { $o.Kind = [string]$pf.kind }
+                if ($pf.PSObject.Properties['silenceMinutes'] -and [double]$pf.silenceMinutes -gt 0) { $o.SilenceMin = [double]$pf.silenceMinutes }
+                if ($pf.PSObject.Properties['hardCapMinutes'] -and [double]$pf.hardCapMinutes -gt 0) { $o.HardCapMin = [double]$pf.hardCapMinutes }
+                $re = if ($prog) { $prog.Re } else { '\bExecuted (\d+) of (\d+)' }; $st = if ($prog) { $prog.StallMin } else { 10.0 }
+                if ($pf.PSObject.Properties['pattern'] -and [string]$pf.pattern) { $re = [string]$pf.pattern }
+                if ($pf.PSObject.Properties['stallMinutes'] -and $null -ne $pf.stallMinutes) { $st = [double]$pf.stallMinutes }
+                $ok = $true; try { $null = [regex]::new($re) } catch { $ok = $false }
+                $o.Progress = if ($st -gt 0 -and $ok) { [pscustomobject]@{ Re = $re; StallMin = $st } } else { $null }
+            }
+        } catch { }
+    }
+    return [pscustomobject]$o
+}
+# v3.68.0: o histórico dos comandos do PROJETO (não da Task): .team-project/verify/command-history.jsonl, uma linha por rodada.
+# O hash é da chave com o comando — mudou o comando, o histórico recomeça.
+function Get-CommandHash([string]$Key, [string]$Cmd) {
+    $sha = [System.Security.Cryptography.SHA1]::Create()
+    try { return (-join ($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$Key|$Cmd")) | ForEach-Object { $_.ToString('x2') })).Substring(0, 12) } finally { $sha.Dispose() }
+}
+function Get-CommandHistoryPath([string]$Root) { return (Join-Path $Root '.team-project/verify/command-history.jsonl') }
+function Add-CommandHistory([string]$Root, $Entry) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Root '.team-project'))) { return }
+    $hp = Get-CommandHistoryPath $Root
+    try {
+        $dir = Split-Path -Parent $hp; if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+        $u8 = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::AppendAllText($hp, (($Entry | ConvertTo-Json -Compress -Depth 3) + "`n"), $u8)
+        if ((Get-Item -LiteralPath $hp).Length -gt 524288) { $keep = @([System.IO.File]::ReadAllLines($hp, $u8) | Select-Object -Last 2000); [System.IO.File]::WriteAllLines($hp, [string[]]$keep, $u8) }
+    } catch { }
+}
+# v3.68.0: sem histórico ainda, semeia pelos result.json do verify (o último full de cada Task): o que o plugin já tinha medido.
+function Initialize-CommandHistory([string]$Root) {
+    $hp = Get-CommandHistoryPath $Root
+    $vd = Join-Path $Root '.team-project/verify'
+    if ((Test-Path -LiteralPath $hp) -or -not (Test-Path -LiteralPath $vd)) { return }
+    $rows = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $vd -Recurse -Filter 'result.json' -File -ErrorAction SilentlyContinue)) {
+        try { $j = Read-Text $f.FullName | ConvertFrom-Json } catch { continue }
+        if (-not ($j.PSObject.Properties['full'] -and $j.full)) { continue }
+        $at = [string]$j.full.at
+        foreach ($c in @($j.full.commands)) {
+            if (-not $c -or [int]$c.exit -ne 0 -or $c.environment -or [int]$c.seconds -le 0) { continue }
+            if ($c.PSObject.Properties['reusedFrom'] -or $c.PSObject.Properties['reusedBy'] -or $c.PSObject.Properties['reused']) { continue }
+            $rows += [ordered]@{ at = $at; key = [string]$c.key; hash = (Get-CommandHash ([string]$c.key) ([string]$c.command)); exit = 0; outcome = 'ok'; seconds = [int]$c.seconds; seed = $true }
+        }
+    }
+    if (-not $rows.Count) { return }
+    $u8 = New-Object System.Text.UTF8Encoding($false)
+    try { [System.IO.File]::WriteAllLines($hp, [string[]]@($rows | Sort-Object { [string]$_.at } | ForEach-Object { $_ | ConvertTo-Json -Compress }), $u8) } catch { }
+}
+# v3.68.0: o que o histórico espera deste comando — as últimas 10 rodadas verdes (sem suspensão), com 3 no mínimo.
+# @{ N; MedianSec; P90Sec; SecPerTest; FirstSec; LastSec } ou $null.
+function Get-CommandExpectation([string]$Root, [string]$Key, [string]$Cmd) {
+    Initialize-CommandHistory $Root
+    $hp = Get-CommandHistoryPath $Root
+    if (-not (Test-Path -LiteralPath $hp)) { return $null }
+    $h = Get-CommandHash $Key $Cmd
+    $ok = @()
+    try {
+        foreach ($l in @(Get-Content -LiteralPath $hp -Encoding UTF8 -Tail 600)) {
+            if ($l -notmatch [regex]::Escape("`"hash`":`"$h`"")) { continue }
+            try { $e = $l | ConvertFrom-Json } catch { continue }
+            if ([string]$e.outcome -eq 'ok' -and [int]$e.seconds -gt 0) { $ok += $e }
+        }
+    } catch { return $null }
+    $ok = @($ok | Select-Object -Last 10)
+    if ($ok.Count -lt 3) { return $null }
+    $s = @($ok | ForEach-Object { [double]$_.seconds } | Sort-Object)
+    $med = $s[[int][Math]::Floor(($s.Count - 1) / 2)]
+    $p90 = $s[[int][Math]::Min($s.Count - 1, [Math]::Ceiling(0.9 * $s.Count) - 1)]
+    $spt = @($ok | Where-Object { $_.PSObject.Properties['secPerTest'] -and [double]$_.secPerTest -gt 0 } | ForEach-Object { [double]$_.secPerTest } | Sort-Object)
+    return [pscustomobject]@{ N = $ok.Count; MedianSec = $med; P90Sec = $p90; SecPerTest = $(if ($spt.Count) { $spt[[int][Math]::Floor(($spt.Count - 1) / 2)] } else { 0 }); FirstSec = [double]$ok[0].seconds; LastSec = [double]$ok[-1].seconds }
+}
+# v3.68.0: as falhas de ambiente que o verify gravou na rodada mais recente da Task (na árvore atual), com a causa de cada
+# comando: ceiling · silence · stall · slow · suspended · runner · tool · machine. @( @{ Key; Cause; Text } ).
+function Get-VerifyEnvCauses([string]$Root, [string]$Id) {
+    $rp = Join-Path (Get-VerifyDir $Root $Id) 'result.json'
+    if (-not (Test-Path -LiteralPath $rp)) { return @() }
+    try { $j = Read-Text $rp | ConvertFrom-Json } catch { return @() }
+    # O full_partial (orçamento da chamada acabou antes do fim) só existe enquanto o full da árvore não fechou: é o mais novo.
+    $best = $null
+    if ($j.PSObject.Properties['full_partial'] -and $j.full_partial -and $j.full_partial.PSObject.Properties['commands']) { $best = @{ At = '~'; Block = $j.full_partial } }
+    else {
+        foreach ($m in 'full', 'focused') {
+            if ($j.PSObject.Properties[$m] -and $j.$m -and $j.$m.PSObject.Properties['commands']) {
+                $a = if ($j.$m.PSObject.Properties['at']) { [string]$j.$m.at } else { '' }
+                if (-not $best -or $a -gt $best.At) { $best = @{ At = $a; Block = $j.$m } }
+            }
+        }
+    }
+    if (-not $best) { return @() }
+    $tr = Get-WorkTree $Root
+    if ($best.Block.PSObject.Properties['tree'] -and [string]$best.Block.tree -and $tr -and [string]$best.Block.tree -ne [string]$tr) { return @() }
+    return @(@($best.Block.commands) | Where-Object { $_ -and $_.environment } | ForEach-Object {
+        [pscustomobject]@{ Key = [string]$_.key; Cause = $(if ($_.PSObject.Properties['cause'] -and $_.cause) { [string]$_.cause } else { '' }); Text = [string]$_.environment } })
+}
 function Read-CommandHeartbeat([string]$Dir) {
     if (-not $Dir) { return $null }
     $p = Join-Path $Dir 'heartbeat.json'
     if (-not (Test-Path -LiteralPath $p)) { return $null }
     try { return (Read-Text $p | ConvertFrom-Json) } catch { return $null }
 }
-function Invoke-ProjectCommand([string]$Root, [string]$Key, [string]$Cmd, [string]$Log, [double]$TimeoutMinutes, $EnvExtra, [switch]$KeepDescendants, [double]$ClockSkewMin = 0, [string]$PidFile = '', [int]$Attempt = 1, [string]$AttemptReason = '') {
+function Invoke-ProjectCommand([string]$Root, [string]$Key, [string]$Cmd, [string]$Log, [double]$TimeoutMinutes, $EnvExtra, [switch]$KeepDescendants, [double]$ClockSkewMin = 0, [string]$PidFile = '', [int]$Attempt = 1, [string]$AttemptReason = '', [double]$HardCapMinutes = 0) {
     $u8 = New-Object System.Text.UTF8Encoding($false)
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $t0 = Get-Date   # v3.57.0 (item 8): relógio de parede, para perceber a suspensão do sistema (o WaitForExit não conta o tempo dormindo)
@@ -491,6 +607,21 @@ function Invoke-ProjectCommand([string]$Root, [string]$Key, [string]$Cmd, [strin
     $null = $p.Handle   # sem o handle aberto, o ExitCode volta vazio no 5.1
     if ($PidFile) { try { [System.IO.File]::WriteAllText($PidFile, ([ordered]@{ pid = $p.Id; created = (Get-ProcessCreated $p.Id); key = $Key; owner = $PID; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') } | ConvertTo-Json -Compress), $u8) } catch { } }
     $limit = if ($TimeoutMinutes -gt 0) { [Math]::Max(0.05, $TimeoutMinutes) } else { 9 }
+    # v3.68.0: o 1º pulso sai logo que o processo sobe (a sonda o lê em segundos); perfil e histórico vêm depois e o regravam.
+    $hbPath0 = Join-Path (Split-Path -Parent $Log) 'heartbeat.json'
+    Write-CommandHeartbeat $hbPath0 ([ordered]@{ key = $Key; attempt = $Attempt; reason = $AttemptReason; started = $t0.ToString('yyyy-MM-dd HH:mm:ss'); at = $t0.ToString('yyyy-MM-dd HH:mm:ss'); pid = $p.Id; logBytes = -1; lastGrowth = $t0.ToString('yyyy-MM-dd HH:mm:ss'); suspensions = @(); done = $false; awakeMin = 0.0; limitMin = $limit })
+    # v3.68.0: o prazo pelo que o comando faz. Partida = o do projeto, ou o p90 do histórico × 1,5 se for maior. Teto duro =
+    # verify.profiles.<chave>.hardCapMinutes, ou o maior entre 3× o tempo esperado e 2× a partida. Janela de atividade = quanto
+    # o log pode ficar parado e ainda contar como "andando" no prazo (silenceMinutes, no máximo metade da partida).
+    $prof = Get-CommandProfile $Root $Key $Cmd
+    $expc = Get-CommandExpectation $Root $Key $Cmd
+    $cfgLimit = $limit
+    if ($expc -and $expc.P90Sec -gt 0) { $limit = [Math]::Max($limit, [Math]::Round($expc.P90Sec * 1.5 / 60, 2)) }
+    $startLimit = $limit
+    $expMin = if ($expc -and $expc.MedianSec -gt 0) { $expc.MedianSec / 60 } else { $cfgLimit }
+    $hard = if ($HardCapMinutes -gt 0) { $HardCapMinutes } elseif ($prof.HardCapMin -gt 0) { $prof.HardCapMin } else { [Math]::Max(3 * $expMin, 2 * $startLimit) }
+    $hard = [Math]::Round([Math]::Max($hard, $startLimit), 2)
+    $win = [Math]::Min($prof.SilenceMin, [Math]::Max(0.05, $startLimit / 2))
     # v3.66.2 (item C, garden S7, T-100, 24/11): o WaitForExit único não dizia nada durante a espera. A suíte ficou congelada
     # de 06:52 a 07:53 (tampa fechada), e a sonda só via "nenhum arquivo há 1h26" — a data da pasta não anda com o log aberto.
     # Depois, a repetição recomeçou a suíte às ~07:59, e a sessão leu "voltou a andar". Agora o laço volta a cada 30 s (ou
@@ -501,15 +632,16 @@ function Invoke-ProjectCommand([string]$Root, [string]$Key, [string]$Cmd, [strin
     $hbGap = [Math]::Max(120.0, $hbTick * 4)
     # v3.67.9 (garden S8, T-120, 01/12): a sonda dizia "há 48 min" (relógio) com 38 min de máquina suspensa, e a sessão concluiu
     # que o teto de 40 min já tinha passado. O pulso grava o tempo ACORDADO (awakeMin) e o teto (limitMin) — a régua do laço.
-    $hb = [ordered]@{ key = $Key; attempt = $Attempt; reason = $AttemptReason; started = $t0.ToString('yyyy-MM-dd HH:mm:ss'); at = $t0.ToString('yyyy-MM-dd HH:mm:ss'); pid = $p.Id; logBytes = -1; lastGrowth = $t0.ToString('yyyy-MM-dd HH:mm:ss'); suspensions = @(); done = $false; awakeMin = 0.0; limitMin = $limit }
+    $hb = [ordered]@{ key = $Key; attempt = $Attempt; reason = $AttemptReason; started = $t0.ToString('yyyy-MM-dd HH:mm:ss'); at = $t0.ToString('yyyy-MM-dd HH:mm:ss'); pid = $p.Id; logBytes = -1; lastGrowth = $t0.ToString('yyyy-MM-dd HH:mm:ss'); suspensions = @(); done = $false; awakeMin = 0.0; limitMin = $limit; kind = $prof.Kind; startMin = $startLimit; hardMin = $hard }
     Write-CommandHeartbeat $hbPath $hb
     $ka = Get-KeepAwakeConfig $Root
     $kaOn = $ka.On -and $limit -gt $ka.MinMinutes
     if ($kaOn) { Set-KeepAwake $true $ka.Display }
-    $awake = 0.0; $lastTick = $t0; $lastLen = -1L; $susp = @(); $timedOut = $false
+    $awake = 0.0; $lastTick = $t0; $lastLen = -1L; $susp = @(); $timedOut = $false; $capped = $false; $lastAct = -1.0; $ext = 0
     # v3.67.7: a contagem de testes do runner (Get-ProgressConfig). Parada por StallMin minutos ACORDADOS, antes do total: a
     # árvore é encerrada e o resultado diz em que teste parou (stall). Antes de a contagem aparecer, só vale o teto.
-    $prog = Get-ProgressConfig $Root; $pDone = -1; $pTotal = 0; $pAwake = 0.0; $stall = $null
+    # v3.68.0: o perfil traz a contagem (verify.profiles.<chave> pode trocá-la); da 1ª contagem em diante, o ritmo projeta o fim.
+    $prog = $prof.Progress; $pDone = -1; $pTotal = 0; $pAwake = 0.0; $stall = $null; $p0Done = -1; $p0Awake = 0.0; $tailSet = $false
     try {
         while ($true) {
             $ms = [int][Math]::Max(200, [Math]::Min($hbTick * 1000, ($limit - $awake) * 60000))
@@ -519,30 +651,51 @@ function Invoke-ProjectCommand([string]$Root, [string]$Key, [string]$Cmd, [strin
             $lastTick = $now
             $len = Get-LogLength $Log
             $grew = $len -ne $lastLen
+            if ($len -gt [Math]::Max(0L, $lastLen)) { $lastAct = $awake }   # v3.68.0: atividade = bytes novos de verdade no log
             if ($grew) { $lastLen = $len; $hb.lastGrowth = $now.ToString('yyyy-MM-dd HH:mm:ss') }
             if ($prog) {
                 if ($grew) {
                     $lp = Get-LogProgress $Log $prog.Re
                     if ($lp -and ($lp.Done -ne $pDone -or $lp.Total -ne $pTotal)) {
                         $pDone = $lp.Done; $pTotal = $lp.Total; $pAwake = $awake
+                        if ($p0Done -lt 0) { $p0Done = $pDone; $p0Awake = $awake }
                         $hb.progressDone = $pDone; $hb.progressTotal = $pTotal; $hb.progressAt = $now.ToString('yyyy-MM-dd HH:mm:ss'); $hb.progressStallMin = $prog.StallMin; $hb.progressAwake = [Math]::Round($pAwake, 2)
                     }
                 }
                 if ($pDone -ge 0 -and -not ($pTotal -gt 0 -and $pDone -ge $pTotal) -and ($awake - $pAwake) -ge $prog.StallMin) {
                     $stall = [ordered]@{ at = $pDone; total = $pTotal; minutes = [Math]::Round($awake - $pAwake, 1) }
                 }
+                # v3.68.0: projeção pelo ritmo, depois de 5% do total (ou 2 min de contagem). Nunca abaixo da partida nem acima
+                # do teto duro. Com a contagem no total, uma folga para o relatório final (cobertura) antes de o prazo valer.
+                $dn = $pDone - $p0Done; $da = $awake - $p0Awake
+                if ($pTotal -gt 0 -and $pDone -lt $pTotal -and $dn -gt 0 -and $da -gt 0 -and ($dn -ge [Math]::Max(1, [int](0.05 * $pTotal)) -or $da -ge 2)) {
+                    $rate = $dn / $da
+                    $proj = $awake + (($pTotal - $pDone) / $rate) * 1.15 + [Math]::Min(2, 0.2 * $startLimit)
+                    $limit = [Math]::Round([Math]::Min($hard, [Math]::Max($startLimit, $proj)), 2)
+                    $hb.projectedMin = [Math]::Round($proj, 1); $hb.ratePerMin = [Math]::Round($rate, 1)
+                }
+                elseif ($pTotal -gt 0 -and $pDone -ge $pTotal -and -not $tailSet) {
+                    $tailSet = $true; $limit = [Math]::Round([Math]::Min($hard, [Math]::Max($limit, $awake + [Math]::Min(5, [Math]::Max(0.5, 0.25 * $startLimit)))), 2)
+                }
             }
-            $hb.at = $now.ToString('yyyy-MM-dd HH:mm:ss'); $hb.logBytes = $lastLen; $hb.suspensions = @($susp); $hb.awakeMin = [Math]::Round($awake, 2)
+            $hb.at = $now.ToString('yyyy-MM-dd HH:mm:ss'); $hb.logBytes = $lastLen; $hb.suspensions = @($susp); $hb.awakeMin = [Math]::Round($awake, 2); $hb.limitMin = $limit
             Write-CommandHeartbeat $hbPath $hb
             if ($stall) { break }
-            if ($awake -ge $limit) { $timedOut = $true; break }
+            if ($awake -ge $limit) {
+                # v3.68.0: no prazo, o comando que ainda escreve (bytes novos na janela) ganha mais uma janela, até o teto duro.
+                # Calado no prazo é o "não devolveu o controle" de sempre. Andando no teto duro: cap (o prazo do projeto é curto).
+                $act = $lastAct -ge 0 -and ($awake - $lastAct) -le $win
+                if ($act -and $limit -lt $hard) { $limit = [Math]::Round([Math]::Min($hard, $awake + $win), 2); $ext++; $hb.limitMin = $limit; Write-CommandHeartbeat $hbPath $hb }
+                elseif ($act) { $capped = $true; break }
+                else { $timedOut = $true; break }
+            }
         }
     } finally {
         if ($kaOn) { Set-KeepAwake $false }
         $hb.done = $true; $hb.at = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); Write-CommandHeartbeat $hbPath $hb
     }
     $kept = @()
-    if ($timedOut -or $stall) { $null = Stop-ProcessTree $p.Id; $p.WaitForExit(5000) | Out-Null; $code = 124 }
+    if ($timedOut -or $stall -or $capped) { $null = Stop-ProcessTree $p.Id; $p.WaitForExit(5000) | Out-Null; $code = 124 }
     elseif ($KeepDescendants) { $p.WaitForExit(); $code = $p.ExitCode; $kept = @(Get-DescendantIds $p.Id) }
     else { $p.WaitForExit(); $code = $p.ExitCode; $null = Stop-ProcessTree $p.Id -ChildrenOnly }
     if ($PidFile) { Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue }
@@ -556,9 +709,18 @@ function Invoke-ProjectCommand([string]$Root, [string]$Key, [string]$Cmd, [strin
     if (Test-Path -LiteralPath "$Log.err") { $err = Read-LogText "$Log.err"; if ($err) { $null = Add-LogText $Log $err }; Remove-Item -LiteralPath "$Log.err" -Force -ErrorAction SilentlyContinue }
     if ($timedOut) { $null = Add-LogText $Log "`nTEMPO ESGOTADO: $limit min — árvore do processo encerrada`n" }
     if ($stall) { $null = Add-LogText $Log "`nSEM AVANÇO: a contagem de testes parou em $($stall.at)$(if ($stall.total) { " de $($stall.total)" }) por $($stall.minutes) min — árvore do processo encerrada`n" }
+    # v3.68.0: o teto duro com o comando andando — o fato (onde estava, o ritmo, quanto faltava), não "processo que não termina".
+    $cap = $null
+    if ($capped) {
+        $cap = [ordered]@{ hard = $hard; at = $pDone; total = $pTotal; rate = 0.0; remainingMin = 0.0 }
+        if ($pDone -gt $p0Done -and ($awake - $p0Awake) -gt 0) { $cap.rate = [Math]::Round(($pDone - $p0Done) / ($awake - $p0Awake), 1); if ($cap.rate -gt 0 -and $pTotal -gt $pDone) { $cap.remainingMin = [Math]::Round(($pTotal - $pDone) / $cap.rate, 1) } }
+        $where = if ($pTotal -gt 0) { " (contagem em $pDone de $pTotal$(if ($cap.rate -gt 0) { ", $($cap.rate) testes/min" })$(if ($cap.remainingMin -gt 0) { ", faltavam ~$($cap.remainingMin) min" }))" } else { ' (o log ainda crescia)' }
+        $null = Add-LogText $Log "`nTEMPO MÁXIMO: teto duro de $hard min atingido com o comando andando$where — árvore do processo encerrada`n"
+    }
     $null = Add-LogText $Log "`nEXIT=$code`n"
     $d = Get-Decisive $Log
     $envFail = if ($suspended) { "suspensão do sistema detectada: o relógio andou $([int]$wallMin) min contra o prazo de $limit min — a rodada não vale como prova (o runner pode ter perdido a conexão); repita" }
+               elseif ($capped) { "teto duro de $hard min atingido com o comando andando$where — não é processo travado nem queda do alvo: o prazo do projeto é curto para este comando (guards.json → verify.timeoutMinutes ou verify.profiles.$Key.hardCapMinutes)" }
                elseif ($timedOut) { "tempo esgotado ($limit min): o comando não devolveu o controle — confira modo de observação ou processo que não termina (tool-hygiene.json)" }
                elseif ($stall) { $null }   # v3.67.7: quem chama (verify.ps1) repete uma vez e decide entre teste que trava e máquina
                elseif ($code -ne 0) { Get-EnvFailure ([System.IO.File]::ReadAllText($Log, $u8)) } else { $null }
@@ -567,7 +729,19 @@ function Invoke-ProjectCommand([string]$Root, [string]$Key, [string]$Cmd, [strin
     $disc = $null
     if (-not $envFail -and -not $stall -and $code -ne 0) { $disc = Get-RunnerDisconnect (Read-LogText $Log) }
     if ($disc) { $envFail = "o navegador da suíte caiu no meio ($($disc.Text))$(if ($disc.At) { " depois do teste $($disc.At) de $($disc.Total)" }) — não é teste reprovado" }
-    $r = [ordered]@{ key = $Key; command = $Cmd; exit = $code; seconds = [int]$sw.Elapsed.TotalSeconds; log = ($Log.Substring($Root.Length + 1) -replace '\\', '/'); lines = $d.Lines; decisive = $d.Decisive; environment = $envFail; hygiene = @($hy.Tools); warnings = @($hy.Warnings); suspended = $suspended; disconnect = $disc; stall = $stall; attempt = $Attempt; suspensions = @($susp) }
+    # v3.68.0: o ritmo contra o histórico deste comando (segundos por teste) — 2× ou mais é a máquina lenta agora.
+    $spt = if ($pDone -gt 0 -and $awake -gt 0) { [Math]::Round($awake * 60 / $pDone, 3) } else { 0 }
+    $pace = if ($spt -gt 0 -and $expc -and $expc.SecPerTest -gt 0) { [Math]::Round($spt / $expc.SecPerTest, 1) } else { 0 }
+    $cause = if ($suspended) { 'suspended' } elseif ($capped) { 'ceiling' } elseif ($timedOut) { 'silence' } elseif ($stall) { 'stall' } elseif ($disc) { 'runner' } elseif ($envFail) { 'tool' } else { $null }
+    if ($cause -eq 'silence' -and $pace -ge 2) { $cause = 'slow'; $envFail += " · ritmo $($pace.ToString([Globalization.CultureInfo]::GetCultureInfo('pt-BR')))× o histórico deste comando: a máquina está lenta agora" }
+    $outcome = if ($suspended) { 'suspended' } elseif ($capped) { 'cap' } elseif ($stall) { 'stall' } elseif ($timedOut) { 'timeout' } elseif ($code -eq 0 -and -not $envFail) { 'ok' } else { 'fail' }
+    $histE = [ordered]@{ at = $t0.ToString('yyyy-MM-ddTHH:mm:ss'); key = $Key; hash = (Get-CommandHash $Key $Cmd); exit = $code; outcome = $outcome; seconds = [int]$sw.Elapsed.TotalSeconds; awakeMin = [Math]::Round($awake, 2); startMin = $startLimit; limitMin = $limit; hardMin = $hard }
+    if ($pDone -ge 0) { $histE.done = $pDone; $histE.total = $pTotal }
+    if ($spt -gt 0 -and $outcome -eq 'ok') { $histE.secPerTest = $spt }
+    Add-CommandHistory $Root $histE
+    $r = [ordered]@{ key = $Key; command = $Cmd; exit = $code; seconds = [int]$sw.Elapsed.TotalSeconds; log = ($Log.Substring($Root.Length + 1) -replace '\\', '/'); lines = $d.Lines; decisive = $d.Decisive; environment = $envFail; cause = $cause; hygiene = @($hy.Tools); warnings = @($hy.Warnings); suspended = $suspended; disconnect = $disc; stall = $stall; cap = $cap; attempt = $Attempt; suspensions = @($susp)
+                     limits = [ordered]@{ kind = $prof.Kind; config = $cfgLimit; start = $startLimit; final = $limit; hard = $hard; extended = $ext } }
+    if ($pace -gt 0) { $r.pace = $pace }
     if ($KeepDescendants) { $r.kept = $kept }
     return $r
 }

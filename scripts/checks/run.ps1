@@ -1532,6 +1532,26 @@ try {
                     exit 0
                 }
             }
+            # v3.68.0 (garden S8, T-108/T-111/T-122): a causa que o verify gravou por comando. Sem queda do accept nesta árvore, a
+            # causa decide: "ceiling" (o comando andava e chegou ao teto duro duas vezes) vai direto ao Arquiteto — prazo do
+            # projeto ou tamanho da suíte —, sem reparo do alvo, sem dev novo e sem contar queda. As outras causas do verify não
+            # são o alvo: a queda segue, mas sem o target.ps1 -Repair (no garden ele reiniciava um emulador que a Task nem usava).
+            $accEnvNow = $ass -and [string]$ass.environment -and $sameE
+            $vCauses = @(); if (-not $accEnvNow) { $vCauses = @(Get-VerifyEnvCauses $Root $T.Id) }   # 5.1: um pscustomobject solto não tem .Count
+            $vdRelC = ((Get-VerifyDir $Root $T.Id).Substring($Root.Length + 1) -replace '\\', '/')
+            $ceil = @($vCauses | Where-Object { $_.Cause -eq 'ceiling' })
+            if ($ceil.Count) {
+                $envSt.drops = 0; $envSt.asked = ''; Save-EnvDiagState $T $S $envSt
+                $czC = (($ceil[0].Text -replace '["|]', "'") -replace '\s+', ' ').Trim(); if ($czC.Length -gt 220) { $czC = $czC.Substring(0, 220) + '…' }
+                Add-RunLog $S $n $T.Id "verify: $($ceil[0].Key) andava e chegou ao teto duro nas 2 rodadas → /arc question decide o prazo ou o tamanho; sem reparo do alvo e sem dev agora" 'cause ceiling no result.json do verify (v3.68.0); não conta como queda de ambiente' "$vdRelC/result.json"
+                Out "run: $($T.Id) — o verify diz que $($ceil[0].Key) ANDAVA e chegou ao teto duro duas vezes: $czC. Não é o alvo nem defeito do código: o reparo não resolve e outro dev rodaria o mesmo comando até o mesmo teto."
+                Out "  $(Get-AgentLine 'architect')"
+                Out "  prompt: `"/arc question — na $($T.Id), o comando '$($ceil[0].Key)' do verify andava e chegou ao teto duro nas 2 rodadas ($vdRelC/result.json, campos limits e environment; histórico em .team-project/verify/command-history.jsonl). Decida: o prazo do projeto (guards.json → verify.timeoutMinutes ou verify.profiles.$($ceil[0].Key).hardCapMinutes — a sessão pede ao stakeholder, a configuração é dele) ou o tamanho do comando (fatiar a suíte, tirar do full o que não é desta Task). Registre a decisão no plano .team-project/sprints/$n/$($T.Plan) (R9), delta, com **Origem:** e **Lição:**; rode plan.ps1 -Plan .team-project/sprints/$n/$($T.Plan). Não escreva código. Volte em até 15 linhas.`""
+                Out "  depois: dev em instância NOVA — run.ps1 start -Task $($T.Id) e rode run.ps1 done de novo"
+                Say "$(Get-RunLabel $T.Id): os testes estão levando mais que o tempo máximo configurado no projeto; o Arquiteto decide o ajuste, sem precisar de você agora."
+                exit 0
+            }
+            $noRepair = $vCauses.Count -gt 0
             # v3.65.14 (A): quedas repetidas no bloco — o operator diz se é o alvo ou a prova antes de outro reparo e outro dev.
             $envLim = Get-EnvDropLimit $Root
             if ($envDg) {
@@ -1581,9 +1601,11 @@ try {
                 Say "$(Get-RunLabel $T.Id) parou várias vezes por algo que parece o ambiente; o time confere a causa antes de tentar de novo, sem precisar de você."
                 exit 0
             }
-            Add-RunLog $S $n $T.Id "queda de ambiente ($($ec.env) neste bloco) → reparo do alvo e dev em instância nova" 'o dev parou por ambiente (exit 4 do verify/accept, rede, energia); não conta para o escalonamento (R27)' "sprints/$n/delivery/$($T.Id).md"
+            $czN = if ($noRepair) { (@($vCauses | ForEach-Object { "$($_.Key): $(if ($_.Cause) { $_.Cause } else { 'sem causa' })" }) -join ', ') } else { '' }
+            Add-RunLog $S $n $T.Id "queda de ambiente ($($ec.env) neste bloco) → $(if ($noRepair) { "sem reparo do alvo (causa do verify: $czN)" } else { 'reparo do alvo' }) e dev em instância nova" 'o dev parou por ambiente (exit 4 do verify/accept, rede, energia); não conta para o escalonamento (R27)' "sprints/$n/delivery/$($T.Id).md"
             Out "run: $($T.Id) parou por FALHA DE AMBIENTE (D4) — não é defeito do código; nenhum papel caro é chamado. Registrada ($($ec.env) neste bloco); não conta para o escalonamento do dev (R27)."
-            foreach ($nm in $names) { Out "  1. $plugin/target.ps1 -Target $nm -Repair" }
+            if ($noRepair) { Out "  1. sem reparo do alvo: a causa gravada pelo verify é $czN — não é o emulador nem o aparelho ($vdRelC/result.json)" }
+            else { foreach ($nm in $names) { Out "  1. $plugin/target.ps1 -Target $nm -Repair" } }
             Out "  2. pronto → dev em instância NOVA: run.ps1 start -Task $($T.Id) (o relatório em delivery/ diz o que já foi feito; rode de novo o que falhou)"
             # v3.58.3 (G24): sem reparo, o bloqueio de ambiente vai ao stakeholder; com o reparo, o start apaga a rota.
             Set-AskRoute $Root 'ambiente' $T.Id 'queda de ambiente; o formulário só se o reparo não resolver'

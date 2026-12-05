@@ -13,6 +13,20 @@
 
 ---
 
+## v3.68.0 — 2026-12-05
+**Branch:** `feat/v3.68.0` a partir de `develop` (`fd486b0`) · **Origem:** pedido do stakeholder (04/12): "verifique no projeto garden sprint 8 as tasks t-108 e T-122 que ambos falharam por problema de ambiente no docker, veja se não é um problema que o plugin poderia tratar"; depois, "não seria possível ter uma indicação do que foi o comando iniciado e sobre a sua função determinar se realmente precisa encerrá-lo além de medi-lo e tratá-lo devidamente como o comando precisa?" e "pode implementar como v3.68.0" · **Processo:** v3.68 (o comando tratado pelo que ele faz)
+
+**O caso.** No S8 do garden, T-108, T-111 e T-122 pararam como "problema no ambiente de teste (emulador ou Docker)". O garden não usa Docker, e a T-108 nem usa emulador. A suíte do Karma andava sem falha (3363 de 3497; 2978 de 3388) quando o teto fixo de 40 min a derrubou, com a mensagem de processo travado. O run mandou reparar o alvo, abriu um dev novo para a mesma suíte e o mesmo teto, e subiu ao stakeholder na 2ª queda. As suítes verdes do sprint já levavam 93–99% do teto desde 02/12.
+
+- **Perfil do comando** (`Get-CommandProfile`, `lib.ps1`): contado (`suite*`, `focused`, `accept-*`), finito (o resto), residente (`watch`). `guards.json → verify.profiles.<chave>` troca `kind`, `pattern`, `stallMinutes`, `silenceMinutes`, `hardCapMinutes`.
+- **Prazo que anda com o comando** (`Invoke-ProjectCommand`): o `timeoutMinutes` é a partida. Contado: depois de 5% do total, ou de 2 min de contagem, o prazo é a projeção pelo ritmo. Finito: no prazo, com bytes novos no log, ganha mais uma janela. Calado no prazo: o mesmo "não devolveu o controle". Teto duro (3× o esperado ou 2× a partida): chegar nele andando é `TEMPO MÁXIMO:`, com a contagem, o ritmo e quanto faltava. O pulso grava `limitMin` atualizado, `projectedMin`, `ratePerMin`, `startMin` e `hardMin`.
+- **Histórico do projeto:** `.team-project/verify/command-history.jsonl`, semeado pelos `result.json` existentes. Com 3 verdes, a partida sobe ao p90 × 1,5. Ritmo 2× o histórico no comando calado vira causa `slow`.
+- **`verify`:** `cap` repete uma vez com o teto dobrado. Passou: vale, com aviso. De novo: exit 4 com `cause: ceiling`. Cada comando grava `cause` e `limits` no `result.json`. O verde que estendeu o prazo avisa. O aviso dos 80% traz a tendência e não diz mais que passar do teto é falha de ambiente.
+- **`run.ps1 done -Result env`:** `ceiling` vai ao `/arc question` (prazo ou tamanho da suíte), sem reparo, sem dev novo e sem contar queda. Outra causa do verify segue como queda, sem `target.ps1 -Repair` e com a causa no texto.
+- **`accept.ps1`:** o executor que chega ao teto duro andando diz isso; o prazo citado é o final.
+- **Quadro e `/team-status`** (`plain.ps1`): a frase pela causa (tempo máximo, máquina, emulador, Docker só com Docker). "emulador ou Docker" saiu.
+- **Testes:** 7 novos (suíte e build que andam além da partida, teto duro duas vezes com `ceiling`, rota do Arquiteto sem reparo, causa `silence` sem reparo, histórico semeado com partida pelo p90, frases do quadro).
+- **Fora desta entrega:** a CPU da árvore como sinal de vida e o encerramento por silêncio antes do prazo (um `ng build` calado por 2 min seria encerrado); a tendência da suíte como dívida no fechamento do sprint.
 ## v3.67.12 — 2026-12-03
 **Branch:** `fix/v3.67.12` a partir de `develop` (`d653310`) · **Origem:** pedido do stakeholder (03/12): "Pq o garden S8 iniciou sem a criação da branch de trabalho e construindo sobre develop? Analise o q travou"; depois, "não seria melhor um caminho único melhor organizado e otimizado?" e "pode começar" · **Processo:** addendum v3.67.12 (o run por um caminho só)
 

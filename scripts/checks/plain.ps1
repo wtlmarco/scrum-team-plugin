@@ -149,7 +149,13 @@ function Get-PlainReason([string]$Why) {
         '(?i)prova no alvo pendente'                    { return 'falta testar no app rodando: o ambiente de teste caiu' }
         '(?i)estado de partida'                         { return 'o teste no app não encontra a tela por onde começa; precisa de uma decisão' }
         '(?i)ids? n[ãa]o publicados'                    { return 'o teste no app não enxerga os elementos da tela; precisa de uma decisão' }
-        '(?i)docker|emulador|ambiente|alvo|aparelho'    { return 'problema no ambiente de teste (emulador ou Docker)' }
+        # v3.68.0 (garden S8): "emulador ou Docker" para toda parada de ambiente mandava procurar o que o projeto nem usa — a
+        # suíte tinha passado do tempo máximo. Cada causa na sua frase; a genérica fica por último.
+        '(?i)teto(?! de contexto)|tempo esgotado|tempo m[áa]ximo|estour|exit 124|passou de \d+ min' { return 'os testes passaram do tempo máximo configurado no projeto' }
+        '(?i)m[áa]quina ocupada|carga da m[áa]quina|m[áa]quina (est[áa] )?lenta|suspens' { return 'a máquina estava ocupada ou suspensa durante os testes' }
+        '(?i)docker'                                    { return 'problema no Docker do ambiente de teste' }
+        '(?i)emulador|alvo|aparelho|adb'                { return 'o emulador ou o aparelho de teste caiu' }
+        '(?i)ambiente'                                  { return 'problema no ambiente de teste' }
         '(?i)teto de contexto|G23|grande demais|dividir' { return 'ficou grande demais para uma rodada; vai ser dividida' }
         '(?i)capacidade'                                { return 'risco de não caber no sprint' }
         '(?i)depend'                                    { return 'espera outra parte ficar pronta' }
