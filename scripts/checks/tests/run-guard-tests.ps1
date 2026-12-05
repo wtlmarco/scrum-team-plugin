@@ -177,6 +177,11 @@ $cases = @(
        Payload = @{ tool_name = 'AskUserQuestion'; tool_input = @{ questions = @(@{ question = '[ACME · S7 · ④ Voltar] Voltar aceita? Exemplo: hoje a janela fecha.'; header = 'P'; multiSelect = $false; options = @((Opt 'Aceitar'), (Opt 'Pedir mais contexto')) }) } } },
     @{ Name = 'v3.67.3 G3 R34 sem a pendência: a recusa traz o pending.ps1 add com o onde e o ponto do prefixo'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'pending.ps1*add -Where "S9" -Point "*teste"'; Setup = $FreshRoute
        Payload = @{ tool_name = 'AskUserQuestion'; tool_input = @{ questions = @(@{ question = '[ACME · S9 · ⑤ teste] Aceita? Exemplo: hoje a janela fecha.'; header = 'P'; multiSelect = $false; options = @((Opt 'Aceitar'), (Opt 'Pedir mais contexto')) }) } } },
+    # v3.68.1 (garden S8, pendência 234): a rota do run já gravou a pendência — a recusa da pergunta sem prefixo traz o prefixo dela.
+    @{ Name = 'v3.68.1 G3 R34 sem prefixo com a rota que gravou a pendência: a recusa traz o prefixo pronto'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'pendência 1, já gravada na §7*[[]ACME · S8 · T-115 bloqueio]*copie-o'
+       Setup = { Set-Content -LiteralPath (Join-Path $proj '.team-project/README.md') "# Contexto`n`n## 1. O produto`n**Identificador remoto:** ACME`n`n## 7. Decisões pendentes do stakeholder`n`n1. [ACME · S8 · T-115 bloqueio] O teste parou. — material: rota bloqueio do sprint run — 2026-12-05 10:00`n`n## 8. Outra`n" -Encoding UTF8
+                 Set-Content -LiteralPath (Join-Path $proj '.team-project/.ask-route') ('{"rota":"bloqueio","task":"T-115","motivo":"teste","at":"' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '","prefix":"[ACME · S8 · T-115 bloqueio]","pendencia":1}') -Encoding UTF8 }
+       Payload = @{ tool_name = 'AskUserQuestion'; tool_input = @{ questions = @(@{ question = 'O teste parou. Exemplo: hoje a tela fecha.'; header = 'P'; multiSelect = $false; options = @((Opt 'Ajeitar'), (Opt 'Pedir mais contexto')) }) } } },
     # ---------- Fase 2 (v3.42) — agent_type no formato medido pela sonda: team:<papel> ----------
     @{ Name = 'G7 dev dispara outro papel'; Script = 'pre-tool.ps1'; Expect = 2
        Payload = @{ tool_name = 'Agent'; agent_type = 'team:developer'; tool_input = @{ subagent_type = 'team:architect'; prompt = 'x' } } },
@@ -894,6 +899,9 @@ $cases = @(
        Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:developer'; tool_input = @{ command = 'Stop-Process -Id 105376 -Force' } } },
     @{ Name = 'G14 adb direto: nega com a rota do target.ps1'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'target.ps1'
        Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:developer'; tool_input = @{ command = 'adb devices 2>&1; "EXIT=$LASTEXITCODE"' } } },
+    # v3.68.1 (garden S8, T-115): o force-stop direto — a recusa dá o verbo do plugin que fecha e reabre o app.
+    @{ Name = 'v3.68.1 G14 adb am force-stop: nega com o target.ps1 -StopApp/-RestartApp'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = '*-StopApp*-RestartApp*am force-stop*'
+       Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:developer'; tool_input = @{ command = 'adb shell am force-stop br.garden.app' } } },
     @{ Name = 'G14 Start-Sleep: nega com a rota do target.ps1 -Repair e do exit 3'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'exit 3'
        Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:developer'; tool_input = @{ command = 'Start-Sleep -Seconds 60; "ok"' } } },
     @{ Name = 'G14 Wait-Process (v3.52.3; v3.62.2): nega e aponta o processo próprio do verify/detach, sem encerrar o turno'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'espera com Wait-Process*processo próprio*rode o MESMO comando de novo, no mesmo turno'

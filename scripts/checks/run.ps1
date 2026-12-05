@@ -91,7 +91,8 @@ function Get-RunStory([string]$Story) {
 function Say([string]$Text) {
     Out "PARA O STAKEHOLDER: $($script:RunNews)$Text"; $script:RunNews = ''
     # v3.65.11: a rota ao stakeholder desta chamada leva este texto — o formulário parte dele (stakeholder-question.md).
-    if ($script:AskRouteNew) { Add-AskRoutePlain $Text; Out "  formulário: parta do texto acima (gravado em .team-project/.ask-route → plain) — sem código de tarefa, hash, nome de arquivo ou de comando; a G3 recusa esses termos" }
+    # v3.68.1: e grava a pendência na §7 (R34) — a linha do formulário já traz o prefixo e o formato que a G3 confere.
+    if ($script:AskRouteNew) { Add-AskRoutePlain $Text; Out "  $(Get-AskFormLine)" }
 }
 # O que passou a ✅ ou a 🔴 no Registro de transições desde o next anterior (.team-project/.stakeholder-seen guarda quantas
 # linhas já foram ditas). Na primeira vez, só marca — não despeja o sprint inteiro.
@@ -1551,6 +1552,27 @@ try {
                 Say "$(Get-RunLabel $T.Id): os testes estão levando mais que o tempo máximo configurado no projeto; o Arquiteto decide o ajuste, sem precisar de você agora."
                 exit 0
             }
+            # v3.68.1 (garden S8, T-115): o dev parou porque a ferramenta NEGOU um comando (o "adb shell am force-stop" que a
+            # nota do Arquiteto mandava rodar, recusado pelo classificador de permissões). Não é o alvo nem a máquina: o reparo
+            # não muda a permissão, outro dev tentaria o mesmo comando e o stakeholder não tem o que decidir. Vai ao Arquiteto,
+            # que troca o passo pelo verbo do plugin (target.ps1 -StopApp/-RestartApp, accept.ps1, verify.ps1) — sem contar queda.
+            if (-not $accEnvNow -and -not $vCauses.Count) {
+                $dvT = Get-DeliveryText $Root ".team-project/sprints/$n/$($T.Plan)" $T.Id
+                $dvL = if ($dvT) { @([regex]::Split($dvT, '(?m)^(?=##\s)'))[-1] } else { '' }
+                $pdM = [regex]::Match($dvL, (Get-PermissionDeniedPattern))
+                if ($pdM.Success) {
+                    $envSt.drops = 0; $envSt.asked = ''; Save-EnvDiagState $T $S $envSt
+                    $pdLine = (@($dvL -split "`r?`n" | Where-Object { $_ -match (Get-PermissionDeniedPattern) }) | Select-Object -First 1)
+                    $pdLine = (([string]$pdLine -replace '["|]', "'") -replace '\s+', ' ').Trim(); if ($pdLine.Length -gt 200) { $pdLine = $pdLine.Substring(0, 200) + '…' }
+                    Add-RunLog $S $n $T.Id "o dev parou por comando negado pela ferramenta ('$($pdM.Value)') → /arc question troca o passo pelo verbo do plugin; sem reparo, sem dev agora e sem stakeholder" 'permissão negada não é queda de ambiente (v3.68.1); não conta para o escalonamento' "sprints/$n/delivery/$($T.Id).md"
+                    Out "run: $($T.Id) — o dev parou porque a ferramenta NEGOU um comando ($pdLine). Não é o alvo nem a máquina: o reparo não muda a permissão e outro dev tentaria o mesmo comando. O Arquiteto troca o passo (v3.68.1):"
+                    Out "  $(Get-AgentLine 'architect')"
+                    Out "  prompt: `"/arc question — na $($T.Id), o dev parou porque um comando foi negado pela ferramenta: $pdLine (relatório .team-project/sprints/$n/delivery/$($T.Id).md, seção mais recente). Troque no plano .team-project/sprints/$n/$($T.Plan) o passo pelo verbo do plugin — app no emulador: $plugin/target.ps1 -Target android -StopApp (fecha) ou -RestartApp (fecha e abre do zero); alvo: target.ps1 -Repair; cenários: accept.ps1; suíte: verify.ps1 — e corrija a nota de conhecimento que mandava o comando direto (.team-project/architect/knowledge.md). Comando do projeto que nenhum verbo cobre: decida-o e registre (run.ps1 allow é da sessão). Registre no plano (R9) com o Edit, delta, com **Origem:** e **Lição:**; rode plan.ps1 -Plan .team-project/sprints/$n/$($T.Plan). Não escreva código. Volte em até 15 linhas.`""
+                    Out "  depois: dev em instância NOVA — run.ps1 start -Task $($T.Id) e rode run.ps1 done de novo"
+                    Say "$(Get-RunLabel $T.Id): um comando do teste foi bloqueado pelas permissões; o Arquiteto troca o passo, sem precisar de você."
+                    exit 0
+                }
+            }
             $noRepair = $vCauses.Count -gt 0
             # v3.65.14 (A): quedas repetidas no bloco — o operator diz se é o alvo ou a prova antes de outro reparo e outro dev.
             $envLim = Get-EnvDropLimit $Root
@@ -1580,7 +1602,8 @@ try {
                         Add-RunLog $S $n $T.Id "quedas repetidas, AMBIENTE pela 2ª vez ($cz) → 🔴 sem reabertura automática; decisão do stakeholder" 'diagnóstico AMBIENTE × PROVA (v3.65.14)' $edRel
                         Out "run: $($T.Id) — AMBIENTE pela 2ª vez nas quedas repetidas: $cz. Reparo e dev novo não resolveram; nenhum papel caro é chamado."
                         Out "  1. $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"ambiente instável — $cz`" (sem a etiqueta da prova pendente: o next não a reabre sozinho)"
-                        Out "  2. devolva `"$($T.Id) 🔴 bloqueada: ambiente instável · a fila segue`". A sessão leva ao stakeholder num formulário (R22) a escolha da linha PARA O STAKEHOLDER; ajeitado, mark.ps1 -Task $($T.Id) -To qa -Reopen resume; 'provar por teste': run.ps1 prove -Task $($T.Id) -By stakeholder -Because `"<motivo>`"."
+                        Out "  $(Get-AskFormLine)"
+                        Out "  2. devolva `"$($T.Id) 🔴 bloqueada: ambiente instável · a fila segue`". A sessão leva ao stakeholder num formulário (R22) a escolha gravada em .ask-route → plain; ajeitado, mark.ps1 -Task $($T.Id) -To qa -Reopen resume; 'provar por teste': run.ps1 prove -Task $($T.Id) -By stakeholder -Because `"<motivo>`"."
                         exit 0
                     }
                     Add-RunLog $S $n $T.Id "quedas repetidas: operator diz AMBIENTE ($($envDg.Cause)) → reparo e dev novo; a próxima série vai ao stakeholder" 'diagnóstico AMBIENTE × PROVA (v3.65.14)' $edRel

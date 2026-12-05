@@ -646,23 +646,23 @@ Put $ps '.team-project/guards.json' '{ "verify": { "build": "Write-Output \"Buil
 $r = & $sr 'same'
 Check 'v3.67.7: verify.progress.stallMinutes 0 desliga a medição — a suíte roda até sair sozinha (exit 0)' $r 0 @('tudo exit 0', '^(?![\s\S]*contagem de testes parou)')
 # ----- v3.68.0: cada comando tratado pelo que ele faz (garden S8, T-108/T-111/T-122: a suíte andava e o teto fixo a derrubou) -----
-# contado: a contagem anda além do prazo de partida (0,1 min) → o prazo vira a projeção pelo ritmo e a suíte termina verde.
+# contado: a contagem anda além do prazo de partida (0,15 min; prazos de 3 s não deixavam o PowerShell imprimir a 1ª linha com a máquina carregada) → o prazo vira a projeção pelo ritmo e a suíte termina verde.
 # finito: o build escreve uma linha por segundo além do buildTimeoutMinutes → o prazo estende enquanto o log cresce.
 Put $ps '.team-project/karma-anda.ps1' @'
 for ($i = 1; $i -le 40; $i++) { "Chrome Headless 158.0 (Windows 10): Executed $i of 40 SUCCESS (0 secs / 0.1 secs)"; Start-Sleep -Milliseconds 300 }
 New-Item -ItemType Directory -Force coverage | Out-Null; Set-Content coverage/l.info x; exit 0
 '@
 Put $ps '.team-project/build-anda.ps1' 'for ($i = 1; $i -le 8; $i++) { "compilando $i"; Start-Sleep 1 }; "Build succeeded. 0 Warning(s)"'
-Put $ps '.team-project/guards.json' '{ "verify": { "build": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/build-anda.ps1", "buildTimeoutMinutes": 0.05, "timeoutMinutes": 0.1, "minFreeMB": 0, "suite": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/karma-anda.ps1" } }'
+Put $ps '.team-project/guards.json' '{ "verify": { "build": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/build-anda.ps1", "buildTimeoutMinutes": 0.1, "timeoutMinutes": 0.15, "minFreeMB": 0, "suite": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/karma-anda.ps1" } }'
 $r = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Fresh', '-Root', $ps)
 $rj68 = Join-Path $ps '.team-project/verify/1/T-041/result.json'
-Check 'v3.68.0: a suíte que anda passa do prazo de partida e termina verde (projeção pelo ritmo); o build que escreve ganha prazo; o aviso manda ajustar o guards.json' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($rj68, $utf8) } 0 @('tudo exit 0', 'atenção: suite: levou [\d,]+ min, além do prazo de partida de 0\.1 min — o plugin estendeu o prazo porque o comando andava', 'atenção: build: levou [\d,]+ min, além do prazo de partida de 0\.05 min', '"limits":\s*\{[\s\S]*"kind":\s*"counted"', '^(?![\s\S]*FALHA DE AMBIENTE)')
+Check 'v3.68.0: a suíte que anda passa do prazo de partida e termina verde (projeção pelo ritmo); o build que escreve ganha prazo; o aviso manda ajustar o guards.json' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($rj68, $utf8) } 0 @('tudo exit 0', 'atenção: suite: levou [\d,]+ min, além do prazo de partida de 0\.15 min — o plugin estendeu o prazo porque o comando andava', 'atenção: build: levou [\d,]+ min, além do prazo de partida de 0\.1 min', '"limits":\s*\{[\s\S]*"kind":\s*"counted"', '^(?![\s\S]*FALHA DE AMBIENTE)')
 # contado sem fim: chega ao teto duro (verify.profiles.suite.hardCapMinutes) andando → repete uma vez com o teto dobrado →
 # de novo: FALHA DE AMBIENTE com causa ceiling, a mensagem do fato e o caminho do Arquiteto (não o reparo).
 Put $ps '.team-project/karma-sem-fim.ps1' 'for ($i = 1; $i -le 100000; $i++) { "Chrome Headless 158.0 (Windows 10): Executed $i of 100000 SUCCESS (0 secs / 0.1 secs)"; Start-Sleep -Milliseconds 300 }'
-Put $ps '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x" } }, "verify": { "build": "Write-Output \"Build succeeded. 0 Warning(s)\"", "timeoutMinutes": 0.05, "minFreeMB": 0, "profiles": { "suite": { "hardCapMinutes": 0.1 } }, "suite": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/karma-sem-fim.ps1" } }'
+Put $ps '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x" } }, "verify": { "build": "Write-Output \"Build succeeded. 0 Warning(s)\"", "timeoutMinutes": 0.1, "minFreeMB": 0, "profiles": { "suite": { "hardCapMinutes": 0.15 } }, "suite": "powershell -NoProfile -ExecutionPolicy Bypass -File .team-project/karma-sem-fim.ps1" } }'
 $r = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Fresh', '-Root', $ps)
-Check 'v3.68.0: a suíte que anda até o teto duro duas vezes → FALHA DE AMBIENTE com causa ceiling, o ritmo e o caminho do prazo (não processo travado)' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($rj68, $utf8) } 4 @('verify: suite — chegou ao teto duro de 0\.1 min andando \(contagem em \d+ de 100000\); árvore encerrada — repetindo a rodada uma vez com o teto dobrado', 'ambiente \(suite\): o comando andava nas 2 rodadas e chegou ao teto duro \(0\.1 e 0\.2 min; contagem em \d+ de 100000', 'vai ao Arquiteto', '"cause":\s*"ceiling"', '^(?![\s\S]*não devolveu o controle)')
+Check 'v3.68.0: a suíte que anda até o teto duro duas vezes → FALHA DE AMBIENTE com causa ceiling, o ritmo e o caminho do prazo (não processo travado)' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($rj68, $utf8) } 4 @('verify: suite — chegou ao teto duro de 0\.15 min andando \(contagem em \d+ de 100000\); árvore encerrada — repetindo a rodada uma vez com o teto dobrado', 'ambiente \(suite\): o comando andava nas 2 rodadas e chegou ao teto duro \(0\.15 e 0\.3 min; contagem em \d+ de 100000', 'vai ao Arquiteto', '"cause":\s*"ceiling"', '^(?![\s\S]*não devolveu o controle)')
 $r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'env', '-Root', $ps)
 Check 'v3.68.0: done -Result env com causa ceiling no verify → /arc question (prazo ou tamanho), sem reparo do alvo e sem contar queda' $r 0 @('o verify diz que suite ANDAVA e chegou ao teto duro duas vezes', 'team:architect', 'verify\.profiles\.suite\.hardCapMinutes', 'run\.ps1 start -Task T-041', '^(?![\s\S]*target\.ps1 -Target android -Repair)', '^(?![\s\S]*queda de ambiente \()')
 # outra causa do verify (o comando calado até o prazo) não é o alvo: a queda segue, sem o target.ps1 -Repair.
@@ -671,6 +671,25 @@ $r = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Fresh', '-
 Check 'v3.68.0: o comando calado até o prazo segue sendo "não devolveu o controle", agora com causa silence' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($rj68, $utf8) } 4 @('ambiente \(suite\): tempo esgotado \(0\.05 min\): o comando não devolveu o controle', '"cause":\s*"silence"')
 $r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'env', '-Root', $ps)
 Check 'v3.68.0: queda com causa do verify que não é o alvo (silence) → sem o target.ps1 -Repair, com a causa no texto' $r 0 @('FALHA DE AMBIENTE \(D4\)', 'sem reparo do alvo: a causa gravada pelo verify é suite: silence', '^(?![\s\S]*target\.ps1 -Target android -Repair)')
+# ----- v3.68.1 (garden S8, T-115): o dev parou porque a ferramenta negou o "adb shell am force-stop" -----
+# Sem causa do verify nem queda do accept, a negação no relatório do dev vai ao Arquiteto (o verbo do plugin), sem reparo e
+# sem stakeholder. O "Permission denied" do próprio sistema (adb sem root) não é negação da ferramenta: segue a queda comum.
+Remove-Item -LiteralPath (Join-Path $ps '.team-project/verify/1/T-041') -Recurse -Force -ErrorAction SilentlyContinue
+Put $ps '.team-project/sprints/1/delivery/T-041.md' "# T-041`n`n## Bloco 1`n`nok`n`n## Bloco 2 — parei`n`n- Ambiente: o comando adb shell am force-stop br.x foi negado pelo classificador de permissões; não consegui reiniciar o app.`n"
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'env', '-Root', $ps)
+Check 'v3.68.1: done -Result env com a negação da ferramenta no relatório → /arc question troca o passo pelo target.ps1 -StopApp/-RestartApp; sem reparo, sem queda, sem stakeholder' $r 0 @('a ferramenta NEGOU um comando \(- Ambiente: o comando adb shell am force-stop br\.x foi negado pelo classificador', 'team:architect', 'target\.ps1 -Target android -StopApp', '-RestartApp', 'architect/knowledge\.md', 'PARA O STAKEHOLDER: .*bloqueado pelas permissões; o Arquiteto troca o passo, sem precisar de você', '^(?![\s\S]*target\.ps1 -Target android -Repair)', '^(?![\s\S]*FALHA DE AMBIENTE \(D4\))', '^(?![\s\S]*formulário)')
+Put $ps '.team-project/sprints/1/delivery/T-041.md' "# T-041`n`n## Bloco 1 — negado pelo classificador antes, já resolvido`n`nok`n`n## Bloco 2 — parei`n`n- Ambiente: adb shell rm /data/x → Permission denied (o emulador sem root).`n"
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'env', '-Root', $ps)
+Check 'v3.68.1: "Permission denied" do sistema e a negação numa seção antiga não são a negação da ferramenta → a queda comum' $r 0 @('FALHA DE AMBIENTE \(D4\)', '^(?![\s\S]*NEGOU um comando)')
+# A rota ao stakeholder grava a pendência na §7 (R34) e a linha do formulário traz o prefixo e o formato da G3.
+$pq = Join-Path $tmp 'v3681-pend'
+Put $pq '.team-project/README.md' "# Contexto`n`n## 1. O produto`n**Identificador remoto:** GRD`n`n## 2. Estado`n`n| Campo | Valor |`n|---|---|`n| **Sprint corrente** | **8** — construção |`n`n## 7. Decisões pendentes do stakeholder`n`n1. [RESOLVIDO em 2026-12-01 — ok] antiga`n`n## 8. Outra`n"
+Put $pq '.team-project/sprints/8/kanban.md' "# Quadro`n"
+$o681 = & powershell -NoProfile -Command ". '$(Join-Path $checks 'lib.ps1')'; Set-AskRoute '$pq' 'bloqueio' 'T-115' 'sem Task elegível' -NoRegister; Add-AskRoutePlain 'O teste parou; escolha. Exemplo: hoje a tela fecha.'; 'F=' + (Get-AskFormLine); Set-AskRoute '$pq' 'bloqueio' 'T-115' 'de novo' -NoRegister; Add-AskRoutePlain 'O teste parou de novo.'; 'G=' + (Get-AskFormLine); Set-AskRoute '$pq' 'ambiente' 'T-116' 'queda' -NoRegister; Add-AskRoutePlain 'caiu'; 'A=' + (Get-AskFormLine); 'J=' + [IO.File]::ReadAllText('$pq\.team-project\.ask-route')" 2>&1 | Out-String
+$rd681 = [System.IO.File]::ReadAllText((Join-Path $pq '.team-project/README.md'), $utf8)
+Check 'v3.68.1: a rota ao stakeholder grava a pendência na §7 uma vez só; o formulário sai com o prefixo e o formato da G3; a rota ambiente não grava' @{ Code = 0; Out = $o681 + "`n" + $rd681 } 0 @('F=formulário \(no formato da G3\): comece a pergunta com \[GRD · S8 · T-115 bloqueio\] \(pendência 2 gravada agora', "'Exemplo:'", "'Pedir mais contexto' por último", 'G=.*\[GRD · S8 · T-115 bloqueio\] \(pendência 2 já aberta', 'A=formulário \(no formato da G3\): parta do texto', 'J=\{"rota":"ambiente"(?![^\n]*prefix)', '(?m)^2\. \[GRD · S8 · T-115 bloqueio\] O teste parou; escolha\. Exemplo: hoje a tela fecha\. — material: rota bloqueio do sprint run: sem Task elegível', '^(?![\s\S]*(?m)^3\. )')
+$r = Invoke-Check 'target.ps1' @('-Target', 'web', '-StopApp', '-Root', $ps)
+Check 'v3.68.1: target.ps1 -StopApp só vale para android (exit 2)' $r 2 @('-StopApp só vale para android')
 # O histórico do projeto: sem command-history.jsonl, semeia pelos result.json (o último full de cada Task); com 3 verdes, o
 # prazo de partida é o p90 × 1,5 quando passa do configurado; o perfil sai da chave e o verify.profiles troca.
 $ph68 = Join-Path $tmp 'v3680-hist'
@@ -3997,7 +4016,10 @@ $vs = Join-Path $tmp 'verify-sobrevive.ps1'
 param([string]$Checks, [string]$Proj)
 . (Join-Path $Checks 'lib.ps1')
 $ag = Start-Process powershell -ArgumentList '-NoProfile', '-Command', "& powershell -NoProfile -ExecutionPolicy Bypass -File '$(Join-Path $Checks 'verify.ps1')' -Task T-041 -Mode full -Root '$Proj'" -PassThru -WindowStyle Hidden
-Start-Sleep -Seconds 5
+# v3.68.1: espera a rodada desprendida aparecer (até 60 s), em vez de 5 s fixos — sob carga o verify ainda não tinha se desprendido.
+$jd = Join-Path $Proj '.team-project/verify/1/T-041/job'; $t0 = Get-Date
+do { Start-Sleep -Milliseconds 500; $j0 = Get-DetachedJob $jd } while (-not ($j0 -and $j0.State -eq 'running') -and ((Get-Date) - $t0).TotalSeconds -lt 60)
+Start-Sleep -Seconds 1
 $k = Stop-ProcessTree $ag.Id
 $job = Get-DetachedJob (Join-Path $Proj '.team-project/verify/1/T-041/job')
 "1 agente-encerrado=$($k -ge 1) rodada=$(if ($job) { $job.State } else { 'nenhuma' })"
