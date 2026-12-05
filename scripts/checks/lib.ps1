@@ -2065,21 +2065,85 @@ function Set-NextVerdict([string]$Root, [string]$Acao, [string]$Task = '', [stri
 # mandar construir, e no máximo 24 h. Rota '' apaga.
 # v3.66.0 (R36, item G): a rota entra no registro da trilha (team-decisions.jsonl, Register-ImpasseRoute do impasse-lib.ps1),
 # com o id do impasse na .ask-route; apagada, fecha os impasses que o run registrou. Sem o impasse-lib carregado, como antes.
-function Set-AskRoute([string]$Root, [string]$Rota, [string]$Task = '', [string]$Motivo = '', [switch]$NoRegister) {
+# v3.68.2 (F1 · F4, garden S8): -WaitsFor grava a rota EM ESPERA (ready: false) quando a condição do tipo ainda não chegou —
+# repair (o reparo do alvo falhar), ladder (o par PO + Arquiteto concluir), po (o PO decidir o achado de requisito). A G24
+# recusa o formulário até o Set-AskRouteReady. -Evidence = o que já prova a condição (vai ao registro). -Because, com a rota
+# apagada: o que mudou (a trilha grava "superado: …" quando não houve resposta).
+function Set-AskRoute([string]$Root, [string]$Rota, [string]$Task = '', [string]$Motivo = '', [switch]$NoRegister, [string]$WaitsFor = '', [string]$Evidence = '', [string]$Because = '') {
     $p = Join-Path $Root '.team-project/.ask-route'
     $imp = (-not $NoRegister) -and [bool](Get-Command Register-ImpasseRoute -ErrorAction SilentlyContinue)   # o impasse.ps1 já registrou o dele
     if (-not $Rota) {
         $had = Test-Path -LiteralPath $p
         Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
-        if ($imp -and $had) { try { Close-ImpasseRoutes $Root } catch { } }
+        if ($imp -and $had) { try { Close-ImpasseRoutes $Root $Because } catch { } }
         return
     }
     if ($Motivo.Length -gt 300) { $Motivo = $Motivo.Substring(0, 300) + '…' }
-    $iid = ''; if ($imp) { try { $iid = Register-ImpasseRoute $Root $Rota $Task $Motivo } catch { } }
+    # a mesma rota (mesma parte) que o degrau já liberou não volta a esperar quando o next passa de novo pelo mesmo ponto
+    if ($WaitsFor -and (Test-Path -LiteralPath $p)) {
+        try {
+            $cur = Read-Text $p | ConvertFrom-Json
+            $sameR = ([string]$cur.rota -eq $Rota -or ($cur.PSObject.Properties['rotaAntes'] -and [string]$cur.rotaAntes -eq $Rota)) -and [string]$cur.task -eq $Task
+            if ($sameR -and $cur.PSObject.Properties['ready'] -and $cur.ready -eq $true) { $script:AskRouteNew = ''; $script:AskRouteLast = $p; return }
+        } catch { }
+    }
+    $iid = ''; if ($imp) { try { $iid = Register-ImpasseRoute $Root $Rota $Task $Motivo $WaitsFor $Evidence } catch { } }
     $o = [ordered]@{ rota = $Rota; task = $Task; motivo = $Motivo; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
     if ($iid) { $o['impasse'] = $iid }
+    if ($WaitsFor) { $o['ready'] = $false; $o['waitsFor'] = $WaitsFor }
+    if ($Evidence) { $o['evidence'] = $Evidence }
     [System.IO.File]::WriteAllText($p, ($o | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))
     $script:AskRouteNew = $p
+}
+# v3.68.2: o target.ps1 -Repair que falhou passa a ready a rota de ambiente que esperava por ele (waitsFor repair).
+function Set-AskRouteRepairFailed([string]$Root, [string]$Why) {
+    $p = Join-Path $Root '.team-project/.ask-route'
+    if (-not (Test-Path -LiteralPath $p)) { return }
+    try { $ar = Read-Text $p | ConvertFrom-Json } catch { return }
+    if ([string]$ar.waitsFor -ne 'repair' -or -not $ar.PSObject.Properties['ready'] -or $ar.ready -ne $false) { return }
+    $null = Set-AskRouteReady $Root "o reparo do alvo falhou ($(Get-Date -Format 'yyyy-MM-dd HH:mm')): $Why"
+}
+# v3.68.2: a .ask-route lida como objeto; $null sem rota ou com o arquivo ilegível.
+function Get-AskRoute([string]$Root) {
+    $p = Join-Path $Root '.team-project/.ask-route'
+    if (-not (Test-Path -LiteralPath $p)) { return $null }
+    try { return (Read-Text $p | ConvertFrom-Json) } catch { return $null }
+}
+# Quem destrava a rota em espera, em palavras.
+function Get-WaitsForText([string]$WaitsFor) {
+    switch ($WaitsFor) {
+        'repair' { 'o reparo do alvo (target.ps1 -Repair) — só se ele falhar a pergunta sai' }
+        'ladder' { 'o par PO + Arquiteto (degrau 1, R25) — a conclusão deles passa a rota com impasse.ps1 ladder -Summary "<o que concluíram>"' }
+        'po' { 'o PO decidir o achado — o que ele subir passa a rota com impasse.ps1 ladder -Summary "<o que o PO subiu>"' }
+        default { $WaitsFor }
+    }
+}
+# v3.68.2: a condição chegou — a rota em espera passa a ready, com a conclusão (evidência), o tipo novo se o degrau o trocou
+# (-Type accepted-risk, F11) e a pendência da §7. $null se não há rota em espera; senão o objeto da rota.
+function Set-AskRouteReady([string]$Root, [string]$Conclusion, [string]$NewType = '', [string]$Plain = '') {
+    $p = Join-Path $Root '.team-project/.ask-route'
+    if (-not (Test-Path -LiteralPath $p)) { return $null }
+    $ar = $null; try { $ar = Read-Text $p | ConvertFrom-Json } catch { return $null }
+    if (-not $ar.PSObject.Properties['ready'] -or $ar.ready -ne $false) { return $null }
+    $wf = [string]$ar.waitsFor
+    $ar.ready = $true
+    $ar | Add-Member -NotePropertyName evidence -NotePropertyValue $Conclusion -Force
+    if ($NewType) { $ar | Add-Member -NotePropertyName rotaAntes -NotePropertyValue ([string]$ar.rota) -Force; $ar.rota = $NewType }
+    if ($Plain) { $ar | Add-Member -NotePropertyName plain -NotePropertyValue $Plain -Force }
+    [System.IO.File]::WriteAllText($p, ($ar | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))
+    if (Get-Command Add-ImpasseEvent -ErrorAction SilentlyContinue) {
+        try {
+            $tr = Get-ImpasseTrail $Root
+            if ($ar.PSObject.Properties['impasse'] -and $ar.impasse) {
+                Add-ImpasseEvent $tr.Path ([ordered]@{ id = [string]$ar.impasse; event = 'ladder'; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); waitsFor = $wf; conclusion = $Conclusion; type = $(if ($NewType) { $NewType } else { [string]$ar.rota }) })
+            }
+        } catch { }
+    }
+    # a pendência na §7 (R34) só agora, com a pergunta de fato a fazer
+    $script:AskRouteNew = $p
+    $txt = if ($Plain) { $Plain } elseif ($ar.PSObject.Properties['plain'] -and $ar.plain) { [string]$ar.plain } else { [string]$ar.motivo }
+    Add-AskRoutePlain $txt
+    try { return (Read-Text $p | ConvertFrom-Json) } catch { return $ar }
 }
 # v3.65.11 (garden S6, 22/11 02:21 e 06:48: a sessão escreveu a pergunta do zero, com hash, exit 4 e nome de arquivo, e o
 # stakeholder respondeu "não entendi nada"): a rota gravada nesta chamada leva o texto em linguagem simples do próprio script
@@ -2090,11 +2154,13 @@ function Set-AskRoute([string]$Root, [string]$Rota, [string]$Task = '', [string]
 # encheria a §7. $script:AskRoutePending fica com @{ N; Prefix; Existing } ou $null.
 function Add-AskRoutePlain([string]$Text, [switch]$NoPending) {
     $p = $script:AskRouteNew; $script:AskRoutePending = $null
+    if ($p) { $script:AskRouteLast = $p }
     if (-not $p -or -not $Text -or -not (Test-Path -LiteralPath $p)) { return }
     try {
         $ar = Read-Text $p | ConvertFrom-Json
         $ar | Add-Member -NotePropertyName plain -NotePropertyValue $Text -Force
-        if (-not $NoPending -and [string]$ar.rota -ne 'ambiente' -and (Get-Command Add-RoutePending -ErrorAction SilentlyContinue)) {
+        $waiting = $ar.PSObject.Properties['ready'] -and $ar.ready -eq $false   # v3.68.2: em espera ainda não há pergunta a gravar
+        if (-not $NoPending -and -not $waiting -and [string]$ar.rota -ne 'ambiente' -and (Get-Command Add-RoutePending -ErrorAction SilentlyContinue)) {
             $root = Split-Path (Split-Path $p -Parent) -Parent
             $pt = if ([string]$ar.task) { "$([string]$ar.task) $([string]$ar.rota)" } else { [string]$ar.rota }
             $mat = "rota $([string]$ar.rota) do sprint run$(if ([string]$ar.motivo) { ': ' + [string]$ar.motivo })"
@@ -2103,6 +2169,10 @@ function Add-AskRoutePlain([string]$Text, [switch]$NoPending) {
                 $ar | Add-Member -NotePropertyName prefix -NotePropertyValue $pd.Prefix -Force
                 $ar | Add-Member -NotePropertyName pendencia -NotePropertyValue $pd.N -Force
                 $script:AskRoutePending = $pd
+                # v3.68.2: o impasse sabe a pendência dele — a rota apagada fecha como "respondido" só se ela foi resolvida
+                if ($ar.PSObject.Properties['impasse'] -and $ar.impasse -and (Get-Command Add-ImpasseEvent -ErrorAction SilentlyContinue)) {
+                    try { $trp = Get-ImpasseTrail $root; Add-ImpasseEvent $trp.Path ([ordered]@{ id = [string]$ar.impasse; event = 'ladder'; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); pending = $pd.N }) } catch { }
+                }
             }
         }
         [System.IO.File]::WriteAllText($p, ($ar | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))
@@ -2111,8 +2181,11 @@ function Add-AskRoutePlain([string]$Text, [switch]$NoPending) {
 }
 # v3.68.1: a linha do formulário que o run.ps1 e o gate.ps1 imprimem junto com a fala ao stakeholder — o formato que a G3
 # confere, para a pergunta sair na primeira tentativa (no garden S8, a pendência 234 teve 4 recusas e nenhum formulário).
-function Get-AskFormLine {
+function Get-AskFormLine([string]$Root = '') {
     $pd = $script:AskRoutePending
+    # v3.68.2: a rota em espera não tem formulário ainda — diz quem vem antes
+    $arp = if ($Root) { Join-Path $Root '.team-project/.ask-route' } else { $script:AskRouteLast }
+    if ($arp -and (Test-Path -LiteralPath $arp)) { try { $ar0 = Read-Text $arp | ConvertFrom-Json; if ($ar0.PSObject.Properties['ready'] -and $ar0.ready -eq $false) { return "sem formulário ainda (a G24 recusa): a rota espera $(Get-WaitsForText ([string]$ar0.waitsFor))" } } catch { } }
     $pre = if ($pd) { "comece a pergunta com $($pd.Prefix) (pendência $($pd.N) $(if ($pd.Existing) { 'já aberta' } else { 'gravada agora' }) na §7 do README; decidida: pending.ps1 resolve -N $($pd.N) -Summary `"<a decisão>`"); " } else { '' }
     "formulário (no formato da G3): ${pre}parta do texto ao stakeholder gravado em .team-project/.ask-route → plain; a pergunta diz o problema em linguagem simples e traz um 'Exemplo:' do produto; cada opção descrita, a recomendada primeiro e 'Pedir mais contexto' por último; sem código de tarefa, hash, nome de arquivo, de comando ou de regra"
 }
@@ -2817,7 +2890,7 @@ function Get-SeriesPoints([string]$Text) {
 # Quando cada Task entrou em 🟨 pela última vez (Registro de transições) — o que ela já correu na construção.
 function Get-BuildStarts([string]$Text) {
     $h = @{}; $sec = Get-Section $Text '^##\s+Registro de transi'; if (-not $sec) { return $h }
-    foreach ($t in @(Get-Tables $sec)) { foreach ($r in $t.Rows) {
+    foreach ($t in (Get-Tables $sec)) { foreach ($r in $t.Rows) {
         $ids = @([regex]::Matches((Get-Cell $r 0), $script:TaskIdRe)); if ($ids.Count -ne 1) { continue }
         if (((Get-Cell $r 1) -split '→')[-1].Trim() -ne $E.Build) { continue }
         $at = ConvertTo-ScheduleDate (Get-Cell $r 2); if ($at) { $h[$ids[0].Value] = $at } } }
@@ -3461,7 +3534,7 @@ function Get-BlockLines([string]$SprintDir) {
     foreach ($f in @('kanban.md', 'burndown.md', 'sprint-backlog.md')) {
         $fp = Join-Path $SprintDir $f; if (-not (Test-Path -LiteralPath $fp)) { continue }
         $sec = Get-Section (Read-Text $fp) '^#{2,3}\s+Bloqueios e riscos abertos'; if (-not $sec) { continue }
-        foreach ($t in @(Get-Tables $sec)) {
+        foreach ($t in (Get-Tables $sec)) {
             $ci = Find-Col $t 'Task'; $ni = Find-Col $t 'Natureza'
             foreach ($r in $t.Rows) {
                 $key = if ($ci -ge 0) { Get-Cell $r $ci } else { (@($r | Select-Object -First 2) -join ' ') }
@@ -3471,6 +3544,44 @@ function Get-BlockLines([string]$SprintDir) {
         }
     }
     return $out
+}
+# v3.68.2 (F3 · F7): a última linha de Bloqueios de cada Task, com a causa e a versão do plugin que o mark.ps1 grava na coluna
+# Degrau ("… · causa ceiling · v3.68.2"). @{ <ID> = @{ Why; Degrau; Cause; Version } }; linha antiga sem a marca → Cause e
+# Version vazias.
+function Get-BlockInfo([string]$SprintDir) {
+    $out = @{}
+    foreach ($f in @('kanban.md', 'burndown.md', 'sprint-backlog.md')) {
+        $fp = Join-Path $SprintDir $f; if (-not (Test-Path -LiteralPath $fp)) { continue }
+        $sec = Get-Section (Read-Text $fp) '^#{2,3}\s+Bloqueios e riscos abertos'; if (-not $sec) { continue }
+        foreach ($t in (Get-Tables $sec)) {   # sem @(): o Get-Tables devolve a lista inteira; @() a embrulharia e .Rows viraria as células
+            $ci = Find-Col $t 'Task'; $ni = Find-Col $t 'Natureza'; $di = Find-Col $t 'Degrau'
+            foreach ($r in $t.Rows) {
+                $key = if ($ci -ge 0) { Get-Cell $r $ci } else { (@($r | Select-Object -First 2) -join ' ') }
+                $why = Clean-Cell $(if ($ni -ge 0) { Get-Cell $r $ni } else { (@($r) -join ' ') })
+                $dg = if ($di -ge 0) { Clean-Cell (Get-Cell $r $di) } else { '' }
+                $cm = [regex]::Match($dg, '(?i)\bcausa\s+([a-z-]+)(?:\s*·\s*v(\d+\.\d+\.\d+))?')
+                if (-not $cm.Success) { $cm = [regex]::Match($why, '(?i)\(causa\s+([a-z-]+)(?:\s*·\s*v(\d+\.\d+\.\d+))?\)\s*$') }
+                foreach ($m in [regex]::Matches($key, $script:TaskIdRe)) {
+                    $out[$m.Value] = [pscustomobject]@{ Why = $why; Degrau = $dg; Cause = $(if ($cm.Success) { $cm.Groups[1].Value.ToLowerInvariant() } else { '' }); Version = $(if ($cm.Success) { $cm.Groups[2].Value } else { '' }) }
+                }
+            }
+        }
+    }
+    return $out
+}
+# A versão do plugin instalado (.claude-plugin/plugin.json ao lado dos scripts). '' se não acha.
+function Get-PluginVersion {
+    if ($script:PluginVersionCache) { return $script:PluginVersionCache }
+    $pj = Join-Path $PSScriptRoot '..\..\.claude-plugin\plugin.json'
+    if (-not (Test-Path -LiteralPath $pj)) { return '' }
+    try { $script:PluginVersionCache = [string](Read-Text $pj | ConvertFrom-Json).version } catch { return '' }
+    return $script:PluginVersionCache
+}
+# A versão $A é anterior à $B? Versão vazia conta como anterior (linha gravada antes da v3.68.2).
+function Test-VersionBefore([string]$A, [string]$B) {
+    if (-not $B) { return $false }
+    if (-not $A) { return $true }
+    try { return ([version]$A) -lt ([version]$B) } catch { return $false }
 }
 function Get-TargetRetakeCount($BlockLines, [string]$Id) {
     if (-not $BlockLines.ContainsKey($Id)) { return 0 }
@@ -3893,7 +4004,7 @@ function Get-SprintScenarioFiles([string]$Root) { return @(Get-ChildItem -Path (
 #   staleApp    v3.65.10: o app recusado (app, at, times); v3.65.12: asked = o accept cuja reconstrução foi pedida, arc = o
 #               accept que foi ao Arquiteto (o impasse do build é do time; o stakeholder só depois dele)
 function Get-GateState([string]$S) {
-    $st = [ordered]@{ round = 0; judged = $null; env = [ordered]@{ attempts = 0; at = ''; asked = ''; sent = 0; sentAt = '' }; proof = 0; routed = [ordered]@{}; stall = 0; routedAt = [ordered]@{}; routedFail = [ordered]@{}; escalated = [ordered]@{}; staleApp = $null; noop = '' }
+    $st = [ordered]@{ round = 0; judged = $null; env = [ordered]@{ attempts = 0; at = ''; asked = ''; sent = 0; sentAt = '' }; proof = 0; routed = [ordered]@{}; stall = 0; routedAt = [ordered]@{}; routedFail = [ordered]@{}; escalated = [ordered]@{}; staleApp = $null; noop = ''; redSent = [ordered]@{} }
     $p = Join-Path $S 'gate.json'
     if (Test-Path -LiteralPath $p) {
         try {
@@ -3910,6 +4021,7 @@ function Get-GateState([string]$S) {
             if ($j.PSObject.Properties['staleApp'] -and $j.staleApp) { $st.staleApp = [ordered]@{ app = [string]$j.staleApp.app; at = [string]$j.staleApp.at; times = [int]$j.staleApp.times; asked = $(if ($j.staleApp.PSObject.Properties['asked']) { [string]$j.staleApp.asked } else { '' }); arc = $(if ($j.staleApp.PSObject.Properties['arc']) { [string]$j.staleApp.arc } else { '' }) } }   # v3.65.10; v3.65.12: asked/arc
             if ($j.PSObject.Properties['noop'] -and $j.noop) { $st.noop = [string]$j.noop }   # v3.65.11: Q-S sem mudança já medidas de novo
             foreach ($mk in 'routedAt', 'routedFail', 'escalated') { if ($j.PSObject.Properties[$mk] -and $j.$mk) { foreach ($pp in $j.$mk.PSObject.Properties) { $st[$mk][$pp.Name] = [string]$pp.Value } } }   # v3.65.9
+            if ($j.PSObject.Properties['redSent'] -and $j.redSent) { foreach ($pp in $j.redSent.PSObject.Properties) { $st.redSent[$pp.Name] = [int]$pp.Value } }   # v3.68.2: Task 🔴 levada ao dono da causa
         } catch { }
     }
     return $st

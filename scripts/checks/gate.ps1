@@ -130,15 +130,86 @@ function Invoke-GateStep {
         return 'motivo não registrado em Bloqueios e riscos abertos'
     }
     # A rota do bloqueio das Tasks em 🔴 (v3.64.0 item 8 B; v3.64.1 também antes de medir).
+    # v3.68.2 (F2, garden S8 05/12 14:24: seis Tasks, três causas, uma pergunta ao stakeholder por palavra-chave): cada Task
+    # vai ao dono da causa dela (mark.ps1 -Cause, matriz §1c), um grupo por chamada:
+    #   1. causa do time (technical · proof · plugin-failure) e linha antiga sem causa (triagem) → o dono, sem rota; o mesmo
+    #      grupo levado 2 vezes ao dono e ainda em 🔴 vai ao degrau 1;
+    #   2. causa de degrau (blocked · product-gap) → o par PO + Arquiteto, com a rota EM ESPERA (impasse.ps1 ladder a libera);
+    #   3. só então a causa do stakeholder (environment · starting-state · target-configuration), com a rota pronta.
     $redRoute = {
         param($Red, [string]$Ctx)
+        $mxR = Get-ImpasseMatrix $Root
+        $bi = Get-BlockInfo $S
+        $rows = @(foreach ($t in $Red) {
+            $inf = if ($bi.ContainsKey($t.Id)) { $bi[$t.Id] } else { $null }
+            $bcR = if ($inf -and $inf.Cause) { Get-BlockCause $inf.Cause $mxR } else { $null }
+            $sent = [int]$gate.redSent["$($t.Id)|$(if ($bcR) { $bcR.Cause } else { 'triage' })"]
+            $grp = if (-not $bcR) { 'architect' }
+                elseif ($bcR.Reaches -eq 'never') { if ($bcR.Owner -eq 'operator') { 'architect' } else { $bcR.Owner } }   # plugin-failure: o operator mede, não decide — o Arquiteto decide o contorno
+                elseif ($bcR.Reaches -eq 'afterLadder') { 'ladder' } else { 'stakeholder' }
+            if ($grp -notin 'ladder', 'stakeholder' -and $sent -ge 2) { $grp = 'ladder' }
+            [pscustomobject]@{ T = $t; Id = $t.Id; Why = $(& $blockWhy $t.Id); BC = $bcR; Group = $grp; Key = "$($t.Id)|$(if ($bcR) { $bcR.Cause } else { 'triage' })" }
+        })
         $ids = ($Red | ForEach-Object { $_.Id }) -join ', '
-        $why = (($Red | ForEach-Object { "$($_.Id): $(& $blockWhy $_.Id)" }) -join '; ')
-        $envR = -not @($Red | Where-Object { (& $blockWhy $_.Id) -notmatch '(?i)alvo|ambiente|emulador|aparelho|estado de partida|karma|navegador|browser' }).Count
-        Set-AskRoute $Root $(if ($envR) { 'ambiente' } else { 'bloqueio' }) (($Red | ForEach-Object { $_.Id }) -join ',') "Task em 🔴 no portão: $why"
-        Out "PRÓXIMA AÇÃO: destravar $ids (🔴) — $Ctx$why"
-        Say $(if ($envR) { 'A revisão final está parada porque uma correção parou num problema do ambiente de teste. Preciso de você para resolver o ambiente; depois ela retoma de onde parou.' } else { 'A revisão final está esperando uma correção que parou. Preciso destravá-la para seguir.' })
-        Out "  o motivo está em Bloqueios e riscos abertos (kanban.md); ambiente → formulário ao stakeholder, com a linha de Bloqueios. A resposta decide como a Task sai de 🔴: reparo fora do repositório (máquina, emulador, configuração dele) → $plugin/mark.ps1 -Task <ID> -To build -Reopen resume e run.ps1 next (o executor retoma pelo cartão); decisão que muda o que o plano manda (configuração de teste, guards.json, arquivo fora do plano, algo que ele proíbe) → $plugin/mark.ps1 -Task <ID> -To build -Reopen replan -Decision `"<a resposta>`" e run.ps1 next (o Arquiteto emenda o plano antes do dev, v3.64.2); decisão → degrau 1 (PO + Arquiteto), depois o formulário (R22). Não abra outra Q-S$n."
+        $whyOf = { param($R) (($R | ForEach-Object { "$($_.Id) ($(if ($_.BC) { "causa $($_.BC.Cause)" } else { 'sem causa gravada' })): $($_.Why)" }) -join '; ') }
+        $team = @($rows | Where-Object { $_.Group -notin 'ladder', 'stakeholder' })
+        if ($team.Count) {
+            $own = [string]$team[0].Group
+            $g = @($team | Where-Object { $_.Group -eq $own })
+            foreach ($r in $g) { $gate.redSent[$r.Key] = 1 + [int]$gate.redSent[$r.Key] }
+            Set-GateState $S $gate
+            Set-AskRoute $Root '' -Because "as Tasks paradas voltaram ao dono da causa ($(Get-ImpasseOwnerName $own))"
+            $gids = ($g | ForEach-Object { $_.Id }) -join ', '
+            $w = & $whyOf $g
+            Add-RunLog $S $n $gids "portão: Task em 🔴 → $(Get-ImpasseOwnerName $own), o dono da causa (matriz §1c); sem formulário (v3.68.2)" (& $short $w) "sprints/$n/kanban.md"
+            Out "PRÓXIMA AÇÃO: destravar $gids (🔴) pelo dono da causa — $(Get-ImpasseOwnerName $own) (instância nova); $Ctx$w"
+            Say "A revisão final espera $(@($Red).Count) $(if (@($Red).Count -eq 1) { 'parte parada' } else { 'partes paradas' }). $(if ($own -eq 'quality-assurance') { 'A qualidade' } else { 'O arquiteto' }) está cuidando de $(if ($g.Count -eq 1) { 'uma delas' } else { "$($g.Count) delas" }) — a causa é do time, não precisa de você."
+            Out "  $(Get-AgentLine $own)"
+            $exits = "Cada Task sai de 🔴 por uma destas: a causa já não existe (versão nova do plugin, prazo estendido, ambiente de volta) → $plugin/mark.ps1 -Task <ID> -To build -Reopen resume; muda o que o plano manda → $plugin/mark.ps1 -Task <ID> -To build -Reopen replan -Decision `"<a decisão>`"; a decisão não é do time (configuração do stakeholder, conviver sem a prova, escopo) → $plugin/mark.ps1 -Task <ID> -To blocked -Reason `"<o que precisa ser decidido>`" -Cause outside (vai ao degrau 1 e, sem solução, ao stakeholder). Não abra outra Q-S$n."
+            $task = switch ($own) {
+                'quality-assurance' { "as Tasks $gids pararam pela ferramenta de prova do plugin (o executor), não pelo app: $w. Registre cada uma em .team-project/note.md como ocorrência de plugin ([plugin] no início do item), se ainda não está lá; confira no CHANGELOG do plugin instalado se a versão já corrigiu; senão contorne no .scn só o cenário citado, sem perder o que ele prova ($plugin/accept.ps1 -ParseOnly)." }
+                default { "as Tasks $gids estão em 🔴 com causa do time (ou sem causa gravada, que você classifica): $w. Leia a linha de cada uma em Bloqueios e riscos abertos (.team-project/sprints/$n/kanban.md), o relatório sprints/$n/delivery/<ID>.md e o result.json do verify/accept dela. Decida a causa de verdade e o que muda; prazo de comando (teto) é decisão técnica sua — o perfil do comando, fatiar a suíte ou pedir a chave do guards.json (que é do stakeholder: aí a saída é a do degrau 1, abaixo); falha do plugin vai também a .team-project/note.md com [plugin] no início." }
+            }
+            Out "  prompt: `"$(if ($own -eq 'quality-assurance') { '/qa' } else { '/arc question' }) — degrau do dono no portão do sprint ${n}: $task $exits Volte em até 10 linhas: por Task, a causa e a saída que usou.`""
+            Out '  depois: run.ps1 next'
+            exit 0
+        }
+        $lad = @($rows | Where-Object { $_.Group -eq 'ladder' })
+        if ($lad.Count) {
+            $lids = ($lad | ForEach-Object { $_.Id }) -join ','
+            $w = & $whyOf $lad
+            $cur = Get-AskRoute $Root
+            $same = $cur -and [string]$cur.task -eq $lids -and $cur.PSObject.Properties['ready']
+            if ($same -and $cur.ready -eq $true) {
+                Out "PRÓXIMA AÇÃO: formulário ao stakeholder — $lids (🔴): o degrau 1 concluiu ($([string]$cur.evidence)) e a decisão é dele"
+                Say 'A revisão final está esperando uma decisão sua sobre partes que o time não conseguiu destravar.'
+                if ($cur.PSObject.Properties['prefix'] -and $cur.prefix) { $script:AskRoutePending = [pscustomobject]@{ N = $cur.pendencia; Prefix = [string]$cur.prefix; Existing = $true } }
+                Out "  $(Get-AskFormLine)"
+                Out "  a resposta decide como cada Task sai de 🔴: $plugin/mark.ps1 -Task <ID> -To build -Reopen resume | -Reopen replan -Decision `"<a resposta>`". Não abra outra Q-S$n."
+                exit 0
+            }
+            if (-not $same) { Set-AskRoute $Root 'bloqueio' $lids "Task em 🔴 no portão: $w" -WaitsFor 'ladder' }
+            Add-RunLog $S $n (($lad | ForEach-Object { $_.Id }) -join ', ') "portão: Task em 🔴 → degrau 1 (PO + Arquiteto); a rota ao stakeholder espera a conclusão deles (v3.68.2)" (& $short $w) "sprints/$n/kanban.md"
+            Out "PRÓXIMA AÇÃO: destravar $(($lad | ForEach-Object { $_.Id }) -join ', ') (🔴) — degrau 1: PO + Arquiteto (instância nova do Arquiteto, que consulta o PO); $Ctx$w"
+            Say 'A revisão final está esperando partes paradas. O arquiteto e o dono do produto vão tentar destravar antes de qualquer pergunta a você.'
+            Out "  $(Get-AskFormLine $Root)"
+            Out "  $(Get-AgentLine 'architect')"
+            $riskHint = ''
+            if (@($lad | Where-Object { $_.BC -and $_.BC.Reaches -eq 'never' }).Count) { $riskHint = ' -Type accepted-risk -Detail "<o que muda para o usuário>" (a causa é do time: só sobe como risco aceito — matriz §1d)' }
+            Out "  prompt: `"/arc question — degrau 1 (R25) do portão do sprint ${n}, com o PO (leia a História e, se a decisão é de produto, dispare o /po): $w. Decida por Task. Resolvido pelo time → $plugin/mark.ps1 -Task <ID> -To build -Reopen resume (ou -Reopen replan -Decision `"<a decisão>`"). Sem solução no time → $plugin/impasse.ps1 ladder -Summary `"<o que vocês concluíram e por que não fecha>`"$riskHint — a rota ao stakeholder só sai assim. Volte em até 10 linhas.`""
+            Out '  depois: run.ps1 next'
+            exit 0
+        }
+        $stk = @($rows | Where-Object { $_.Group -eq 'stakeholder' })
+        $first = $stk[0].BC
+        $sameType = @($stk | Where-Object { $_.BC.Type.type -eq $first.Type.type })
+        $route = @($first.Type.legacyRoutes)[0]; if (-not $route) { $route = [string]$first.Type.type }
+        $sids = ($sameType | ForEach-Object { $_.Id }) -join ','
+        $w = & $whyOf $sameType
+        Set-AskRoute $Root $route $sids "Task em 🔴 no portão: $w" -Evidence "bloqueio gravado com causa $($first.Cause) depois do caminho do run (reparo, diagnóstico): $(($sameType | ForEach-Object { "$($_.Id): $(if ($bi.ContainsKey($_.Id)) { $bi[$_.Id].Degrau } else { '' })" }) -join '; ')"
+        Out "PRÓXIMA AÇÃO: destravar $(($sameType | ForEach-Object { $_.Id }) -join ', ') (🔴) — $Ctx$w"
+        Say $(switch ($first.Cause) { 'environment' { 'A revisão final está parada porque uma correção parou num problema do ambiente de teste que o reparo não resolveu. Preciso de você para resolver o ambiente; depois ela retoma de onde parou.' } 'starting-state' { 'A revisão final está parada porque o teste no aparelho não tem como começar do estado certo. Preciso de uma decisão sua.' } default { 'A revisão final está parada numa configuração do aparelho de teste, que é sua.' } })
+        Out "  a resposta decide como a Task sai de 🔴: reparo fora do repositório (máquina, emulador, configuração dele) → $plugin/mark.ps1 -Task <ID> -To build -Reopen resume e run.ps1 next (o executor retoma pelo cartão); decisão que muda o que o plano manda → $plugin/mark.ps1 -Task <ID> -To build -Reopen replan -Decision `"<a resposta>`" (o Arquiteto emenda o plano antes do dev, v3.64.2). Não abra outra Q-S$n."
         exit 0
     }
 
@@ -601,7 +672,10 @@ function Invoke-GateStep {
                 exit 0
             }
             $askA = @($again | ForEach-Object { $e = Get-FindingEscalation $S $_.id; if ($e.pending) { "$($_.id): $($e.ask) (muda para o usuário: $($e.impact))" } })
-            Set-AskRoute $Root 'portao' $sid $(if ($askA.Count) { "o PO subiu ao stakeholder: $($askA -join '; ')" } else { "$($o[2]): $($o[1]) disparado 2 vezes sem uma resolução que se sustente para $(($again | ForEach-Object { $_.id }) -join ', ')$(if ($c -ne 'requirement') { ', nem depois do PO' })" })
+            # v3.68.2 (F8): o PO subiu → portão (gate, a pergunta dele); sem a pergunta do PO, é bloqueio depois dos degraus 1 e 2
+            # (o Arquiteto e o PO já passaram por aqui), não um portão de aprovação.
+            if ($askA.Count) { Set-AskRoute $Root 'portao' $sid "o PO subiu ao stakeholder: $($askA -join '; ')" -Evidence 'degrau 2 do portão: o PO gravou **Stakeholder:** no gate/<ID>.md' }
+            else { Set-AskRoute $Root 'bloqueio' $sid "$($o[2]): $($o[1]) disparado 2 vezes sem uma resolução que se sustente para $(($again | ForEach-Object { $_.id }) -join ', ')$(if ($c -ne 'requirement') { ', nem depois do PO' })" -Evidence "degrau 1 (Arquiteto) e degrau 2 (PO) do portão, gate.json → escalated" }
             if ($askA.Count) {
                 Out "PRÓXIMA AÇÃO: formulário ao stakeholder — a pergunta que o PO subiu (degrau 3: muda o produto): $($askA -join '; ')"
                 Out "  formulário: parta da pergunta do PO e do que muda para o usuário em cada opção; grave a resposta em .team-project/sprints/$n/gate/<ID>.md (**Resolution:** done|code|debt — <a decisão do stakeholder>)"
@@ -616,7 +690,11 @@ function Invoke-GateStep {
         $resLine = "grave, para cada achado, .team-project/sprints/$n/gate/<ID>.md com a linha **Resolution:** done|code$(if ($c -eq 'requirement') { '|debt' }) — <o que decidiu ou mudou> (done = resolvido sem mudar o app; code = o app precisa mudar, e a Q-S$n vai citar o achado$(if ($c -eq 'requirement') { '; debt = aceito como dívida, com o lugar no Product Backlog' })). Com code, se depois da mudança do app o .scn também precisa mudar, acrescente a linha **Scenario:** <os SC e o que muda em cada um> — o portão manda o QA aplicá-la quando a Q-S$n fechar, antes da rodada nova (v3.65.5)"
         Out "PRÓXIMA AÇÃO: validação do sprint $n — $($o[2]): $(($items | ForEach-Object { $_.id }) -join ', ') → $($o[1]) (instância nova; ordem requirement → screen → design → scenario → code)"
         Say $(switch ($c) { 'requirement' { 'A revisão final achou um ponto de regra ou de critério: o dono do produto vai decidir.' } 'screen' { 'A revisão final achou um caso que a tela não previa: o UX vai ajustar a especificação da tela.' } 'design' { 'A revisão final achou um ponto de desenho técnico: o arquiteto vai decidir.' } 'executor' { 'A revisão final achou uma falha da ferramenta de teste do time, não do app: a qualidade registra para corrigir a ferramenta e contorna no teste.' } default { 'A revisão final achou um teste desatualizado: a qualidade vai corrigir o teste.' } })
-        if ($c -eq 'requirement') { Set-AskRoute $Root 'portao' $sid 'achado de requisito do portão: o PO decide; o que for do stakeholder vem em formulário' }
+        # v3.68.2 (F4): a rota espera o PO — o formulário só com o que ele subir (impasse.ps1 ladder), não antes de ele decidir.
+        if ($c -eq 'requirement') {
+            Set-AskRoute $Root 'portao' $sid 'achado de requisito do portão: o PO decide; o que for do stakeholder vem em formulário' -WaitsFor 'po'
+            Out "  o PO devolveu STAKEHOLDER: <pergunta> → $plugin/impasse.ps1 ladder -Summary `"<o que o PO subiu>`" -Text `"<a pergunta em linguagem simples>`" e só então o formulário (a G24 recusa antes)"
+        }
         Out "  $(Get-AgentLine $o[0])"
         $task = switch ($c) {
             'requirement' { "decida cada achado de requisito do portão do sprint ${n}: $list. O que é decisão do stakeholder (muda o que o usuário vê ou faz, ou o escopo), devolva na primeira linha STAKEHOLDER: <a pergunta e as opções> — a sessão leva em formulário e grava a resolução com a resposta" }
@@ -639,8 +717,23 @@ function Invoke-GateStep {
         Set-GateState $S $gate
         $againS = @($scnHalf | Where-Object { [int]$gate.routed["$($_.id)/scn"] -gt 2 })
         if ($againS.Count) {
-            Set-AskRoute $Root 'portao' $sid "cenário: /qa disparado 2 vezes sem aplicar a parte do .scn de $(($againS | ForEach-Object { $_.id }) -join ', ')"
-            Out "PRÓXIMA AÇÃO: formulário ao stakeholder — $(($againS | ForEach-Object { $_.id }) -join ', ') (parte do cenário da correção) sem a linha **Scenario applied:** depois de 2 disparos do /qa: aplicar à mão (o .scn e a linha no gate/<ID>.md) ou aceitar como dívida"
+            # v3.68.2 (F8): o /qa que não aplica é falha do time, não portão — degrau 1 antes, com a rota em espera.
+            $idsS = ($againS | ForEach-Object { $_.id }) -join ', '
+            $curS = Get-AskRoute $Root
+            $waitS = $curS -and [string]$curS.task -eq $sid -and $curS.PSObject.Properties['ready'] -and $curS.ready -eq $false
+            if ($curS -and [string]$curS.task -eq $sid -and $curS.PSObject.Properties['ready'] -and $curS.ready -eq $true) {
+                Out "PRÓXIMA AÇÃO: formulário ao stakeholder — $idsS (parte do cenário da correção): o degrau 1 concluiu ($([string]$curS.evidence))"
+                if ($curS.PSObject.Properties['prefix'] -and $curS.prefix) { $script:AskRoutePending = [pscustomobject]@{ N = $curS.pendencia; Prefix = [string]$curS.prefix; Existing = $true } }
+                Out "  $(Get-AskFormLine)"
+                exit 0
+            }
+            if (-not $waitS) { Set-AskRoute $Root 'bloqueio' $sid "cenário: /qa disparado 2 vezes sem aplicar a parte do .scn de $idsS" -WaitsFor 'ladder' }
+            Out "PRÓXIMA AÇÃO: $idsS (parte do cenário da correção) sem a linha **Scenario applied:** depois de 2 disparos do /qa → degrau 1: Arquiteto (instância nova), antes de qualquer pergunta ao stakeholder"
+            Say 'Revisão final: o ajuste dos testes não foi aplicado depois de duas tentativas. O arquiteto vai ver por quê antes de qualquer pergunta a você.'
+            Out "  $(Get-AskFormLine $Root)"
+            Out "  $(Get-AgentLine 'architect')"
+            Out "  prompt: `"/arc question — degrau 1 do portão do sprint ${n}: a parte do .scn de $idsS (gate/<ID>.md, linha **Scenario:**) não foi aplicada depois de 2 disparos do /qa. Leia os gate/<ID>.md e o .scn. Se a parte é aplicável, diga ao QA exatamente o que muda (ou aplique a decisão no gate/<ID>.md, linha **Resolution:**); se a falha é do plugin (o accept.ps1 -ParseOnly recusa o que devia aceitar), registre em .team-project/note.md com [plugin] no início. Sem solução no time: $plugin/impasse.ps1 ladder -Summary `"<o que concluiu>`" -Type accepted-risk -Detail `"<o que fica sem prova>`". Volte em até 10 linhas.`""
+            Out '  depois: run.ps1 next'
             exit 0
         }
         $listS = ($scnHalf | ForEach-Object { $qq = (@(& $qsOf $_.id) | ForEach-Object { $_.Id }) -join ', '; "$($_.id) ($($_.task); o app já mudou na $qq): $(& $short (Get-FindingScenarioPart $S $_.id).text)" }) -join '; '
