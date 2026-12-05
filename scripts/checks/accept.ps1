@@ -276,7 +276,9 @@ function Invoke-AcceptCommandRun([string]$Dir, [string]$File, [string[]]$Ids, [s
     $x = Invoke-ProjectCommand $Root "accept-$Name" $cmd $log $tmo $envX
     $text = if (Test-Path -LiteralPath $log) { Read-LogText $log } else { '' }
     $envFail = $null
-    if ([int]$x.exit -eq 124) { $envFail = "o executor do projeto passou de $tmo min em $Name (targets.$($script:Tgt).commandTimeoutMin) — árvore encerrada" }
+    # v3.68.0: o executor que andava até o teto duro (cause ceiling) diz isso — o prazo é curto, não o alvo que caiu.
+    if ([int]$x.exit -eq 124 -and [string]$x.cause -eq 'ceiling') { $envFail = "o executor do projeto andava em $Name e chegou ao teto duro: $($x.environment) (targets.$($script:Tgt).commandTimeoutMin)" }
+    elseif ([int]$x.exit -eq 124) { $envFail = "o executor do projeto passou de $($x.limits.final) min em $Name (targets.$($script:Tgt).commandTimeoutMin) — árvore encerrada" }
     elseif ($x.suspended) { $envFail = [string]$x.environment }
     elseif ([int]$x.exit -eq 4) { $last = @(($text -split "`r?`n") | Where-Object { $_.Trim() -and $_ -notmatch '^EXIT=' }) | Select-Object -Last 1; $envFail = "o executor do projeto saiu 4 (ambiente) em $Name$(if ($last) { ": $($last.Trim())" })" }
     return @{ Code = [int]$x.exit; Lines = (Read-AcceptCommandLines $text); Log = ($log.Substring($Root.Length + 1) -replace '\\', '/'); Seconds = [int]$x.seconds; Environment = $envFail; Out = $out }

@@ -148,7 +148,7 @@ function Invoke-Logged([string]$Key, [string]$Cmd, [string]$Log) {
     if ($Key -match '^suite\d*$') {
         $hb = Wait-HeavyLock $Root "verify $Task $Key"
         if ($hb) {
-            $rb = [ordered]@{ key = $Key; command = $Cmd; exit = 4; seconds = 0; log = ($Log.Substring($Root.Length + 1) -replace '\\', '/'); lines = 0; decisive = @("máquina ocupada: $hb"); environment = "máquina ocupada — $hb. Não é defeito do código nem configuração do projeto: a suíte roda quando o outro projeto terminar (repita o verify)"; hygiene = @() }
+            $rb = [ordered]@{ key = $Key; command = $Cmd; exit = 4; seconds = 0; log = ($Log.Substring($Root.Length + 1) -replace '\\', '/'); lines = 0; decisive = @("máquina ocupada: $hb"); environment = "máquina ocupada — $hb. Não é defeito do código nem configuração do projeto: a suíte roda quando o outro projeto terminar (repita o verify)"; cause = 'machine'; hygiene = @() }
             [System.IO.File]::WriteAllText($Log, "máquina ocupada: $hb`nEXIT=4`n", $utf8)
             return $rb
         }
@@ -210,6 +210,7 @@ function Invoke-Logged([string]$Key, [string]$Cmd, [string]$Log) {
                 if (@($ml.Others).Count) { $busy += "outro projeto com trava viva: $(@($ml.Others) -join '; ')" }
                 $where = "depois do teste $($d1.At) e do $($d2.At) de $($d2.Total)"
                 if ($busy.Count) {
+                    $r.cause = 'machine'
                     $r.environment = "máquina ocupada quando o navegador da suíte caiu nas 2 rodadas ($($d2.Text); em pontos diferentes, $where): $($busy -join ' · '). Não é configuração do projeto nem defeito do código: espere a máquina ficar livre (ou feche o que não é deste projeto) e repita o verify — não abra Task"
                 } else {
                     $r.environment = "o navegador da suíte caiu nas 2 rodadas ($($d2.Text)), em pontos diferentes ($where), com a máquina livre (CPU $($ml.Cpu)%$(if ($ratio -gt 0) { ", ritmo $($ratio.ToString([Globalization.CultureInfo]::GetCultureInfo('pt-BR')))× o da última verde" }), nenhum emulador ou projeto alheio); memória livre $free2 MB$(if ($top) { "; maiores consumidores: $top" }). O prazo do runner (Karma: browserNoActivityTimeout, browserDisconnectTolerance) e as flags do navegador (--disable-dev-shm-usage) são configuração do projeto: vão por Task, com o Arquiteto, com estas medidas"
@@ -236,12 +237,43 @@ function Invoke-Logged([string]$Key, [string]$Cmd, [string]$Log) {
                 $r.decisive = @($r.decisive) + @("a suíte parou duas vezes no MESMO ponto (depois do teste $($s2.at)$(if ($s2.total) { " de $($s2.total)" }), sem avançar por $($s2.minutes) min): o teste seguinte a esse na ordem da suíte, ou o código que ele chama, trava a suíte — não é ambiente; rode esse teste sozinho no focused para achá-lo")
             } else {
                 $r.environment = "a contagem de testes parou nas 2 rodadas em pontos diferentes (no teste $($s1.at) e no $($s2.at)$(if ($s2.total) { " de $($s2.total)" })): não é um teste que trava — carga da máquina ou o runner; repita o verify com a máquina livre"
+                $r.cause = if ($r.Contains('pace') -and [double]$r.pace -ge 2) { 'slow' } else { 'machine' }
             }
+        }
+    }
+    # v3.68.0 (garden S8, T-108/T-111/T-122): o comando chegou ao teto duro ANDANDO (cap). Não é o alvo nem processo travado:
+    # o verify repete UMA vez com o teto dobrado, sem dev novo. Passou: vale, com o aviso de ajustar o prazo do projeto. Chegou
+    # de novo: falha de ambiente com causa "ceiling" — o run leva ao Arquiteto (prazo ou tamanho da suíte), não ao reparo.
+    if ($r.Contains('cap') -and $r.cap) {
+        $c1 = $r.cap
+        if ($r.Contains('kept')) { $script:daemonPids += @($r.kept) }
+        $w1 = if ([int]$c1.total -gt 0) { " (contagem em $($c1.at) de $($c1.total))" } else { '' }
+        [Console]::Out.WriteLine("verify: $Key — chegou ao teto duro de $($c1.hard) min andando$w1; árvore encerrada — repetindo a rodada uma vez com o teto dobrado")
+        $r = Invoke-ProjectCommand $Root $Key $Cmd $Log $tmo ([pscustomobject]$extra) -KeepDescendants:$daemon -PidFile $pidFile -Attempt 2 -AttemptReason "teto duro de $($c1.hard) min atingido com o comando andando$w1" -HardCapMinutes (2 * [double]$c1.hard)
+        if (-not ($r.Contains('cap') -and $r.cap)) { $r.warnings = @($r.warnings) + @("$Key`: chegou ao teto duro de $($c1.hard) min andando na 1ª rodada$w1 — repetida com o teto dobrado$(if ([int]$r.exit -eq 0) { ' e válida' }); ajuste guards.json → verify.timeoutMinutes (ou verify.profiles.$Key.hardCapMinutes)") }
+        else {
+            $c2 = $r.cap
+            $r.environment = "o comando andava nas 2 rodadas e chegou ao teto duro ($($c1.hard) e $($c2.hard) min$(if ([int]$c2.total -gt 0) { "; contagem em $($c2.at) de $($c2.total)$(if ([double]$c2.rate -gt 0) { ", $($c2.rate) testes/min" })" })): não é o alvo nem processo travado — é o prazo do projeto ou o tamanho do comando; vai ao Arquiteto (guards.json → verify.timeoutMinutes ou verify.profiles.$Key.hardCapMinutes, ou fatiar a suíte), não ao reparo do alvo"
+            $r.cause = 'ceiling'
+        }
+    }
+    # v3.68.0 (D1): verde, mas perto do prazo do projeto — avisa antes de quebrar, com a tendência do histórico; e diz quando o
+    # prazo foi estendido porque o comando andava (o garden S8 viu a suíte ir de 71% a 99% do teto em cinco dias, sem aviso).
+    if ([int]$r.exit -eq 0 -and -not $r.environment -and $r.Contains('limits') -and $r.limits) {
+        $lm = $r.limits; $min = [Math]::Round([double]$r.seconds / 60, 1); $pt = [Globalization.CultureInfo]::GetCultureInfo('pt-BR')
+        $ex = Get-CommandExpectation $Root $Key $Cmd
+        $trend = if ($ex -and $ex.FirstSec -gt 0 -and $ex.LastSec -gt $ex.FirstSec * 1.1) { "; nas últimas $($ex.N) rodadas verdes foi de $([Math]::Round($ex.FirstSec / 60).ToString($pt)) a $([Math]::Round($ex.LastSec / 60).ToString($pt)) min" } else { '' }
+        # O "perto do teto" (80 %) segue no aviso da v3.52.3, abaixo, agora com a tendência; aqui, só o prazo que estendeu.
+        if ([int]$lm.extended -gt 0 -or [double]$lm.final -gt [double]$lm.start + 0.01) {
+            $r.warnings = @($r.warnings) + @("$Key`: levou $($min.ToString($pt)) min, além do prazo de partida de $($lm.start) min — o plugin estendeu o prazo porque o comando andava$trend; ajuste guards.json → verify.timeoutMinutes")
         }
     }
     } finally { if ($heavyMine) { Exit-HeavyLock } }
     if ($r.Contains('disconnect')) { $r.Remove('disconnect') }
     if ($r.Contains('stall')) { if (-not $r.stall) { $r.Remove('stall') } }
+    if ($r.Contains('cap')) { $r.Remove('cap') }
+    if ($r.Contains('cause') -and -not $r.cause) { $r.Remove('cause') }
+    if ($r.Contains('pace')) { $r.Remove('pace') }
     $r.Remove('suspended')
     foreach ($w in @($r.warnings)) { if ($w -and $script:hygieneWarnings -notcontains $w) { $script:hygieneWarnings += $w } }
     $r.Remove('warnings')
@@ -339,7 +371,9 @@ $script:inconclusiveBase = @(
     '(?m)^\s*(#|ℹ)\s*tests 0\b', "(?i)\bCould not find '",
     # v3.58.2: o comando que estourou o prazo (Invoke-ProjectCommand) e a rodada em observação que não terminou ou perdeu o runner
     # não provam nada — antes, o exit 124 do tempo esgotado contava como "o teste reprovou"; e o bundle do esbuild que falhou.
-    '(?m)^TEMPO ESGOTADO:', '(?m)^SEM AVANÇO:', '(?m)^OBSERVAÇÃO ENCERRADA:', '(?i)\bbundle generation failed\b')
+    '(?m)^TEMPO ESGOTADO:', '(?m)^SEM AVANÇO:', '(?m)^OBSERVAÇÃO ENCERRADA:', '(?i)\bbundle generation failed\b',
+    # v3.68.0: o teto duro com o comando andando também não prova nada.
+    '(?m)^TEMPO MÁXIMO:')
 
 function Get-Inconclusive([string]$Log) { return (Get-InconclusiveText ([System.IO.File]::ReadAllText($Log, $utf8))) }
 function Get-InconclusiveText([string]$text) {
@@ -1092,7 +1126,9 @@ try {
     # produção; (b) nenhum controle interativo sem id nos arquivos da Task. Entra como mais um comando (chave "testids"), então
     # o check, o close.ps1 (R7-verify) e o QA o leem como os outros. v3.59.1: conferido antes da suíte (acima).
     # v3.52.3 (note.md item 5): comando perto do teto por comando — ao passar dele, vira exit 4 (ambiente) sem defeito no código.
-    $near = @($results | Where-Object { $cl = [int]((Get-CommandTimeout ([string]$_.key)) * 60); -not $_.environment -and [int]$_.seconds -ge 0.8 * $cl } | ForEach-Object { $ceil = [int]((Get-CommandTimeout ([string]$_.key)) * 60); "$($_.key) levou $($_.seconds) s, $([int](100 * [int]$_.seconds / $ceil)) % do teto por comando ($ceil s, verify.timeoutMinutes$(if ($_.key -match '^build' -and $verify.PSObject.Properties['buildTimeoutMinutes']) { ' / buildTimeoutMinutes' })) — ao passar dele vira falha de ambiente (exit 4). Reporte a quem orquestra: o projeto divide o comando em guards.json → verify (lista: suite, suite2…); teto acima de 9 min passa dos 600 s da ferramenta" })
+    # v3.68.0: passar do teto não é mais falha de ambiente enquanto o comando anda (o prazo estende); o aviso diz isso e traz a
+    # tendência do histórico do comando. O comando que já estendeu tem o aviso próprio (Invoke-Logged).
+    $near = @($results | Where-Object { $cl = [int]((Get-CommandTimeout ([string]$_.key)) * 60); -not $_.environment -and [int]$_.seconds -ge 0.8 * $cl -and -not ($_.limits -and ([int]$_.limits.extended -gt 0 -or [double]$_.limits.final -gt [double]$_.limits.start + 0.01)) } | ForEach-Object { $ceil = [int]((Get-CommandTimeout ([string]$_.key)) * 60); $exN = Get-CommandExpectation $Root ([string]$_.key) ([string]$_.command); $tr = if ($exN -and $exN.FirstSec -gt 0 -and $exN.LastSec -gt $exN.FirstSec * 1.1) { "; nas últimas $($exN.N) rodadas verdes foi de $([int]($exN.FirstSec / 60)) a $([int]($exN.LastSec / 60)) min" } else { '' }; "$($_.key) levou $($_.seconds) s, $([int](100 * [int]$_.seconds / $ceil)) % do teto por comando ($ceil s, verify.timeoutMinutes$(if ($_.key -match '^build' -and $verify.PSObject.Properties['buildTimeoutMinutes']) { ' / buildTimeoutMinutes' }))$tr — passando dele, o verify estende o prazo enquanto o comando anda, até o teto duro (v3.68.0). Reporte a quem orquestra: o projeto divide o comando em guards.json → verify (lista: suite, suite2…); teto acima de 9 min passa dos 600 s da ferramenta" })
     $after = Get-WorkTree $Root
     $run = [ordered]@{ at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); tree = $tree; tree_after = $after; tests = $Tests; commands = $results }
     if ($skipped.Count) { $run['skipped'] = $skipped }
