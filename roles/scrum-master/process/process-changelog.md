@@ -168,6 +168,11 @@ Nada nesta entrega. As fases de plano, construção e `fix` (v3.69.1), o sprint 
 
 **Instrução:** (stakeholder, 06/12/2026) "faça a v3.69.5 com a chave dir", depois de ver como aplicar a régua num projeto com o app em `source/`. **Classificação:** instrumento (`dir` em `quality.measure`, no `quality-lib.ps1`) · formato de documento (`standards/quality-measure.md` §3, perfil Angular).
 **Por quê:** num projeto com o app numa subpasta, a ferramenta que grava caminho relativo à pasta onde rodou tinha as arestas e os clones descartados sem aviso — a régua parecia medida e não estava. Agora o Arquiteto declara a pasta, e o plugin roda lá e corrige os caminhos. **Projeto antigo:** sem `dir`, nada muda. **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.69\.(3|5)' -Suites check` → 66 casos · 0 falharam.
+
+### Addendum v3.69.6 — o detekt medido de verdade: o SARIF pelo nome da regra e o número medido (Arquiteto) — 06/12/2026
+
+**Instrução:** (stakeholder, 06/12/2026) "pode corrigir o plugin primeiro", depois do ensaio da medida sobre o código do SunScape. **Classificação:** instrumento (conversor `sarif`) · formato de documento (comando do CPD nos perfis Kotlin/Android, Java e .NET; `standards/quality-measure.md` §3).
+**Por quê:** num projeto Kotlin/Android, a régua parecia medida e não estava. O método longo e a lista longa de parâmetros do detekt sumiam da Q6, a lista de parâmetros nunca reprovava com o limite do perfil, e o CPD dos perfis não rodava no PMD 7.9. Agora a Q6 do detekt bate com o próprio detekt, e a duplicação é medida. **Projeto antigo:** quem copiou o comando do CPD com `--report-file` troca pela forma do perfil. A Q6 pode passar a mostrar violação que antes sumia. Na régua em aviso, ela avisa. Na régua em vigor, reprova no portão seguinte, como qualquer violação medida. **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.69' -Suites check` → 196 casos · 0 falharam.
 ---
 
 ## v3.68 — O comando tratado pelo que ele faz: o prazo anda com a suíte que anda, o teto duro é a última trava e cada falha de ambiente diz a causa (SM + Arquiteto + Dev + QA) — 05/12/2026
