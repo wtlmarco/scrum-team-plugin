@@ -458,7 +458,8 @@ function Invoke-GateStep {
         Set-GateState $S $gate
         return $k
     }
-    $proofTxt = ".team-project/$proofRel/quality/result.md" + $(if ($hasTarget) { " e .team-project/$proofRel/accept/result.md (com as capturas em .team-project/$proofRel/accept/)" } else { '' })
+    # v3.69.1 (B7): o growth.md (crescimento por módulo × a régua, Q25–Q29) vai com o result.md da qualidade.
+    $proofTxt = ".team-project/$proofRel/quality/result.md" + $(if (Test-Path -LiteralPath (Join-Path $qDir 'growth.md')) { " e .team-project/$proofRel/quality/growth.md" } else { '' }) + $(if ($hasTarget) { " e .team-project/$proofRel/accept/result.md (com as capturas em .team-project/$proofRel/accept/)" } else { '' })
     $dpRel = if (Test-Path -LiteralPath (Join-Path $S 'device-pending.md')) { ", a lista de prova no aparelho pendente .team-project/sprints/$n/device-pending.md (cada linha: o cenário passou no accept do sprint ou fica como dívida no validation.md, com a Task e o motivo)" } else { '' }
     $fmt = "o modelo sprint-validation (v3.63.0): a tabela ## Frentes (Front functional|measured|review|security · State pass|fail · Round · Proof) e a tabela ## Achados (ID S$n-F<k> · Task · Achado · Onde · Cause code|design|scenario|screen|requirement|environment · Owner · State open). Prova que não vale (o app do aceite não é o que a correção provou, ou a medição é de antes dela) é Cause environment com 'prova velha' no Achado — nunca code, e nunca só no texto do veredito, que o script não lê (v3.65.11)"
 
@@ -468,7 +469,7 @@ function Invoke-GateStep {
         Say 'Revisão final: a qualidade está avaliando tudo o que foi entregue no sprint.'
         Out "  prova da rodada: .team-project/$proofRel/ ($k arquivo(s), sem logs brutos)"
         Out "  $(Get-AgentLine 'quality-assurance')"
-        Out "  prompt: `"/qa sprint $n — leia $proofTxt$dpRel$diagTxt, os planos e o diff do sprint. Julgue SOLID, clean code, aderência à arquitetura e aos planos, padrões e segurança, citando standards/ (Q<n>). Escreva .team-project/sprints/$n/validation.md com o veredito e $fmt — cada achado com UMA causa, que decide o dono; cite a prova pelos caminhos de proof/. Não rode build nem o app. Volte em até 15 linhas.`""
+        Out "  prompt: `"/qa sprint $n — leia $proofTxt$dpRel$diagTxt, os planos e o diff do sprint. Julgue SOLID, clean code, aderência à arquitetura e aos planos, padrões e segurança, citando standards/ (Q<n>); o que ferramenta não mede: cada peça nova contra a frase '· responsabilidade:' do new: na §2a do plano, substituição e segregação de interface (§4.8) e nomes (§4.1)$(if (Test-Path -LiteralPath (Join-Path $qDir 'growth.md')) { '; o que escapou às Tasks no growth.md (duplicação entre Tasks, módulo que cresceu somando várias) é achado com causa' }). Escreva .team-project/sprints/$n/validation.md com o veredito e $fmt — cada achado com UMA causa, que decide o dono; cite a prova pelos caminhos de proof/. Não rode build nem o app. Volte em até 15 linhas.`""
         exit 0
     }
 

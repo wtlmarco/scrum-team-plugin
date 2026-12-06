@@ -16,6 +16,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+. (Join-Path $PSScriptRoot 'quality-lib.ps1')      # v3.69.1: C9 (a régua na Correção) e a régua no fechamento
+. (Join-Path $PSScriptRoot 'quality-phases.ps1')
 
 $Check = [char]::ConvertFromUtf32(0x2714)   # ✔
 $Cross = [char]::ConvertFromUtf32(0x2718)   # ✘
@@ -41,7 +43,7 @@ function Get-PathsOf([string]$PlanSection, [string]$KindRx) {
 }
 function Get-ProductionPaths([string]$PlanSection) { return Get-PathsOf $PlanSection 'produ[cç][aã]o' }
 function Get-AllPaths([string]$PlanSection) { return Get-PathsOf $PlanSection '(?:produ[cç][aã]o|teste)' }
-function Test-Promoted([string]$PlanSection) { return [bool]($PlanSection -match '\*\*Crit[ée]rio que caiu:\*\*\s*C[1-8]\s*[—-]\s*\S') }
+function Test-Promoted([string]$PlanSection) { return [bool]($PlanSection -match '\*\*Crit[ée]rio que caiu:\*\*\s*C[1-9]\s*[—-]\s*\S') }
 
 # Commits da Correção: o citado em **Commit:** e todos cujo assunto começa com "F-<nnn>:" (retrabalho incluído).
 function Get-OwnCommits([string]$F, [string]$VerdictSection) {
@@ -128,7 +130,8 @@ try {
         if (-not $planIds.Count) { Add-Result 'correções' 'falhou' 'nenhuma seção ## F-<nnn>' }
         elseif ($missF.Count) { Add-Result 'correções' 'falhou' ("Correção do bloco sem mini-plano nem **Devolvida:** F-<nnn> — <motivo>: " + ($missF -join ', ')) }
         else { Add-Result 'correções' 'ok' ("$($planIds.Count) mini-plano(s)" + $(if ($devol.Count) { "; devolvida(s): $($devol -join ', ')" } else { '' })) }
-        $iss = @(); $promo = @()
+        $iss = @(); $promo = @(); $measures = @()
+        $qctx = Get-QmContext $Root
         foreach ($F in $planIds) {
             $ps = Get-FSection $plan ('^##\s+' + $F + '\b')
             $nl = @($ps -split "`r?`n").Count + 1
@@ -137,7 +140,7 @@ try {
             $absent = @(5, 6, 7, 8 | Where-Object { -not $el -or $el -notmatch ('(?m)^\s*-\s*C' + $_ + '\s+(' + $Check + '|' + $Cross + ')\s*·\s*\S') })
             if ($absent.Count) { $iss += "${F}: sem a linha de " + (($absent | ForEach-Object { "C$_" }) -join ', ') + " (✔|✘ · evidência)" }
             if (Test-Promoted $ps) { $promo += $F; continue }
-            $crossed = @(Get-Criteria $el @(5, 6, 7, 8) | Where-Object { $_ -match $Cross })
+            $crossed = @(Get-Criteria $el @(5, 6, 7, 8, 9) | Where-Object { $_ -match $Cross })   # v3.69.1: C9 ✘ também pede a promoção
             if ($crossed.Count) { $iss += "${F}: $($crossed -join ', ') sem **Critério que caiu:** C<n> — <motivo> (regra 10)" }
             $prod = @(Get-ProductionPaths $ps); $tst = @(Get-PathsOf $ps 'teste')
             if (-not $prod.Count) { $iss += "${F}: ### Arquivos sem - produção: (regra 5)" }
@@ -154,8 +157,14 @@ try {
             $pa = Get-FSection $ps '^###\s+Passos'
             $np = if ($pa) { @([regex]::Matches($pa, '(?m)^\s*\d+\.\s')).Count } else { 0 }
             if ($np -lt 2 -or $np -gt 5) { $iss += "${F}: $np passo(s) (regra 7: de 2 a 5)" }
+            # v3.69.1 (C9, plano v3.69 §5.5): arquivo de produção acima do limite de linhas — a Correção declara que não o piora,
+            # ou não é Correção (✘ e a promoção pela §Promoção).
+            $over9 = @($prod | ForEach-Object { Get-QmFileFacts $Root $qctx $_ } | Where-Object { $_.Exists -and $_.Over })
+            foreach ($o in $over9) { $measures += "${F}: $($o.Path) $($o.Loc) × $($o.Limit) linhas$(if ($o.Cap) { " (régua $($o.Cap))" })$(if ($o.Dt) { " · $($o.Dt)" })" }
+            if ($over9.Count -and (-not $el -or $el -notmatch ('(?m)^\s*-\s*C9\s+(' + $Check + '|' + $Cross + ')\s*·\s*\S'))) { $iss += "${F}: $(($over9 | ForEach-Object { "$($_.Path) ($($_.Loc) linhas)" }) -join ', ') acima de $($qctx.Limits.fileLoc) linhas sem a linha C9 — '- C9 ✔ · <arquivo> <n> linhas × limite: a Correção não aumenta' ou ✘ com **Critério que caiu:** C9 (regra 3)" }
         }
         if ($iss.Count) { Add-Result 'mini-planos' 'falhou' ($iss -join '; ') } else { Add-Result 'mini-planos' 'ok' ("C5–C8, arquivos, teste de regressão, mutação e passos em cada F-ID" + $(if ($promo.Count) { "; promovida(s): $($promo -join ', ')" } else { '' })) }
+        Add-Result 'medidas' $(if ($measures.Count) { 'ok' } else { 'n-a' }) $(if ($measures.Count) { "acima do limite (C9): $($measures -join '; ')" } else { "nenhum arquivo de produção acima de $($qctx.Limits.fileLoc) linhas" })
         if ($plan -notmatch '(?m)^##\s+Verifica[çc][ãa]o do bloco') { Add-Result 'verificação' 'falhou' 'sem ## Verificação do bloco (regra 9: comandos citados do developer/context.md)' } else { Add-Result 'verificação' 'ok' '## Verificação do bloco presente' }
         if ($tetoIss.Count) { Add-Result 'teto' 'falhou' ($tetoIss -join '; ') } else { Add-Result 'teto' 'ok' "dentro do teto ($cap Correções, N=$N, 2N=$(2 * $N))" }
         Write-Results "C4 · $Block · -PlanOnly"
@@ -191,7 +200,8 @@ try {
 
     $noClose = @{}   # F-ID -> motivos
     function Block-F([string]$F, [string]$Why) { if (-not $noClose.ContainsKey($F)) { $noClose[$F] = @() }; $noClose[$F] += $Why }
-    $it = @{ 1 = @(); 2 = @(); 3 = @(); 4 = @(); 5 = @(); 10 = @() }
+    $it = @{ 1 = @(); 2 = @(); 3 = @(); 4 = @(); 5 = @(); 10 = @(); 11 = @() }
+    $qctx = Get-QmContext $Root   # v3.69.1: a régua (item 11)
     $candidates = @()
 
     foreach ($F in $fids) {
@@ -205,9 +215,9 @@ try {
         if ($rec.Estado -match '(?i)promovida') {
             $why = @()
             if (Test-Placeholder $rec.Promovida) { $why += '"Promovida para" vazio' }
-            if (-not ($ps -match '\*\*Crit[ée]rio que caiu:\*\*\s*C[1-8]\s*[—-]\s*\S')) { $why += 'plano sem "Critério que caiu"' }
+            if (-not ($ps -match '\*\*Crit[ée]rio que caiu:\*\*\s*C[1-9]\s*[—-]\s*\S')) { $why += 'plano sem "Critério que caiu"' }
             $dest = Get-FSection $card '^##\s+Destino'
-            if (-not ($dest -match '\*\*Crit[ée]rio que caiu:\*\*\s*C[1-8]\s*[—-]\s*\S')) { $why += 'ficha sem "Critério que caiu"' }
+            if (-not ($dest -match '\*\*Crit[ée]rio que caiu:\*\*\s*C[1-9]\s*[—-]\s*\S')) { $why += 'ficha sem "Critério que caiu"' }
             if ($why.Count) { $it[10] += "$F (" + ($why -join ', ') + ')'; Block-F $F 'item 10' }
             continue
         }
@@ -268,13 +278,25 @@ try {
             if ($extra.Count) { $why += 'commit(s) da Correção tocam fora do plano: ' + ($extra -join ', ') }
         }
         if ($why.Count) { $it[5] += "$F (" + ($why -join ', ') + ')'; Block-F $F 'item 5' }
+        # 11 · a régua (v3.69.1, C9): com régua gravada, arquivo de produção acima do limite não cresce na Correção
+        if ($qctx.Base) { foreach ($o in @($prod | ForEach-Object { Get-QmFileFacts $Root $qctx $_ } | Where-Object { $_.Exists -and $_.Over -and $_.Loc -gt $_.Cap })) { $it[11] += "$F ($($o.Path): $($o.Loc) linhas, $(if ($o.Cap) { "régua $($o.Cap)" } else { "passou de $($o.Limit)" }) — não é Correção: promoção por C9)"; Block-F $F 'item 11' } }
     }
 
-    $labels = @{ 1 = 'R33/1 C1–C8'; 2 = 'R33/2 reprodução'; 3 = 'R33/3 antes/depois'; 4 = 'R33/4 veredito'; 5 = 'R33/5 arquivos'; 10 = 'R33/10 promoção' }
+    $labels = @{ 1 = 'R33/1 C1–C8'; 2 = 'R33/2 reprodução'; 3 = 'R33/3 antes/depois'; 4 = 'R33/4 veredito'; 5 = 'R33/5 arquivos'; 10 = 'R33/10 promoção'; 11 = 'R33/11 régua' }
     foreach ($k in 4, 1, 2, 3, 5) {
         if ($it[$k].Count) { Add-Result $labels[$k] 'falhou' ($it[$k] -join '; ') }
         elseif ($candidates.Count) { Add-Result $labels[$k] 'ok' ($candidates -join ', ') }
         else { Add-Result $labels[$k] 'n-a' 'nenhuma F-ID com veredito ✅' }
+    }
+    # 11 · a régua (v3.69.1): a Correção que piora arquivo acima do limite não fecha; a que fecha e deixou o arquivo melhor
+    # que a régua grava o número novo (só o script escreve a régua; ela só desce aqui).
+    if ($it[11].Count) { Add-Result $labels[11] 'falhou' ($it[11] -join '; ') }
+    elseif (-not $qctx.Base) { Add-Result $labels[11] 'n-a' 'sem régua (.team-project/quality/baseline.json): o portão do sprint mede' }
+    elseif (-not $candidates.Count) { Add-Result $labels[11] 'n-a' 'nenhuma F-ID com veredito ✅' }
+    else {
+        $closing = @($candidates | Where-Object { -not $noClose.ContainsKey($_) })
+        $imp = @(); if ($closing.Count) { $imp = @(Update-QmBaselineImproved $Root @($closing | ForEach-Object { Get-ProductionPaths (Get-FSection $plan ('^##\s+' + $_ + '\b')) }) "fechamento do fix $Block") }
+        Add-Result $labels[11] 'ok' ("nenhum arquivo acima do limite cresceu ($($candidates -join ', '))" + $(if ($imp.Count) { "; régua atualizada: $($imp -join '; ')" } else { '' }))
     }
     if ($tetoIss.Count) { Add-Result 'R33/6 teto' 'falhou' ($tetoIss -join '; ') } else { Add-Result 'R33/6 teto' 'ok' "dentro do teto ($cap Correções, N=$N)" }
 
