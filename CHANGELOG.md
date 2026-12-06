@@ -13,6 +13,23 @@
 
 ---
 
+## v3.69.1 — 2026-12-05
+**Branch:** `feat/v3.69.1` a partir de `develop` (`fb76e10`, com a v3.69.0) · **Origem:** pedido do stakeholder (05/12): "vire para develop e faça o pull e pode começar branch seguinte" · **Processo:** v3.69 (addendum v3.69.1) · **Plano:** [melhorias/plano-v3.69.0-regua-de-qualidade.md](melhorias/plano-v3.69.0-regua-de-qualidade.md) §5.2–§5.5 e §7 (segunda de quatro entregas)
+
+**O caso.** A v3.69.0 media só no portão, com o código pronto. O Arquiteto planejava sem ver o tamanho dos arquivos, o dev fechava a Task sem a régua e a Correção do fix podia fazer crescer um arquivo que já estava acima do limite.
+
+- **Recorte da ficha** (`quality-phases.ps1`, novo; `run.ps1`, `external-plan.ps1`): a seção **Medidas — régua de qualidade** traz, para cada arquivo, linhas × limite, maior complexidade, módulo, dependências do módulo e débito, mais as saídas da regra 38 e a pasta de cada módulo.
+- **Plano** (`plan.ps1`; modelo do plano, regras 8, 10, 36 e 38 nova): a linha `régua` reprova arquivo acima do limite sem `split:`, `split-by: T-<nnn>` (no Depende de) ou `debt: DT-<nnn>` (exceção da régua ou linha do Product Backlog), e `new:` fora da pasta de módulo definitivo. A linha `responsabilidade` reprova `new:` sem `· responsabilidade:` e nome parecido com uma peça do inventário sem o porquê. A linha `passos` reprova passo sem `**Anel:**` ou sem `**Standard aplicável:**`. Sprint com o ③ antes da v3.69.1 e trilha leve: n-a.
+- **Inventário** (`inventory.ps1`, novo): `.team-project/architect/inventory.md` com as peças por módulo; `-Name` lista as parecidas.
+- **Task** (`verify.ps1`, `close.ps1`): o verify full verde mede os arquivos de produção do plano contra a régua e grava `quality.json` (reaproveitado na mesma árvore, régua e lista). O R7-qualidade não fecha com violação medida no diff; regra sem medida fica para o portão; régua em aviso vira aviso; plano sem produção é n-a.
+- **Fix** (`fix.ps1`; `fix-plan.md`, `fix-run.md`): C9 no `-PlanOnly` (arquivo acima do limite pede a linha `- C9 ✔ · …`), item 11 no fechamento (passou da régua → promoção) e a régua que desce para o arquivo que diminuiu; a frente 4 do QA roda a Q29 nos arquivos da F-ID.
+- **QA** (`gate.ps1`; README e `sprint-validation.md`): o prompt da rodada 1 leva o `growth.md` (quando existe) e o julgamento da responsabilidade, de §4.8 e de §4.1.
+- **Documentos:** `standards/quality-measure.md` §7 (a régua por fase), `breakdown.md` regra 11, `external-plan.md` (`[régua]`, `[responsabilidade]`, `[passos]`), README do dev (R7-qualidade), `artifact-ownership.md` (inventário) e `sprint-run.md`.
+- **Testes:** 18 casos de conferência novos: recorte com as medidas; sete do `plan.ps1`; a régua que desce; verify e close com violação, régua gravada, crescimento e plano só de teste; C9 sem e com a linha.
+
+**Como verificar:** num plano com `**Arquivos tocados:**` citando um arquivo de produção acima de 300 linhas, `plan.ps1 -Plan <plano>` imprime `| régua | falhou` até a §2a ter `split:`, `split-by:` ou `debt:`; o `verify.ps1 -Mode full` imprime a linha `qualidade (…)` e o `close.ps1` mostra `R7-qualidade`.
+
+---
 ## v3.69.0 — 2026-12-05
 **Branch:** `feat/v3.69.0` a partir de `develop` (`032e2ef`, com a v3.68.2) · **Origem:** pedido do stakeholder (05/12): "Esses padrões de qualidade e de validação de crescimento da aplicação [...] precisam ser validados independente da técnologia de construção", com as decisões em formulário do mesmo dia · **Processo:** v3.69 · **Plano:** [melhorias/plano-v3.69.0-regua-de-qualidade.md](melhorias/plano-v3.69.0-regua-de-qualidade.md) (primeira de quatro entregas)
 

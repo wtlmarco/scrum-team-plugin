@@ -2,7 +2,7 @@
 # Uso: powershell -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/checks/close.ps1" -Task T-041 [-Post] [-Root <projeto>]
 #   sem -Post: antes de o SM gravar o fechamento (R24 fica n-a); com -Post: depois da linha → ✅.
 # Saída: tabela regra · resultado (ok / falhou / n-a) · linha decisiva — é a evidência da conferência (R7).
-# Exit 1 só se R7, R7-verify (com guards.json → verify), R7-mutação, R7-margem (v3.54), R7-aceite ou R12 falharem (o close não acontece) · exit 2 = erro de uso ou de leitura · senão 0.
+# Exit 1 só se R7, R7-verify (com guards.json → verify), R7-mutação, R7-margem (v3.54), R7-aceite, R7-qualidade (v3.69.1) ou R12 falharem (o close não acontece) · exit 2 = erro de uso ou de leitura · senão 0.
 # v3.51 (A3): sem evidence/<T-ID>.md do QA, a Task fecha pela evidência do DEV (delivery/<T-ID>.md + verify + mutação + accept
 # dos cenários da Task no alvo, R7-aceite); o QA é o portão do sprint. Com evidence/ do QA, vale a regra de antes.
 
@@ -19,6 +19,8 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 . (Join-Path $PSScriptRoot '..\..\hooks\test-files.ps1')   # v3.54.1: Test-MountingSpec (margem stub), a mesma da G9
+. (Join-Path $PSScriptRoot 'quality-lib.ps1')               # v3.69.1: R7-qualidade (a régua no diff da Task)
+. (Join-Path $PSScriptRoot 'quality-phases.ps1')
 
 try {
     $tp = Join-Path $Root '.team-project'
@@ -80,7 +82,7 @@ try {
             else { Add-Result 'R7' 'ok' ("Task do SDD aplicada na consolidação (commit $([string]$dcj.commit)): " + ((@($cp.Arch) + @($cp.Req)) -join ', ')) }
         }
         Add-Result 'R12' 'ok' 'a Task do SDD é a própria atualização dos documentos vivos (R12, A5)'
-        foreach ($r in 'R7-verify', 'R7-mutação', 'R7-aceite', 'R30') { Add-Result $r 'n-a' 'Task do SDD (Trilha sdd): documentação, sem código nem cenário' }
+        foreach ($r in 'R7-verify', 'R7-mutação', 'R7-aceite', 'R7-qualidade', 'R30') { Add-Result $r 'n-a' 'Task do SDD (Trilha sdd): documentação, sem código nem cenário' }
     }
 
     if (-not $sddMode) {
@@ -295,6 +297,26 @@ try {
             if ($miss.Count -or $notOk.Count) { Add-Result 'R7-mutação' 'falhou' ((@($(if ($miss.Count) { 'sem execução: ' + ($miss -join ', ') }), $(if ($notOk.Count) { 'não pegas: ' + ($notOk -join ', ') })) | Where-Object { $_ }) -join '; ') }
             else { Add-Result 'R7-mutação' 'ok' ("$($planMuts.Count) mutação(ões) pegas pelo teste (" + ($planMuts -join ', ') + ") em $($vm2.at)") }
         }
+    }
+
+    # ---------- R7-qualidade (v3.69.1): a régua no diff da Task ----------
+    # O verify full verde grava a medida dos arquivos de produção da Task (verify/<seg>/<ID>/quality.json) contra os limites
+    # e a régua (Q25–Q29). Violação nova, arquivo acima do limite que cresceu ou ciclo novo: a Task não fecha. "Sem medida"
+    # (regra sem ferramenta, sem §Módulos) é do portão do sprint, não da Task; régua em aviso só avisa.
+    $prodQ = if ($plan) { @(Get-PlanScope $plan | Where-Object { Test-QmProdCode $Root $_ }) } else { @() }
+    if (-not $plan) { Add-Result 'R7-qualidade' 'n-a' 'sem plano (R8)' }
+    elseif (Test-QmSprintBefore $Root $n) { Add-Result 'R7-qualidade' 'n-a' "sprint com o ③ aprovado antes da v3.69.1 ($script:QmPhasesSince): a régua vale no portão" }
+    elseif (-not $prodQ.Count) { Add-Result 'R7-qualidade' 'n-a' 'a Task não muda código de produção (só teste, documentação ou configuração — decisão 4 do plano v3.69)' }
+    elseif (-not $hasVerify) { Add-Result 'R7-qualidade' 'n-a' 'guards.json sem "verify" — a régua fica com o portão do sprint' }
+    elseif ($r7vWaived) { Add-Result 'R7-qualidade' 'n-a' 'o plano dispensa o verify full — a régua fica com o portão do sprint' }
+    else {
+        $qjp = Join-Path (Get-VerifyDir $Root $Task) 'quality.json'; $qj = $null
+        if (Test-Path -LiteralPath $qjp) { try { $qj = Read-Text $qjp | ConvertFrom-Json } catch { } }
+        if ($null -eq $qj) { Add-Result 'R7-qualidade' 'falhou' "sem a medida da Task ($((Get-VerifyDir $Root $Task).Substring($Root.Length + 1) -replace '\\', '/')/quality.json) — o verify full verde a grava: rode verify.ps1 -Mode full" }
+        elseif ($vfull -and [string]$qj.tree -ne [string]$vfull.tree) { Add-Result 'R7-qualidade' 'falhou' "medida de outra árvore que a do verify full ($($qj.at)) — rode verify.ps1 -Mode full de novo" }
+        elseif ($qj.error -and -not @($qj.violations).Count) { Add-Result 'R7-qualidade' 'falhou' "a medida da Task não terminou: $($qj.error) — rode verify.ps1 -Mode full de novo; ferramenta de quality.measure quebrada é do Arquiteto" }
+        elseif (@($qj.violations).Count) { Add-Result 'R7-qualidade' 'falhou' ("violação da régua no diff ($($qj.enforcement)): " + ((@($qj.violations) | Select-Object -First 5) -join ' · ') + $(if (@($qj.violations).Count -gt 5) { " · e mais $(@($qj.violations).Count - 5)" } else { '' }) + " — o dev corrige dentro do plano; dividir peça que o plano não previa é 🔺 GAP ao Arquiteto; afrouxar limite, suprimir regra ou mexer na régua nunca é do dev (§4.9)") }
+        else { Add-Result 'R7-qualidade' 'ok' ("medida de $($qj.at): $(@($qj.files).Count) arquivo(s) de produção, nenhuma violação" + $(if (@($qj.warnings).Count) { "; aviso ($($qj.enforcementWhy)): " + ((@($qj.warnings) | Select-Object -First 2) -join ' · ') } else { '' }) + $(if (@($qj.unmeasured).Count) { "; sem medida: $(@($qj.unmeasured) -join ', ') (portão)" } else { '' })) }
     }
 
     # ---------- R7 · margem do dev (v3.54): o ajuste sem 🔺 GAP só vale com as travas automáticas ----------
@@ -695,7 +717,7 @@ try {
     foreach ($r in 'R2', 'R6', 'R9', 'R21', 'R32') { Add-Result $r 'n-a' $(if ($r -eq 'R21') { 'aceite é da Review — conferido por C2' } else { 'julgamento' }) }
 
     Write-Results "C1 · close $Task · sprint $n$(if ($Post) { ' · -Post' })"
-    $blocking = @($script:Results | Where-Object { $_.Regra -in 'R7', 'R7-verify', 'R7-mutação', 'R7-margem', 'R7-aceite', 'R12' -and $_.Resultado -eq 'falhou' })
+    $blocking = @($script:Results | Where-Object { $_.Regra -in 'R7', 'R7-verify', 'R7-mutação', 'R7-margem', 'R7-aceite', 'R7-qualidade', 'R12' -and $_.Resultado -eq 'falhou' })
     if ($blocking.Count) { [Console]::Out.WriteLine(''); [Console]::Out.WriteLine('**Não fecha:** ' + (($blocking | ForEach-Object { $_.Regra }) -join ' e ') + ' falhou.'); exit 1 }
     if ($Apply) {
         $utf8 = New-Object System.Text.UTF8Encoding($false)

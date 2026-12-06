@@ -102,6 +102,8 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\hooks\common.ps1')   # v3.55.0 (B1): Test-GlobMatch, o mesmo casamento de glob dos hooks (protectedPaths)
 . (Join-Path $PSScriptRoot 'lib.ps1')
+. (Join-Path $PSScriptRoot 'quality-lib.ps1')      # v3.69.1: a medida da Task no full (régua de qualidade)
+. (Join-Path $PSScriptRoot 'quality-phases.ps1')
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 function Get-Commands($Verify, [string]$Key) {
@@ -1165,11 +1167,36 @@ try {
 
     $bad = @($results | Where-Object { [int]$_.exit -ne 0 })
     $envBad = @($results | Where-Object { $_.environment })
+    # v3.69.1 (régua de qualidade, plano §5.3): full verde → a medida da Task (só com código de produção na lista do plano,
+    # decisão 4) contra os limites e a régua, em quality.json ao lado do result.json. Não muda o exit do verify: quem
+    # reprova é o close (R7-qualidade). Mesma árvore com medida boa: reaproveitada.
+    $qmLines = @()
+    if ($Mode -eq 'full' -and -not $bad.Count -and $tree) {
+        $qjp = Join-Path $dir 'quality.json'
+        $qjOld = $null; if (Test-Path -LiteralPath $qjp) { try { $qjOld = Read-Text $qjp | ConvertFrom-Json } catch { } }
+        try {
+            $baseAt = [string](Get-QmProp (Read-QmBaseline $Root) 'at')
+            $scopeQ = if ($planFile -and (Test-Path -LiteralPath $planFile -PathType Leaf)) { @(Get-PlanScope (Read-Text $planFile)) } else { @() }
+            $prodKey = (@($scopeQ | ForEach-Object { ConvertTo-QmPath $_ } | Where-Object { Test-QmProdCode $Root $_ } | Sort-Object -Unique) -join '|')
+            # mesma árvore, mesma régua e a mesma lista de produção do plano: a medida vale
+            if ($qjOld -and [string]$qjOld.tree -eq $tree -and -not $qjOld.error -and [string]$qjOld.base -eq $baseAt -and ((@($qjOld.files) | Sort-Object -Unique) -join '|') -eq $prodKey) { $qm = $qjOld; $qmLines += "qualidade: medida de $($qm.at) reaproveitada (mesma árvore)" }
+            else { $qm = Invoke-QmTaskMeasure $Root $dir $scopeQ $tree $script:timeoutMinutes $verify.env }
+            if (-not $qm.applies) { $qmLines += "qualidade: n-a — $($qm.why)" }
+            else {
+                $qmLines += "qualidade ($(@($qm.files).Count) arquivo(s) de produção da Task, régua: $($qm.enforcement)): " + $(if (@($qm.violations).Count) { "$(@($qm.violations).Count) violação(ões) — o close não fecha (R7-qualidade): corrija dentro do plano; mudança de desenho é 🔺 GAP; afrouxar limite ou mexer na régua nunca é do dev" } else { 'nenhuma violação no diff' })
+                foreach ($v in @($qm.violations | Select-Object -First 8)) { $qmLines += "  $v" }
+                foreach ($w in @($qm.warnings | Select-Object -First 4)) { $qmLines += "  aviso $w" }
+                if (@($qm.unmeasured).Count) { $qmLines += "  sem medida: $(@($qm.unmeasured) -join ', ') — fica com o portão do sprint (standards/quality-measure.md §5)" }
+                if ($qm.error) { $qmLines += "  ferramenta: $($qm.error)" }
+            }
+        } catch { $qmLines += "qualidade: a medida da Task não rodou — $($_.Exception.Message)"; [System.IO.File]::WriteAllText($qjp, ([ordered]@{ at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); tree = $tree; applies = $true; error = $_.Exception.Message } | ConvertTo-Json), $utf8) }
+    }
     [Console]::Out.WriteLine("verify $Mode $Task · árvore $($tree.Substring(0, 12)) · " + $(if ($envBad.Count) { "FALHA DE AMBIENTE em $($envBad.Count) comando(s)" } elseif ($bad.Count) { "$($bad.Count) comando(s) com falha" } else { 'tudo exit 0' }) + " · $($resPath.Substring($Root.Length + 1) -replace '\\', '/')")
     foreach ($r in $results) { [Console]::Out.WriteLine("  $($r.key): exit $($r.exit) · $($r.seconds) s · $(@($r.decisive) | Select-Object -Last 1) · log $($r.log) ($($r.lines) linhas)$(if ($r.Contains('reused')) { " · reaproveitado da rodada de $($r['reused']) (mesma árvore)" })") }
     if ($skipped.Count) { [Console]::Out.WriteLine("  não rodou: $($skipped -join ', ') — $((& $shortFailed) -join ', ') falhou antes; a suíte rodada assim seria descartada. Corrija e rode o full de novo.") }
     if ($reused.Count) { [Console]::Out.WriteLine("  mesma árvore do full de $([string]$prev.full.at): $($reused -join ', ') reaproveitado(s), sem rodar de novo (-Fresh roda tudo)") }
     foreach ($r in $envBad) { [Console]::Out.WriteLine("  ambiente ($($r.key)): $($r.environment)") }
+    foreach ($l in $qmLines) { [Console]::Out.WriteLine("  $l") }
     # v3.53.6 (item 4): cada id ausente (com o cenário e o .scn) e cada controle sem id (arquivo:linha).
     foreach ($l in @($tidLines | Select-Object -First 40)) { [Console]::Out.WriteLine("    $l") }
     if ($tidLines.Count -gt 40) { [Console]::Out.WriteLine("    … e mais $($tidLines.Count - 40) no log testids") }

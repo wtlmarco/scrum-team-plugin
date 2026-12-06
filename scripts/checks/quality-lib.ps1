@@ -280,7 +280,7 @@ function Get-QmScanEdges([string]$Root, [string[]]$Files, $Q) {
 # ---------------- ferramentas da stack ----------------
 
 # Roda UMA entrada de quality.measure e lê a saída pelo conversor do formato: @{ Rec; Part; Env }.
-function Invoke-QmTool([string]$Root, [string]$Dir, $Entry, [int]$Idx, [double]$LimitMin, $EnvExtra) {
+function Invoke-QmTool([string]$Root, [string]$Dir, $Entry, [int]$Idx, [double]$LimitMin, $EnvExtra, [string]$FilesArg = '') {
     $tool = ([string](Get-QmProp $Entry 'tool')).Trim().ToLowerInvariant(); $cmd = [string](Get-QmProp $Entry 'command')
     $name = if ($Idx -gt 1) { "$tool$Idx" } else { $tool }
     $rec = [ordered]@{ tool = $tool; exit = $null; log = ''; out = ''; read = $false; error = '' }
@@ -294,7 +294,8 @@ function Invoke-QmTool([string]$Root, [string]$Dir, $Entry, [int]$Idx, [double]$
     if (Test-Path -LiteralPath $dirFull) { Remove-Item -LiteralPath $dirFull -Recurse -Force -ErrorAction SilentlyContinue }
     New-Item -ItemType Directory -Force $dirFull | Out-Null
     Remove-Item -LiteralPath (Join-Path $Root $outRel) -Force -ErrorAction SilentlyContinue
-    $r = Invoke-ProjectCommand $Root "measure-$name" ($cmd.Replace('{out}', $outRel).Replace('{dir}', $dirRel)) (Join-Path $Root "$relDir/measure/$name.log") $LimitMin $EnvExtra
+    # v3.69.1: {files} — a lista da Task (verify full) ou as sourceRoots (portão), para a ferramenta que aceita arquivos.
+    $r = Invoke-ProjectCommand $Root "measure-$name" ($cmd.Replace('{out}', $outRel).Replace('{dir}', $dirRel).Replace('{files}', $FilesArg))(Join-Path $Root "$relDir/measure/$name.log") $LimitMin $EnvExtra
     $rec.exit = [int]$r.exit; $rec.log = [string]$r.log; $rec.out = $outRel
     if ($r.environment) { $rec.error = [string]$r.environment; return @{ Rec = $rec; Part = $null; Env = [string]$r.environment } }
     $part = $null
@@ -306,8 +307,10 @@ function Invoke-QmTool([string]$Root, [string]$Dir, $Entry, [int]$Idx, [double]$
 function ConvertTo-QmLoc($L) { return [pscustomobject]@{ path = (ConvertTo-QmRel ([string](Get-QmProp $L 'path'))); start = [int](Get-QmProp $L 'start'); end = [int](Get-QmProp $L 'end') } }
 
 # A medida inteira, gravada em <Dir>/measure.json: @{ Path; Env (falhas de ambiente das ferramentas) }.
-function Invoke-QmMeasure([string]$Root, [string]$Dir, $G, $Q, [double]$LimitMin, $EnvExtra) {
+function Invoke-QmMeasure([string]$Root, [string]$Dir, $G, $Q, [double]$LimitMin, $EnvExtra, [string[]]$Files = @()) {
     Set-QmRoot $Root
+    $qr0 = QmArr (Get-QmProp $Q 'sourceRoots'); $gr0 = QmArr (Get-QmProp $G 'sourceRoots')
+    $filesArg = ((@(if ($Files.Count) { $Files } elseif ($qr0.Count) { $qr0 } elseif ($gr0.Count) { $gr0 } else { 'src' }) | ForEach-Object { $s = ([string]$_ -replace '\\', '/'); if ($s -match '\s') { "`"$s`"" } else { $s } }) -join ' ')
     $lim = Get-QmLimits $Q
     $doc = Find-QmArchitectureDoc $Root $Q
     $docText = if ($doc) { Read-Text (Join-Path $Root $doc) } else { '' }
@@ -324,7 +327,7 @@ function Invoke-QmMeasure([string]$Root, [string]$Dir, $G, $Q, [double]$LimitMin
     $i = 0
     foreach ($e in (QmArr (Get-QmProp $Q 'measure'))) {
         $i++
-        $res = Invoke-QmTool $Root $Dir $e $i $LimitMin $EnvExtra
+        $res = Invoke-QmTool $Root $Dir $e $i $LimitMin $EnvExtra $filesArg
         $tools += $res.Rec; if ($res.Env) { $envF += "measure-$($res.Rec.tool): $($res.Env)" }
         $p = $res.Part; if (-not $p) { continue }
         $t = $res.Rec.tool

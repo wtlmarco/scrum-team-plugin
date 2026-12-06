@@ -47,6 +47,7 @@ Salvo em `.team-project/sprints/<n>/validation.md`. É o **portão de validaçã
 | Q8 duplicação | | |
 | Q9 TODO com ID | | |
 | Q17 supressão justificada | | |
+| Q25–Q29 a régua (tamanho, módulos, ciclos, clones, crescimento) — `growth.md` | | <o que escapou às Tasks: duplicação entre Tasks, módulo que cresceu somando várias> |
 
 ## 3. Qualidade de código — julgamento
 
@@ -55,6 +56,8 @@ O que a ferramenta não mede, com `arquivo:linha` e a seção de `standards/` qu
 | Frente | Resultado | Achados |
 |---|---|---|
 | SOLID e responsabilidade única | ✅ / ⚠️ / ❌ | |
+| Peça nova × a frase `· responsabilidade:` do `new:` na §2a do plano (v3.69.1) | | |
+| Substituição e segregação de interface (§4.8) | | |
 | Clean code (nomes, funções, corpo — §4.1 a §4.3) | | |
 | Aderência à arquitetura do SDD e aos planos (diff × **Arquivos tocados:**) | | |
 | Padrões de escrita da tecnologia | | |
