@@ -36,7 +36,7 @@
 "targets": { "web": { "url": "http://localhost:4200", "start": "npx ng serve --configuration production", "startTimeoutSec": 240 } }
 ```
 
-**`measure` (v3.69.0 — [`quality-measure.md`](../../quality-measure.md)):** como no perfil React (RE-Q2) — ESLint com os limites em 0 para listar toda função, dependency-cruiser para as arestas e jscpd para os clones; o plugin aplica os limites de §4.4 e a régua. Sem o dependency-cruiser, a varredura de import do plugin lê os `import … from` (os atalhos do `tsconfig` vão em `quality.imports.aliases`, ex.: `{ "@app/": "src/app/" }`). Os módulos vêm da seção **Módulos** do SDD técnico (`03`).
+**`measure` (v3.69.0 — [`quality-measure.md`](../../quality-measure.md)):** como no perfil React (RE-Q2) — ESLint com os limites em 0 para listar toda função, dependency-cruiser para as arestas e jscpd para os clones; o plugin aplica os limites de §4.4 e a régua. Sem o dependency-cruiser, a varredura de import do plugin lê os `import … from` (os atalhos do `tsconfig` vão em `quality.imports.aliases`, ex.: `{ "@app/": "src/app/" }`). Os módulos vêm da seção **Módulos** do SDD técnico (`03`). App numa subpasta (ex.: `source/`, com o `package.json` lá dentro): `"dir": "source"` em cada entrada (v3.69.5) — o comando roda na pasta, sem `Set-Location`, e os caminhos da saída casam com os da medida.
 
 Com Karma no lugar do Jest: `"focused": "npx ng test --watch=false --browsers=ChromeHeadless --include {tests}"` — sem `--watch=false` o comando nunca termina.
 

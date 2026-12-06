@@ -13,6 +13,19 @@
 
 ---
 
+## v3.69.5 — 2026-12-06
+**Branch:** `feat/v3.69.5` a partir de `develop` (`9ed6cc2`, com a v3.69.4) · **Origem:** pedido do stakeholder (06/12): "faça a v3.69.5 com a chave dir", depois de ver como aplicar a régua num projeto com o app em `source/` · **Processo:** v3.69 (addendum v3.69.5)
+
+**O caso.** O projeto com o app numa subpasta (`source/`, com o `package.json` lá dentro) precisava de `Set-Location source;` e de `../{out}` em cada comando da medida. A ferramenta que grava caminho relativo à pasta onde rodou (dependency-cruiser, jscpd) tinha as arestas e os clones descartados sem aviso, porque os caminhos não casavam com os da medida.
+
+- **Chave `dir`** em cada entrada de `quality.measure` (`quality-lib.ps1`): o comando roda dentro da pasta, `{out}` e `{dir}` vão absolutos e `{files}` perde o prefixo da pasta. O caminho relativo da saída ganha o prefixo, só quando o arquivo existe na medida. Pasta fora do projeto (`..`, absoluta, inexistente) é falha da medida.
+- **Documentos:** `standards/quality-measure.md` §3, o exemplo de `guards.json` e o perfil Angular.
+- **Testes:** 1 caso de conferência novo: arestas e clones prefixados, `{files}` sem o prefixo e `dir` fora do projeto recusado.
+
+**Como verificar:** com `{ "tool": "depcruise", "dir": "source", "command": "npx depcruise src -T json -f {out}" }`, `quality.ps1 -Id S1 -Measure` mostra `arestas por depcruise` na Q26 com os arquivos `source/src/…`.
+
+---
+
 ## v3.69.4 — 2026-12-06
 **Branch:** `fix/v3.69.4` a partir de `develop` (`acee28c`, com a v3.69.3) · **Origem:** garden S8, T-111 (06/12): o sprint parado, com o pedido "por que ainda trava, se a v3.68.0 trata isso" · **Processo:** sem mudança
 

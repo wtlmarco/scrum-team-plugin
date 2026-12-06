@@ -320,7 +320,14 @@ function Get-QmScanEdges([string]$Root, [string[]]$Files, $Q) {
 function Invoke-QmTool([string]$Root, [string]$Dir, $Entry, [int]$Idx, [double]$LimitMin, $EnvExtra, [string]$FilesArg = '') {
     $tool = ([string](Get-QmProp $Entry 'tool')).Trim().ToLowerInvariant(); $cmd = [string](Get-QmProp $Entry 'command')
     $name = if ($Idx -gt 1) { "$tool$Idx" } else { $tool }
-    $rec = [ordered]@{ tool = $tool; exit = $null; log = ''; out = ''; read = $false; error = '' }
+    $rec = [ordered]@{ tool = $tool; exit = $null; log = ''; out = ''; read = $false; error = ''; dir = '' }
+    # v3.69.5: "dir" — a pasta do projeto onde a ferramenta roda (o app em source/, num monorepo). O comando roda lá dentro,
+    # {out} e {dir} vão absolutos, {files} sem o prefixo da pasta, e o caminho relativo que a ferramenta grava ganha o prefixo.
+    $wd = (([string](Get-QmProp $Entry 'dir')) -replace '\\', '/').Trim().Trim('/')
+    if ($wd) {
+        if ($wd -match '(^|/)\.\.(/|$)' -or $wd -match '^[A-Za-z]:' -or -not (Test-Path -LiteralPath (Join-Path $Root $wd) -PathType Container)) { $rec.error = "quality.measure '$tool': dir '$wd' não é uma pasta do projeto"; return @{ Rec = $rec; Part = $null; Env = '' } }
+        $rec.dir = $wd
+    }
     $conv = Join-Path $script:QmFormatsDir "$tool.ps1"
     $known = (@(Get-ChildItem -LiteralPath $script:QmFormatsDir -Filter '*.ps1' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.BaseName }) -join ', ')
     if (-not $tool -or -not (Test-Path -LiteralPath $conv)) { $rec.error = "conversor desconhecido '$tool' (o plugin lê: $known)"; return @{ Rec = $rec; Part = $null; Env = '' } }
@@ -332,7 +339,13 @@ function Invoke-QmTool([string]$Root, [string]$Dir, $Entry, [int]$Idx, [double]$
     New-Item -ItemType Directory -Force $dirFull | Out-Null
     Remove-Item -LiteralPath (Join-Path $Root $outRel) -Force -ErrorAction SilentlyContinue
     # v3.69.1: {files} — a lista da Task (verify full) ou as sourceRoots (portão), para a ferramenta que aceita arquivos.
-    $r = Invoke-ProjectCommand $Root "measure-$name" ($cmd.Replace('{out}', $outRel).Replace('{dir}', $dirRel).Replace('{files}', $FilesArg))(Join-Path $Root "$relDir/measure/$name.log") $LimitMin $EnvExtra
+    $cmdX = $cmd.Replace('{out}', $outRel).Replace('{dir}', $dirRel).Replace('{files}', $FilesArg)
+    if ($wd) {
+        $wdFull = (Join-Path $Root $wd)
+        $filesWd = (@($FilesArg -split ' ' | Where-Object { $_ } | ForEach-Object { $s = $_.Trim('"'); if ($s -eq $wd) { '.' } elseif ($s.StartsWith("$wd/")) { $s.Substring($wd.Length + 1) } else { $s } }) -join ' ')
+        $cmdX = "Set-Location -LiteralPath '$($wdFull -replace "'", "''")'; " + $cmd.Replace('{out}', (Join-Path $Root $outRel)).Replace('{dir}', $dirFull).Replace('{files}', $filesWd)
+    }
+    $r = Invoke-ProjectCommand $Root "measure-$name" $cmdX (Join-Path $Root "$relDir/measure/$name.log") $LimitMin $EnvExtra
     $rec.exit = [int]$r.exit; $rec.log = [string]$r.log; $rec.out = $outRel
     if ($r.environment) { $rec.error = [string]$r.environment; return @{ Rec = $rec; Part = $null; Env = [string]$r.environment } }
     $part = $null
@@ -341,7 +354,17 @@ function Invoke-QmTool([string]$Root, [string]$Dir, $Entry, [int]$Idx, [double]$
     return @{ Rec = $rec; Part = $part; Env = '' }
 }
 
-function ConvertTo-QmLoc($L) { return [pscustomobject]@{ path = (ConvertTo-QmRel ([string](Get-QmProp $L 'path'))); start = [int](Get-QmProp $L 'start'); end = [int](Get-QmProp $L 'end') } }
+function ConvertTo-QmLoc($L, [string]$Wd = '', $Known = $null) { return [pscustomobject]@{ path = (ConvertTo-QmToolPath ([string](Get-QmProp $L 'path')) $Wd $Known); start = [int](Get-QmProp $L 'start'); end = [int](Get-QmProp $L 'end') } }
+# v3.69.5: o caminho que a ferramenta gravou, relativo à raiz do projeto — o absoluto perde a raiz; o relativo de uma ferramenta
+# com "dir" ganha o prefixo da pasta (só quando o arquivo existe na medida, para não estragar o que já vinha da raiz).
+function ConvertTo-QmToolPath([string]$P, [string]$Wd, $Known) {
+    $rel = ConvertTo-QmRel $P
+    if (-not $Wd -or -not $rel -or $rel -match '^[A-Za-z]:/' -or $rel.StartsWith('/')) { return $rel }
+    if ($Known -and $Known.Contains($rel)) { return $rel }
+    $c = "$Wd/" + ($rel -replace '^\./', '')
+    if (-not $Known -or $Known.Contains($c)) { return $c }
+    return $rel
+}
 
 # A medida inteira, gravada em <Dir>/measure.json: @{ Path; Env (falhas de ambiente das ferramentas) }.
 function Invoke-QmMeasure([string]$Root, [string]$Dir, $G, $Q, [double]$LimitMin, $EnvExtra, [string[]]$Files = @()) {
@@ -367,17 +390,17 @@ function Invoke-QmMeasure([string]$Root, [string]$Dir, $G, $Q, [double]$LimitMin
         $res = Invoke-QmTool $Root $Dir $e $i $LimitMin $EnvExtra $filesArg
         $tools += $res.Rec; if ($res.Env) { $envF += "measure-$($res.Rec.tool): $($res.Env)" }
         $p = $res.Part; if (-not $p) { continue }
-        $t = $res.Rec.tool
+        $t = $res.Rec.tool; $wdT = [string]$res.Rec.dir
         $pf = Get-QmProp $p 'functions'
         if ($null -ne $pf) {
-            foreach ($x in (QmArr $pf)) { $rp = ConvertTo-QmRel ([string](Get-QmProp $x 'path')); if ($fobj.Contains($rp)) { $fobj[$rp].functions += [pscustomobject]@{ name = [string](Get-QmProp $x 'name'); line = [int](Get-QmProp $x 'line'); complexity = (Get-QmProp $x 'complexity'); loc = (Get-QmProp $x 'loc'); params = (Get-QmProp $x 'params') } } }
+            foreach ($x in (QmArr $pf)) { $rp = ConvertTo-QmToolPath ([string](Get-QmProp $x 'path')) $wdT $fobj; if ($fobj.Contains($rp)) { $fobj[$rp].functions += [pscustomobject]@{ name = [string](Get-QmProp $x 'name'); line = [int](Get-QmProp $x 'line'); complexity = (Get-QmProp $x 'complexity'); loc = (Get-QmProp $x 'loc'); params = (Get-QmProp $x 'params') } } }
             $src.functions = (@($src.functions, $t) | Where-Object { $_ }) -join '+'
         }
         $pe = Get-QmProp $p 'edges'
         if ($null -ne $pe) {
             if ($null -eq $edges) { $edges = New-Object System.Collections.ArrayList }
             foreach ($x in (QmArr $pe)) {
-                $a = ConvertTo-QmRel ([string](Get-QmProp $x 'from')); $b = ConvertTo-QmRel ([string](Get-QmProp $x 'to'))
+                $a = ConvertTo-QmToolPath ([string](Get-QmProp $x 'from')) $wdT $fobj; $b = ConvertTo-QmToolPath ([string](Get-QmProp $x 'to')) $wdT $fobj
                 # v3.69.3: a ponta com nome com ponto (jdeps: com.app.vendas.Pedido) resolve para o arquivo pelo caminho.
                 if (Get-QmProp $x 'dotted') {
                     if ($null -eq $pix) { $pix = Get-QmPathIndex $files }
@@ -391,7 +414,7 @@ function Invoke-QmMeasure([string]$Root, [string]$Dir, $G, $Q, [double]$LimitMin
         if ($null -ne $pc) {
             if ($null -eq $clones) { $clones = New-Object System.Collections.ArrayList }
             foreach ($x in (QmArr $pc)) {
-                $ca = ConvertTo-QmLoc (Get-QmProp $x 'a'); $cb = ConvertTo-QmLoc (Get-QmProp $x 'b')
+                $ca = ConvertTo-QmLoc (Get-QmProp $x 'a') $wdT $fobj; $cb = ConvertTo-QmLoc (Get-QmProp $x 'b') $wdT $fobj
                 if ($fobj.Contains($ca.path) -and $fobj.Contains($cb.path)) { [void]$clones.Add([pscustomobject]@{ lines = [int](Get-QmProp $x 'lines'); tokens = [int](Get-QmProp $x 'tokens'); a = $ca; b = $cb }) }
             }
             $src.clones = (@($src.clones, $t) | Where-Object { $_ }) -join '+'
