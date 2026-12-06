@@ -25,6 +25,8 @@ $script:QmImportRe = @(
     @{ Ext = '(?i)\.(kt|kts|java|scala)$'; Kind = 'dotted'; Re = '(?m)^\s*import\s+(?:static\s+)?([\w.]+)' }
     @{ Ext = '(?i)\.cs$'; Kind = 'dotted'; Re = '(?m)^\s*(?:global\s+)?using\s+(?:static\s+)?([\w.]+)\s*;' }
     @{ Ext = '(?i)\.py$'; Kind = 'dotted'; Re = '(?m)^\s*(?:from\s+\.*([\w.]+)\s+import|import\s+([\w.]+))' }
+    # v3.69.3: Go — import simples e em bloco; o caminho resolve pelo module do go.mod (o resto é a pasta do pacote).
+    @{ Ext = '(?i)\.go$'; Kind = 'gomod'; Re = '(?s)\bimport\s*\((.*?)\)|\bimport\s+(?:[\w.]+\s+)?"([^"]+)"' }
 )
 
 # ---------------- utilitários ----------------
@@ -236,8 +238,24 @@ function Resolve-QmImport([string]$Spec, [string]$Dir, [string]$Kind, $Set, $Suf
     return ''
 }
 # As arestas pela varredura dos imports: @{ Edges; Scanned (arquivos que alguma regra cobriu) }.
-function Get-QmScanEdges([string]$Root, [string[]]$Files, $Q) {
-    $set = @{}; $suf = @{}
+# v3.69.3: o import do Go — com o module do go.mod, o resto do caminho é a pasta do pacote (um arquivo dela); sem go.mod, o
+# sufixo de pasta mais longo, com dois segmentos ou mais. A biblioteca padrão e a de fora não resolvem.
+function Resolve-QmGoImport([string]$Spec, $Go, $Dirs, $Suf) {
+    $s = $Spec.Trim().ToLowerInvariant()
+    if ($Go -and $Go.Module) {
+        $mod = ([string]$Go.Module).ToLowerInvariant()
+        if ($s -eq $mod) { $k = $Go.Prefix.TrimEnd('/').ToLowerInvariant(); if ($Dirs.ContainsKey($k)) { return $Dirs[$k] }; return '' }
+        if ($s.StartsWith($mod + '/')) { $k = ($Go.Prefix + $s.Substring($mod.Length + 1)).ToLowerInvariant(); if ($Dirs.ContainsKey($k)) { return $Dirs[$k] }; return '' }
+        return ''
+    }
+    $segs = @($s -split '/')
+    for ($i = 0; $i -le $segs.Count - 2; $i++) { $k = ($segs[$i..($segs.Count - 1)] -join '/'); if ($Suf.ContainsKey($k)) { return $Suf[$k] } }
+    return ''
+}
+# v3.69.3: o índice dos caminhos — Set (caminho exato), Suf (sufixo do caminho e das pastas, para o nome com ponto) e Dirs
+# (a pasta → um arquivo dela, para o pacote do Go). Serve à varredura e às arestas com nome com ponto de um conversor (jdeps).
+function Get-QmPathIndex([string[]]$Files) {
+    $set = @{}; $suf = @{}; $dirs = @{}
     foreach ($f in $Files) {
         $set[$f.ToLowerInvariant()] = $f
         $segs = @((($f -replace '\.[^./]+$', '').ToLowerInvariant()) -split '/')
@@ -251,8 +269,24 @@ function Get-QmScanEdges([string]$Root, [string[]]$Files, $Q) {
                 $k = ($ds[$i..($ds.Count - 1)] -join '/')
                 foreach ($kk in @($k, ($k -replace '\.', '/'))) { if (-not $suf.ContainsKey($kk)) { $suf[$kk] = $f } }
             }
+            $dk = ($ds -join '/'); if (-not $dirs.ContainsKey($dk)) { $dirs[$dk] = $f }
         }
     }
+    return @{ Set = $set; Suf = $suf; Dirs = $dirs }
+}
+# v3.69.3: o module do go.mod (na raiz ou numa pasta do primeiro nível): @{ Module; Prefix (a pasta do go.mod, com '/') }.
+function Get-QmGoModule([string]$Root) {
+    $cands = @(Join-Path $Root 'go.mod') + @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'go.mod' })
+    foreach ($c in $cands) {
+        if (-not (Test-Path -LiteralPath $c -PathType Leaf)) { continue }
+        $m = [regex]::Match([System.IO.File]::ReadAllText($c), '(?m)^\s*module\s+(\S+)')
+        if ($m.Success) { $pre = ConvertTo-QmRel (Split-Path $c -Parent); if ($pre -eq (ConvertTo-QmRel $Root) -or ($pre -replace '\\', '/') -match '^[A-Za-z]:/') { $pre = '' }; return @{ Module = $m.Groups[1].Value.Trim('"'); Prefix = $(if ($pre) { $pre.TrimEnd('/') + '/' } else { '' }) } }
+    }
+    return $null
+}
+function Get-QmScanEdges([string]$Root, [string[]]$Files, $Q) {
+    $ix = Get-QmPathIndex $Files; $set = $ix.Set; $suf = $ix.Suf; $dirs = $ix.Dirs
+    $go = $null; if (@($Files | Where-Object { $_ -match '(?i)\.go$' }).Count) { $go = Get-QmGoModule $Root }
     $imp = Get-QmProp $Q 'imports'
     $aliases = @(); $al = Get-QmProp $imp 'aliases'
     foreach ($k in (Get-QmNames $al)) { $aliases += , @([string]$k, ([string](Get-QmProp $al $k) -replace '\\', '/')) }
@@ -269,8 +303,11 @@ function Get-QmScanEdges([string]$Root, [string[]]$Files, $Q) {
             foreach ($m in [regex]::Matches($txt, $ru.Re)) {
                 $spec = ''; for ($gi = 1; $gi -lt $m.Groups.Count; $gi++) { if ($m.Groups[$gi].Success -and $m.Groups[$gi].Value) { $spec = $m.Groups[$gi].Value; break } }
                 if (-not $spec) { continue }
-                $to = Resolve-QmImport $spec $dir $ru.Kind $set $suf $aliases
-                if ($to -and $to -ne $f -and -not $seenE.ContainsKey("$f>$to")) { $seenE["$f>$to"] = 1; [void]$edges.Add([pscustomobject]@{ from = $f; to = $to }) }
+                $specs = if ($ru.Kind -eq 'gomod') { @([regex]::Matches($spec, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }) + @(if ($spec -notmatch '"') { $spec }) } else { @($spec) }
+                foreach ($sp in $specs) {
+                    $to = if ($ru.Kind -eq 'gomod') { Resolve-QmGoImport $sp $go $dirs $suf } else { Resolve-QmImport $sp $dir $ru.Kind $set $suf $aliases }
+                    if ($to -and $to -ne $f -and -not $seenE.ContainsKey("$f>$to")) { $seenE["$f>$to"] = 1; [void]$edges.Add([pscustomobject]@{ from = $f; to = $to }) }
+                }
             }
         }
     }
@@ -322,7 +359,7 @@ function Invoke-QmMeasure([string]$Root, [string]$Dir, $G, $Q, [double]$LimitMin
         $me = Get-QmModuleOf $f $map
         $fobj[$f] = [ordered]@{ path = $f; module = $(if ($me) { [string]$me.module } else { $null }); layer = (Get-QmLayerOf $f $fi.Layers); loc = (Get-QmLoc (Join-Path $Root $f)); functions = @() }
     }
-    $tools = @(); $envF = @(); $edges = $null; $clones = $null; $pct = $null
+    $tools = @(); $envF = @(); $edges = $null; $clones = $null; $pct = $null; $pix = $null; $seenEd = @{}
     $src = [ordered]@{ functions = ''; edges = ''; clones = '' }
     $i = 0
     foreach ($e in (QmArr (Get-QmProp $Q 'measure'))) {
@@ -339,7 +376,15 @@ function Invoke-QmMeasure([string]$Root, [string]$Dir, $G, $Q, [double]$LimitMin
         $pe = Get-QmProp $p 'edges'
         if ($null -ne $pe) {
             if ($null -eq $edges) { $edges = New-Object System.Collections.ArrayList }
-            foreach ($x in (QmArr $pe)) { $a = ConvertTo-QmRel ([string](Get-QmProp $x 'from')); $b = ConvertTo-QmRel ([string](Get-QmProp $x 'to')); if ($a -ne $b -and $fobj.Contains($a) -and $fobj.Contains($b)) { [void]$edges.Add([pscustomobject]@{ from = $a; to = $b }) } }
+            foreach ($x in (QmArr $pe)) {
+                $a = ConvertTo-QmRel ([string](Get-QmProp $x 'from')); $b = ConvertTo-QmRel ([string](Get-QmProp $x 'to'))
+                # v3.69.3: a ponta com nome com ponto (jdeps: com.app.vendas.Pedido) resolve para o arquivo pelo caminho.
+                if (Get-QmProp $x 'dotted') {
+                    if ($null -eq $pix) { $pix = Get-QmPathIndex $files }
+                    $a = Resolve-QmImport $a '' 'dotted' $pix.Set $pix.Suf @(); $b = Resolve-QmImport $b '' 'dotted' $pix.Set $pix.Suf @()
+                }
+                if ($a -and $b -and $a -ne $b -and $fobj.Contains($a) -and $fobj.Contains($b) -and -not $seenEd.ContainsKey("$a>$b")) { $seenEd["$a>$b"] = 1; [void]$edges.Add([pscustomobject]@{ from = $a; to = $b }) }
+            }
             $src.edges = (@($src.edges, $t) | Where-Object { $_ }) -join '+'
         }
         $pc = Get-QmProp $p 'clones'

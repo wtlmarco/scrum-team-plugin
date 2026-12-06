@@ -68,11 +68,12 @@ A partir de `files`, `edges` e `clones` o plugin calcula sozinho, igual em toda 
 }
 ```
 
-- **`tool`** escolhe o conversor do plugin, um por **formato de saída**, não por projeto: `eslint` (JSON), `depcruise` (JSON), `jscpd` (JSON), `sarif` (o formato comum de analisadores de várias linguagens), `custom`.
+- **`tool`** escolhe o conversor do plugin, um por **formato de saída**, não por projeto: `eslint` (JSON), `depcruise` (JSON), `jscpd` (JSON), `sarif` (o formato comum de analisadores de várias linguagens — analisadores do .NET, detekt, PMD, ruff, golangci-lint), `custom`; desde a v3.69.3, `roslyn-metrics` (XML do Microsoft.CodeAnalysis.Metrics: as funções de todos os `*.Metrics.xml` da pasta), `pmd-cpd` (XML do CPD: os clones, sem percentual) e `jdeps` (texto ou DOT: as arestas entre classes compiladas, com o nome com ponto resolvido para o arquivo pelo caminho).
 - **`{out}`** é o arquivo que a ferramenta grava; **`{dir}`**, uma pasta só dela. O plugin cria os dois e lê o que ficou.
 - **`custom`** é a saída de escape: um comando do projeto que já grava em `{out}` um JSON com `files[].functions`, `edges`, `clones` e `duplication` neste formato. Qualquer tecnologia sem conversor entra por ele, sem mudar o plugin.
-- **Arestas sem ferramenta:** sem conversor que traga `edges`, o plugin varre os imports dos arquivos. Para JavaScript e TypeScript a varredura é nativa (`import … from`, `require(…)`, `import(…)`); para as outras linguagens, `quality.imports.pattern` declara o padrão, e o nome importado é resolvido para um arquivo do projeto pelo caminho (`.` vira `/`). Menos precisa que a ferramenta, mas mantém a regra medida.
+- **Arestas sem ferramenta:** sem conversor que traga `edges`, o plugin varre os imports dos arquivos. A varredura é nativa para JavaScript e TypeScript (`import … from`, `require(…)`, `import(…)`, pelo caminho), Java, Kotlin e Scala (`import`), C# (`using`) e Python (`import`, `from … import`) — o nome com ponto resolve para o arquivo ou a pasta pelo caminho (`.` vira `/`) — e Go (v3.69.3: o caminho importado, sem o `module` do `go.mod`, é a pasta do pacote). Para outra linguagem, `quality.imports.pattern` declara o padrão. Menos precisa que a ferramenta, mas mantém a regra medida.
 - **`limits`** só aperta: valor maior que o de §4.4 é ignorado.
+- **Perfis com o bloco `measure` pronto:** React e Angular (v3.69.0); .NET, Kotlin/Android, Java, Python e Go (v3.69.3), em `stacks/<stack>/quality.md`.
 
 ## 4. A régua — `baseline.json`
 

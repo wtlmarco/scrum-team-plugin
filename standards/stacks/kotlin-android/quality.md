@@ -27,7 +27,11 @@
 "quality": {
   "coverage": "./gradlew jacocoTestReport jacocoTestCoverageVerification", "coverageThreshold": 80,
   "lint": "./gradlew lintDebug", "architecture": "./gradlew testDebugUnitTest --tests *Arquitetura*",
-  "metrics": "./gradlew detekt", "sourceRoots": ["app/src/main"]
+  "metrics": "./gradlew detekt", "sourceRoots": ["app/src/main"],
+  "measure": [
+    { "tool": "sarif", "command": "./gradlew detekt; Copy-Item -LiteralPath app/build/reports/detekt/detekt.sarif -Destination {out}" },
+    { "tool": "pmd-cpd", "command": "pmd cpd --language kotlin --minimum-tokens 100 --dir app/src/main --format xml --report-file {out}" }
+  ]
 },
 "targets": { "android": { "package": "<applicationId>", "apk": "app/build/outputs/apk/release/app-release.apk", "avd": "<nome do AVD>", "maxUptimeHours": 24 } }
 ```
@@ -38,6 +42,7 @@ Emulador em container (v3.53.2 · v3.53.6): no lugar de `avd`, `"repair": "docke
 - **`"daemon": true`** (v3.51.4, opcional): o daemon do Gradle **ligado só durante a chamada do `verify.ps1`** — o build, a suíte e cada mutação da mesma chamada o reaproveitam (sem a partida a frio de cada comando, a maior parte dos 7–10 min por chamada medidos no SunScape) e o script o encerra antes de devolver o controle. Sem a chave, vale o padrão de antes (sem daemon). Ligue num projeto e compare o tempo em `verify/<n>/<T-ID>/time.jsonl` (o `consumption.md` do sprint mostra a "Espera de comando", v3.60.0).
 - **`"compile"`** (v3.51.4, opcional): o comando que só compila (código e testes); o `verify.ps1 -Mode mutation -Precheck` aplica cada mutante e confere que ele compila, antes da mutação de verdade.
 - **`-Mode full` em fatias** (v3.51.4): build + suíte passam dos 10 min da ferramenta; o `verify.ps1` para em `-MaxMinutes` (padrão 8) com exit 3 e o mesmo comando continua de onde parou.
+- **`measure` (v3.69.3 — [`quality-measure.md`](../../quality-measure.md)):** o detekt grava o SARIF (`detekt { reports { sarif.required.set(true) } }`) com as regras `complexity` nos limites de §4.4 — o conversor `sarif` lê a complexidade, o tamanho e os parâmetros da mensagem (só a função **acima** do limite aparece, o que basta para Q6 e a régua); o CPD do PMD traz os clones (`pmd-cpd`; sem percentual do projeto, a Q8 fica com o QA ou com o jscpd). As arestas vêm da varredura dos `import` (nativa para Kotlin e Java, pelo pacote = pasta); com o código compilado, `{ "tool": "jdeps", "command": "jdeps -verbose:class -dotoutput {dir} app/build/tmp/kotlin-classes/debug" }` dá as arestas pelas classes. O `./gradlew detekt` sai com erro quando acha violação: o `Copy-Item` depois do `;` grava o relatório assim mesmo. Os módulos vêm da seção **Módulos** do SDD técnico (`03`).
 - **Perfil do Windows com acento:** `GRADLE_USER_HOME` numa junção ASCII em `verify.env` (`how-to.md` §Ambiente de execução).
 
 ## KA-Q3 Ficha de Vinculação pré-preenchida
