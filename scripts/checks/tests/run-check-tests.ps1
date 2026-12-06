@@ -4234,6 +4234,19 @@ foreach ($qf in @(Get-ChildItem -LiteralPath $stk -Recurse -Filter 'quality.md')
 }
 Check 'v3.69.3: perfis de stack — o bloco measure é JSON válido e cada tool tem conversor' @{ Code = 0; Out = "P=" + (($prof | Sort-Object) -join ' ') } 0 @('angular=ok', 'dotnet=ok', 'go=ok', 'java=ok', 'kotlin-android=ok', 'python=ok', 'react=ok', '^(?![\s\S]*(inválido|sem conversor))')
 
+# v3.69.5: "dir" em cada entrada de quality.measure — a ferramenta roda na subpasta do app; os caminhos relativos da saída
+# ganham o prefixo; {files} perde o prefixo; {out} e {dir} vão absolutos; pasta fora do projeto é falha da medida.
+$pd5 = Join-Path $tmp 'quality-dir'; New-Project $pd5
+Put $pd5 'app/src/vendas/a.ts' "export const a = 1;`n"
+Put $pd5 'app/src/estoque/b.ts' "export const b = 1;`n"
+Put $pd5 'docs/sdd/03-architecture.md' "# 03`n`n## Módulos`n`n| Módulo | Pasta | Responsabilidade |`n|---|---|---|`n| vendas | ``app/src/vendas/`` | vende |`n| estoque | ``app/src/estoque/`` | guarda o saldo |`n"
+Put $pd5 'app/tools/dc.json' '{"modules":[{"source":"src/vendas/a.ts","dependencies":[{"resolved":"src/estoque/b.ts"}]},{"source":"src/estoque/b.ts","dependencies":[{"resolved":"src/vendas/a.ts"}]}]}'
+Put $pd5 'app/tools/jscpd.json' '{"duplicates":[{"lines":40,"tokens":200,"firstFile":{"name":"src/vendas/a.ts","start":1,"end":40},"secondFile":{"name":"./src/estoque/b.ts","start":1,"end":40}}],"statistics":{"total":{"percentage":4}}}'
+Put $pd5 '.team-project/guards.json' '{ "quality": { "sourceRoots": ["app/src"], "measure": [ { "tool": "depcruise", "dir": "app", "command": "Copy-Item -LiteralPath tools/dc.json -Destination {out}; \"{files}\" | Set-Content files.txt" }, { "tool": "jscpd", "dir": "app/", "command": "Copy-Item -LiteralPath tools/jscpd.json -Destination {dir}/jscpd-report.json" }, { "tool": "jscpd", "dir": "../fora", "command": "Write-Output x" } ] } }'
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $pd5)
+$fl5 = if (Test-Path -LiteralPath (Join-Path $pd5 'app/files.txt')) { ([System.IO.File]::ReadAllText((Join-Path $pd5 'app/files.txt'))).Trim() } else { 'ausente' }
+Check 'v3.69.5 dir: a ferramenta roda na subpasta — arestas e clones relativos ganham o prefixo, {files} sem o prefixo, pasta fora do projeto é falha' @{ Code = $r.Code; Out = "$($r.Out)`nFILES=$fl5" } 1 @('Q26 ok: .*arestas por depcruise', 'Q27 aviso: .*ciclo estoque ↔ vendas', 'Q28 aviso: .*app/src/vendas/a\.ts:1-40 ⇄ app/src/estoque/b\.ts:1-40', 'Q8 ok: .*4 % do projeto', "medida falhou: .*dir '\.\./fora' não é uma pasta do projeto", 'FILES=src$')
+
 
 # v3.69.0: o portão aprovado grava a régua — projeto novo sim; existente sem régua não (ele a grava pelo sprint 0 ou pelo -Init).
 $gb69 = Join-Path $tmp 'gate-baseline.ps1'
