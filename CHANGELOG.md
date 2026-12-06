@@ -13,6 +13,32 @@
 
 ---
 
+## v3.69.3 — 2026-12-06
+**Branch:** `feat/v3.69.3` a partir de `develop` (`f8efb79`, com a v3.69.2) · **Origem:** pedido do stakeholder (05/12): "pode começar" · **Processo:** v3.69 (addendum v3.69.3) · **Plano:** [melhorias/plano-v3.69.0-regua-de-qualidade.md](melhorias/plano-v3.69.0-regua-de-qualidade.md) §4.2 e §7 (última de quatro entregas)
+
+**O caso.** A régua de qualidade tinha conversor e perfil pronto só para React e Angular. Um projeto .NET, Java, Kotlin, Python ou Go dependia do `custom` ou ficava sem funções, clones e arestas medidos.
+
+- **Conversores novos** (`scripts/checks/quality-formats/`):
+  - `roslyn-metrics` lê o XML do Microsoft.CodeAnalysis.Metrics. Junta todos os `*.Metrics.xml` da pasta e conta os parâmetros fora dos genéricos.
+  - `pmd-cpd` lê o XML do CPD, com ou sem a linha final, e tolera aviso antes do XML.
+  - `jdeps` lê texto ou DOT, com as classes resolvidas para o arquivo pelo caminho.
+- **SARIF:** passa a ler as mensagens do ruff ("too complex", "too many arguments"), do golangci-lint ("too long") e do PMD (NCSS). A linha longa do lint continua fora.
+- **Varredura de import do Go** (`quality-lib.ps1`): import simples e em bloco, resolvido pelo `module` do `go.mod`. Sem `go.mod`, resolve pelo sufixo da pasta. A biblioteca padrão fica fora.
+- **Arestas com nome com ponto:** a aresta de um conversor com `dotted` resolve pelo mesmo índice de caminhos da varredura.
+- **Perfis de stack:**
+  - .NET (§6 nova) e Kotlin/Android recebem o bloco `measure`;
+  - Java, Python e Go ganham perfis novos, só de qualidade, com ferramenta por regra, `guards.json` de referência e Ficha pré-preenchida (`JV-Q`, `PY-Q`, `GO-Q`).
+- **Documentos:** `standards/quality-measure.md` §3 (conversores, varredura nativa por linguagem, perfis prontos), `standards/README.md` (os perfis e os identificadores) e `close.ps1` (cita `JV-Q`, `PY-Q`, `GO-Q`).
+- **Testes:** 4 casos de conferência novos:
+  - os três conversores num projeto Java;
+  - a varredura do Go;
+  - as mensagens do SARIF;
+  - um caso que lê o bloco `measure` de todo perfil de stack e confere o JSON e o conversor de cada ferramenta.
+
+**Como verificar:** com `guards.json → quality.measure` de um dos perfis (ex.: `standards/stacks/java/quality.md` JV-Q2), `quality.ps1 -Id S1 -Measure` grava o `measure.json` com funções, clones e arestas e mostra a fonte de cada um na Q26, na Q6 e na Q28.
+
+---
+
 ## v3.69.2 — 2026-12-05
 **Branch:** `feat/v3.69.2` a partir de `develop` (`257f33e`, com a v3.69.1) · **Origem:** pedido do stakeholder (05/12): "vire para develop e faça o pull e pode começar branch seguinte" · **Processo:** v3.69 (addendum v3.69.2) · **Plano:** [melhorias/plano-v3.69.0-regua-de-qualidade.md](melhorias/plano-v3.69.0-regua-de-qualidade.md) §5.1 e §6 (terceira de quatro entregas)
 
