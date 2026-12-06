@@ -4171,6 +4171,61 @@ Put $pc69 'tools/r.sarif' '{"version":"2.1.0","runs":[{"results":[{"ruleId":"CA1
 Put $pc69 '.team-project/guards.json' '{ "quality": { "measure": [ { "tool": "sarif", "command": "Copy-Item -LiteralPath tools/r.sarif -Destination {out}" }, { "tool": "pmd", "command": "Write-Output x" } ] } }'
 $r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $pc69)
 Check 'v3.69.0: conversor SARIF (complexidade da mensagem; achado de outra regra fora) e ferramenta sem conversor (falha da medida)' $r 1 @('Q6 aviso: .*src/m2/b\.ts:1 run \(complexidade 25\)', 'medida falhou: .*conversor desconhecido ''pmd''', '^(?![\s\S]*CA1822)')
+# v3.69.3 (as outras stacks): os conversores roslyn-metrics, pmd-cpd e jdeps, a varredura do Go pelo go.mod, as mensagens do
+# ruff e do golangci-lint no SARIF e o bloco measure de cada perfil de stack.
+$pj = Join-Path $tmp 'quality-java'; New-Project $pj
+Put $pj 'src/main/java/com/app/vendas/Pedido.java' "package com.app.vendas;`nimport com.app.estoque.Saldo;`npublic class Pedido { }`n"
+Put $pj 'src/main/java/com/app/estoque/Saldo.java' "package com.app.estoque;`npublic class Saldo { }`n"
+Put $pj 'src/main/java/com/app/estoque/SaldoKt.java' "package com.app.estoque;`npublic class SaldoKt { }`n"
+Put $pj 'docs/sdd/03-architecture.md' "# 03`n`n## Módulos`n`n| Módulo | Pasta | Responsabilidade |`n|---|---|---|`n| vendas | ``src/main/java/com/app/vendas/`` | vende |`n| estoque | ``src/main/java/com/app/estoque/`` | guarda o saldo |`n"
+$absJ = Join-Path $pj 'src\main\java\com\app\vendas\Pedido.java'
+Put $pj 'tools/cpd.xml' "WARN aviso antes do XML`n<?xml version=`"1.0`" encoding=`"UTF-8`"?>`n<pmd-cpd>`n<duplication lines=`"42`" tokens=`"180`">`n<file line=`"10`" endline=`"51`" column=`"1`" path=`"$absJ`"/>`n<file line=`"3`" path=`"src/main/java/com/app/estoque/Saldo.java`"/>`n<codefragment><![CDATA[x]]></codefragment>`n</duplication>`n</pmd-cpd>`n"
+Put $pj 'tools/m/App.Metrics.xml' "<?xml version=`"1.0`" encoding=`"utf-8`"?>`n<CodeMetricsReport Version=`"1.0`"><Targets><Target Name=`"App.csproj`"><Assembly Name=`"App`"><Namespaces><Namespace Name=`"com.app.vendas`"><Types><NamedType Name=`"Pedido`"><Members>`n<Method Name=`"decimal Pedido.Calcular(Dictionary&lt;string, int&gt; itens, int qtd, bool frete)`" File=`"$absJ`" Line=`"12`"><Metrics><Metric Name=`"CyclomaticComplexity`" Value=`"14`" /><Metric Name=`"SourceLines`" Value=`"60`" /></Metrics></Method>`n<Method Name=`"void Pedido.SemArquivo()`"><Metrics><Metric Name=`"CyclomaticComplexity`" Value=`"99`" /></Metrics></Method>`n</Members></NamedType></Types></Namespace></Namespaces></Assembly></Target></Targets></CodeMetricsReport>`n"
+Put $pj 'tools/m/Outro.Metrics.xml' "<?xml version=`"1.0`" encoding=`"utf-8`"?>`n<CodeMetricsReport Version=`"1.0`"><Targets><Target Name=`"Outro.csproj`"><Assembly Name=`"Outro`"><Namespaces><Namespace Name=`"com.app.estoque`"><Types><NamedType Name=`"Saldo`"><Members>`n<Method Name=`"void Saldo.Somar(int a)`" File=`"src/main/java/com/app/estoque/Saldo.java`" Line=`"2`"><Metrics><Metric Name=`"CyclomaticComplexity`" Value=`"2`" /><Metric Name=`"LinesOfCode`" Value=`"3`" /></Metrics></Method>`n</Members></NamedType></Types></Namespace></Namespaces></Assembly></Target></Targets></CodeMetricsReport>`n"
+Put $pj 'tools/jdeps.txt' "app.jar -> java.base`n   com.app.vendas.Pedido                              -> com.app.estoque.Saldo                              app.jar`n   com.app.vendas.Pedido                              -> java.lang.Object                                   java.base`n   com.app.estoque.SaldoKt`$Companion                  -> com.app.vendas.Pedido                              app.jar`n"
+Put $pj '.team-project/guards.json' '{ "quality": { "measure": [ { "tool": "pmd-cpd", "command": "Copy-Item -LiteralPath tools/cpd.xml -Destination {out}" }, { "tool": "roslyn-metrics", "command": "Copy-Item -Path tools/m/*.xml -Destination {dir}" }, { "tool": "jdeps", "command": "Copy-Item -LiteralPath tools/jdeps.txt -Destination {out}" } ] } }'
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $pj)
+$mj = [System.IO.File]::ReadAllText((Join-Path $pj '.team-project/quality/1/S1/measure.json'), $utf8) | ConvertFrom-Json
+$fnj = (@($mj.files) | ForEach-Object { $f = $_; @($f.functions) | Where-Object { $_ } | ForEach-Object { "$($f.path):$($_.name):$($_.complexity):$($_.loc):$($_.params)" } }) -join ' ; '
+$edj = (@($mj.edges) | ForEach-Object { "$($_.from)>$($_.to)" }) -join ' ; '
+Check 'v3.69.3: conversores roslyn-metrics (todos os XML da pasta; genérico conta 1 parâmetro; método sem File fora), pmd-cpd (aviso antes do XML; caminho absoluto) e jdeps (classe interna e o pacote do JDK)' @{ Code = $r.Code; Out = "$($r.Out)`nFN=$fnj`nED=$edj" } 0 @('Q28 aviso: .*src/main/java/com/app/vendas/Pedido\.java:10-51 ⇄ src/main/java/com/app/estoque/Saldo\.java:3-44 \(42 linhas\)', 'Q6 aviso: .*Pedido\.java:12 Calcular \(complexidade 14, 60 linhas\)', 'Q26 ok: .*arestas por jdeps', 'Q27 aviso: .*ciclo estoque ↔ vendas', 'FN=.*Pedido\.java:Calcular:14:60:3', 'Saldo\.java:Somar:2:3:1', '^(?![\s\S]*SemArquivo)', 'ED=src/main/java/com/app/vendas/Pedido\.java>src/main/java/com/app/estoque/Saldo\.java ; src/main/java/com/app/estoque/SaldoKt\.java>src/main/java/com/app/vendas/Pedido\.java$')
+
+$pg = Join-Path $tmp 'quality-go'; New-Project $pg
+Put $pg 'go.mod' "module github.com/acme/loja`n`ngo 1.22`n"
+Put $pg 'internal/cmd/main.go' "package main`n`nimport (`n  `"fmt`"`n  v `"github.com/acme/loja/internal/vendas`"`n)`n"
+Put $pg 'internal/vendas/v.go' "package vendas`n`nimport `"github.com/acme/loja/internal/estoque`"`n"
+Put $pg 'internal/vendas/v_test.go' "package vendas`n`nimport `"github.com/acme/loja/internal/cmd`"`n"
+Put $pg 'internal/estoque/e.go' "package estoque`n"
+Put $pg '.team-project/guards.json' '{ "quality": { "sourceRoots": ["internal"] } }'
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $pg)
+$mg = [System.IO.File]::ReadAllText((Join-Path $pg '.team-project/quality/1/S1/measure.json'), $utf8) | ConvertFrom-Json
+Check 'v3.69.3: varredura do Go — import simples e em bloco pelo module do go.mod; biblioteca padrão e arquivo de teste fora' @{ Code = $r.Code; Out = "$($r.Out)`nED=" + ((@($mg.edges) | ForEach-Object { "$($_.from)>$($_.to)" }) -join ' ; ') } 0 @('ED=internal/cmd/main\.go>internal/vendas/v\.go ; internal/vendas/v\.go>internal/estoque/e\.go$')
+
+$ps = Join-Path $tmp 'quality-sarif-msg'; New-Project $ps
+Put $ps 'src/app/pedido.py' "def calcular(a):`n    return a`n"
+Put $ps 'src/svc/v.go' "package svc`n"
+Put $ps 'tools/r.sarif' '{"version":"2.1.0","runs":[{"results":[{"ruleId":"C901","message":{"text":"`calcular` is too complex (14 > 10)"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/app/pedido.py"},"region":{"startLine":1}}}]},{"ruleId":"PLR0913","message":{"text":"Too many arguments in function definition (6 > 4)"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/app/pedido.py"},"region":{"startLine":1}}}]},{"ruleId":"E501","message":{"text":"Line too long (120 > 88)"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/app/pedido.py"},"region":{"startLine":2}}}]},{"ruleId":"funlen","message":{"text":"Function ''run'' is too long (60 > 50)"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/svc/v.go"},"region":{"startLine":1}}}]}]}]}'
+Put $ps '.team-project/guards.json' '{ "quality": { "measure": [ { "tool": "sarif", "command": "Copy-Item -LiteralPath tools/r.sarif -Destination {out}" } ] } }'
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $ps)
+Check 'v3.69.3: SARIF do ruff (too complex, too many arguments) e do funlen (too long) entram; a linha longa (E501) não' $r 0 @('Q6 aviso: .*src/app/pedido\.py:1 calcular \(complexidade 14, 6 parâmetros\)', 'src/svc/v\.go:1 run \(60 linhas\)', '^(?![\s\S]*pedido\.py:2)')
+
+# Os perfis de stack: o bloco de referência é JSON válido e todo tool do measure tem conversor.
+$stk = Join-Path (Split-Path $checks -Parent | Split-Path -Parent) 'standards/stacks'
+$conv = @(Get-ChildItem -LiteralPath (Join-Path $checks 'quality-formats') -Filter '*.ps1' | ForEach-Object { $_.BaseName })
+$prof = @()
+foreach ($qf in @(Get-ChildItem -LiteralPath $stk -Recurse -Filter 'quality.md')) {
+    $tq = [System.IO.File]::ReadAllText($qf.FullName, $utf8)
+    foreach ($blk in [regex]::Matches($tq, '(?ms)^```json\r?\n(.*?)^```')) {
+        $body = $blk.Groups[1].Value
+        if ($body -notmatch '"measure"') { continue }
+        $st = $qf.Directory.Name
+        try { $jq = ('{' + $body.Trim().TrimEnd(',') + '}') | ConvertFrom-Json } catch { $prof += "$st=JSON inválido"; continue }
+        $bad = @(@($jq.quality.measure) | Where-Object { $conv -notcontains [string]$_.tool } | ForEach-Object { $_.tool })
+        $prof += "$st=$(if ($bad.Count) { 'sem conversor: ' + ($bad -join ',') } else { 'ok' })"
+    }
+}
+Check 'v3.69.3: perfis de stack — o bloco measure é JSON válido e cada tool tem conversor' @{ Code = 0; Out = "P=" + (($prof | Sort-Object) -join ' ') } 0 @('angular=ok', 'dotnet=ok', 'go=ok', 'java=ok', 'kotlin-android=ok', 'python=ok', 'react=ok', '^(?![\s\S]*(inválido|sem conversor))')
+
 
 # v3.69.0: o portão aprovado grava a régua — projeto novo sim; existente sem régua não (ele a grava pelo sprint 0 ou pelo -Init).
 $gb69 = Join-Path $tmp 'gate-baseline.ps1'

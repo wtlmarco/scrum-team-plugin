@@ -45,9 +45,10 @@ Guias normativos **agnósticos de produto**: regras, princípios e contratos reu
 | [`stacks/kotlin-android/guide.md`](stacks/kotlin-android/guide.md) · [`quality.md`](stacks/kotlin-android/quality.md) | 2 — Kotlin/Android | anéis em pacotes, estado com `StateFlow`, Compose, `testTag`, testes por nível · detekt, ktlint, Lint, JaCoCo/Kover, Ficha pré-preenchida |
 | [`stacks/react/guide.md`](stacks/react/guide.md) · [`quality.md`](stacks/react/quality.md) | 2 — React | anéis em pastas, estado do servidor × de tela, `data-testid`, testes por nível · ESLint, Prettier, Vitest, fronteira de import, Ficha pré-preenchida |
 | [`stacks/angular/guide.md`](stacks/angular/guide.md) · [`quality.md`](stacks/angular/quality.md) | 2 — Angular | portas como `InjectionToken`, signals, `data-testid` · `angular-eslint`, Jest/Karma, Ficha pré-preenchida |
+| [`stacks/java/quality.md`](stacks/java/quality.md) · [`stacks/python/quality.md`](stacks/python/quality.md) · [`stacks/go/quality.md`](stacks/go/quality.md) | 2 — Java · Python · Go | **perfis só de qualidade** (v3.69.3): ferramenta por regra, `guards.json` de referência com o bloco `measure` da régua e Ficha pré-preenchida — o guia de escrita fica para quando houver projeto na stack |
 | [`stacks/ionic-capacitor/guide.md`](stacks/ionic-capacitor/guide.md) · [`pitfalls.md`](stacks/ionic-capacitor/pitfalls.md) | 2 — Ionic + Capacitor | soma ao perfil Angular: `id` como identificador de teste, harness do Karma com overlay e `.ion-page`, alvo Android com `locator: "cdp"` (`hiddenScopes` `.ion-page-hidden`, depuração da WebView, o executor nunca navega), APK novo · 18 armadilhas de um projeto (v3.56.0, confirmar em segundo projeto) |
 
-**Um diretório por tecnologia** (v3.51), sempre com o mesmo par: `guide.md` (como se escreve) e `quality.md` (com qual ferramenta, o comando do `guards.json`, a coluna **ecossistema restrito** — o substituto aceito quando o projeto proíbe ferramenta de terceiros — e a **Ficha de Vinculação pré-preenchida**, que o Arquiteto copia e ajusta em vez de escrever as 22 linhas do zero). Stack sem perfil segue o nível 1 e preenche a Ficha.
+**Um diretório por tecnologia** (v3.51), sempre com o mesmo par: `guide.md` (como se escreve) e `quality.md` (com qual ferramenta, o comando do `guards.json`, a coluna **ecossistema restrito** — o substituto aceito quando o projeto proíbe ferramenta de terceiros — e a **Ficha de Vinculação pré-preenchida**, que o Arquiteto copia e ajusta em vez de escrever as 22 linhas do zero). Stack sem perfil segue o nível 1 e preenche a Ficha. Java, Python e Go têm por enquanto só o `quality.md` (v3.69.3).
 
 ### Armadilhas da stack — `pitfalls.md` (v3.56.0)
 
@@ -69,6 +70,7 @@ Cada regra verificável tem um identificador estável. **O plano e o veredito ci
 | `NG-<n>` · `NG-Q<n>` | `stacks/angular/` | `NG-Q2` `guards.json` de referência |
 | `NET-D<n>` · seção do `guide.md`/`quality.md` .NET | `stacks/dotnet/` | `NET-D4` `AutomationId` |
 | `IONIC-<n>` · `IONIC-P<n>` | `stacks/ionic-capacitor/` | `IONIC-P4` margem do `ion-button` |
+| `JV-Q<n>` · `PY-Q<n>` · `GO-Q<n>` | `stacks/java/` · `stacks/python/` · `stacks/go/` | `GO-Q2` `guards.json` de referência |
 | `<STACK>-P<n>` · `<STACK>-L<n>` | `stacks/<stack>/pitfalls.md` do plugin · `.team-project/standards/stacks/<stack>/pitfalls.md` do projeto | `NG-P1`, `IONIC-L2` |
 ## Documentos relacionados (fora deste diretório)
 
