@@ -282,6 +282,32 @@ function Get-VerifyDir([string]$Root, [string]$Id) {
     return (Join-Path $tp "verify/$seg/$Id")
 }
 
+# v3.69.4 (garden S8, T-111, 06/12): o verify full que falhou SÓ por tempo esgotado, medido com regra que já não vale — antes
+# do prazo pela projeção (v3.68.0: o comando gravado sem "limits") ou com o prazo do projeto menor que o de hoje
+# (guards.json → verify.timeoutMinutes). O done lia esse resultado como falha de ambiente da árvore de agora: quedas
+# contadas, a mesma reprovação "pela 2ª vez" e o formulário, sem nenhuma suíte rodar (a T-111 escalou 4 vezes em 4 minutos
+# com o result.json de dois dias antes; a T-108, com a mesma suíte e a regra nova, passou em 35 min). Devolve o motivo em
+# texto, ou $null quando há falha que vale (qualquer comando com falha que não seja de tempo, ou de tempo com a regra de hoje).
+function Get-StaleVerifyFailure($Full, $Guards) {
+    if ($null -eq $Full) { return $null }
+    $vg = if ($Guards -and $Guards.PSObject.Properties['verify']) { $Guards.verify } else { $null }
+    $base = if ($vg -and $vg.PSObject.Properties['timeoutMinutes'] -and [double]$vg.timeoutMinutes -gt 0) { [double]$vg.timeoutMinutes } else { 9 }
+    $why = @()
+    foreach ($c in @($Full.commands | Where-Object { $_ -and [int]$_.exit -ne 0 })) {
+        $cz = if ($c.PSObject.Properties['cause']) { [string]$c.cause } else { '' }
+        $isTime = [int]$c.exit -eq 124 -or [string]$c.environment -match '(?i)tempo esgotado' -or $cz -in @('ceiling', 'silence', 'slow')
+        if (-not $isTime) { return $null }
+        $now = $base
+        if ([string]$c.key -match '^build' -and $vg -and $vg.PSObject.Properties['buildTimeoutMinutes'] -and [double]$vg.buildTimeoutMinutes -gt 0) { $now = [double]$vg.buildTimeoutMinutes }
+        if (-not $c.PSObject.Properties['limits'] -or $null -eq $c.limits) { $why += "$($c.key): tempo esgotado com o teto fixo de antes do prazo pela projeção (v3.68.0)"; continue }
+        $was = [double]$c.limits.config
+        if ($was -gt 0 -and $was -lt $now) { $why += "$($c.key): tempo esgotado com o prazo de $was min; o guards.json hoje diz $now min"; continue }
+        return $null
+    }
+    if ($why.Count) { return ($why -join '; ') }
+    return $null
+}
+
 # Higiene por ferramenta (v3.51, D1): variáveis de ambiente e avisos para o comando, lidos de tool-hygiene.json.
 # Devolve @{ Env = [ordered] nome → valor final; Warnings = textos; Tools = nomes }. $Extra (guards.json → verify.env) vence.
 function Get-ToolHygiene([string]$Cmd, $Extra) {

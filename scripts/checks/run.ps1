@@ -1675,6 +1675,15 @@ try {
         if ($pr.Code -ne 0) {
             $bad = @($pre -split "`r?`n" | Where-Object { $_ -match '\|\s*(R7[\w-]*|R12)\s*\|\s*falhou' } | ForEach-Object { ($_ -replace '\s+', ' ').Trim() })
             if (-not $bad.Count) { $bad = @(($pre -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 2) -join ' ') }
+            # v3.69.4 (garden S8, T-111): o verify full reprovado só por regra que já não vale (Get-StaleVerifyFailure) — as quedas
+            # contadas com ele não são deste bloco: a contagem recomeça, e o operator roda o verify com o prazo de hoje (sem dev).
+            if (@($bad | Where-Object { $_ -match '\|\s*R7-verify\s*\|' -and $_ -match 'regra que já não vale' }).Count) {
+                $esV = Get-EnvDiagState $T $S
+                if ([int]$esV.drops -gt 0 -or [string]$esV.asked) {
+                    $dropsV = [int]$esV.drops; $esV.drops = 0; $esV.asked = ''; Save-EnvDiagState $T $S $esV
+                    Add-RunLog $S $n $T.Id "quedas de ambiente zeradas ($dropsV) → o verify full era de regra que já não vale; o operator roda de novo" 'resultado medido antes do prazo de hoje (v3.69.4); as quedas contadas com ele não valem' (((Get-VerifyDir $Root $T.Id).Substring($Root.Length + 1) -replace '\\', '/') + '/')
+                }
+            }
             # v3.60.1 (sprint 6 do garden, T-090: 4 "evidência incompleta" seguidas pelo mesmo R7-aceite): o único reprovado é o
             # accept parado no estado de partida (ou ids não publicados) na árvore de agora — outro dev só rodaria o mesmo accept
             # e pararia igual. Vai à rota de ambiente do done (política do projeto ou decisão do stakeholder).
@@ -1737,6 +1746,11 @@ try {
                 if ($allEnv) {
                     Set-AskRoute $Root 'ambiente' $T.Id (($bad | Select-Object -First 1) -replace '\s+', ' ')
                     Out "PRÓXIMA AÇÃO: formulário ao stakeholder — a prova da $($T.Id) parou no ambiente duas vezes iguais; ele repara o ambiente ou decide. Não dispare dev nem operator."
+                    # v3.69.4 (garden S8, T-111): a Task seguia em construção e o next seguinte a mandava construir de novo, apagando
+                    # a rota ("superado: a fila andou") antes do formulário. Agora ela sai da fila até a resposta.
+                    Out "  1. $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"ambiente: a prova parou igual duas vezes — decisão do stakeholder`" -Cause environment (a fila segue sem ela)"
+                    Out "  2. $(Get-AskFormLine $Root)"
+                    Out "  3. respondido: reparado → mark.ps1 -Task $($T.Id) -To build -Reopen resume; muda o plano → -Reopen replan -Decision `"<a decisão>`""
                 } else {
                     Out "PRÓXIMA AÇÃO: Arquiteto em instância nova (/arc question) com as duas reprovações iguais (.team-project/sprints/$n/handoff/$($T.Id)-evidencia.md): decidir o que muda — o plano, a prova ou a Task. Não dispare outro dev nem operator; depois, run.ps1 start -Task $($T.Id)."
                 }
@@ -2435,6 +2449,21 @@ try {
         # v3.64.4: plano emendado depois do último relatório — o relatório é de antes da emenda; começar pelo done mediria o código velho.
         $replannedN = (Test-Path -LiteralPath $rdN) -and (-not (Test-Path -LiteralPath $dv) -or (Get-Item -LiteralPath $dv).LastWriteTime -le (Get-Item -LiteralPath $rdN).LastWriteTime)
         $resume = if ($replannedN) { " O plano foi emendado com a decisão do stakeholder depois do último relatório (.team-project/sprints/$n/handoff/$($next.Id)-replanned.md): comece por run.ps1 start — o dev em instância nova aplica a emenda pelo cartão. Não comece por run.ps1 done: o relatório que existe é de antes da emenda." } elseif ($cur -and (Test-Path -LiteralPath $dv)) { " A Task já está em $($next.Mark) com relatório em .team-project/sprints/$n/delivery/$($next.Id).md: se o dev voltou com a entrega, comece por run.ps1 done; se caiu no meio, run.ps1 start retoma pelo cartão." } else { '' }
+        # v3.69.4 (garden S8, T-111, S8-I43): a Task elegível é a MESMA da decisão do stakeholder ainda sem resposta — a fila não
+        # andou. Antes a rota saía como "superado: a fila andou", o executor voltava à mesma Task e recusava ("já decidido").
+        # Vale para a rota pronta (sem espera) das decisões sobre construir a Task, gravada há menos de 24 h.
+        $arSame = Get-AskRoute $Root
+        $arAge = 999.0; if ($arSame) { try { $arAge = ((Get-Date) - [datetime]::ParseExact([string]$arSame.at, 'yyyy-MM-dd HH:mm:ss', $null)).TotalHours } catch { } }
+        if ($arSame -and [string]$arSame.task -eq $next.Id -and $arAge -lt 24 -and -not ($arSame.PSObject.Properties['ready'] -and $arSame.ready -eq $false) -and [string]$arSame.rota -in @('ambiente', 'ambiente-repetido', 'configuracao-do-alvo', 'estado-de-partida', 'vaivem-alvo', 'gap-produto')) {
+            Out "PRÓXIMA AÇÃO: formulário ao stakeholder antes de construir $($next.Id) — a decisão sobre ela segue sem resposta (rota $([string]$arSame.rota) desde $([string]$arSame.at): $([string]$arSame.motivo)). Não dispare executor nem dev: ele voltaria ao mesmo ponto."
+            $czSame = switch ([string]$arSame.rota) { 'configuracao-do-alvo' { 'target-configuration' } 'estado-de-partida' { 'starting-state' } 'gap-produto' { 'requirement' } default { 'environment' } }
+            Out "  1. $plugin/mark.ps1 -Task $($next.Id) -To blocked -Reason `"$([string]$arSame.rota): decisão do stakeholder pendente`" -Cause $czSame (a fila segue sem ela)"
+            Out "  2. $(Get-AskFormLine $Root)"
+            Out "  3. respondido: run.ps1 start -Task $($next.Id) (apaga a rota) ou mark.ps1 -Task $($next.Id) -To build -Reopen resume"
+            Say "$(Get-RunLabel $next.Id) está parada esperando uma decisão sua; vou perguntar antes de tentar de novo."
+            Set-NextVerdict $Root ''   # formulário, não agente: o "agir" de um next anterior (disparar o executor) não vale mais
+            exit 3
+        }
         Set-AskRoute $Root '' -Because 'a fila andou (uma Task ficou elegível)'   # v3.58.3 (G24): a fila anda — nenhuma decisão do stakeholder pendente nesta rodada
         Out "PRÓXIMA AÇÃO: construir $($next.Id) — $($next.Title) (executor de Task)"
         Say "Construindo $(Get-RunLabel $next.Id)."
