@@ -579,6 +579,14 @@ function New-QmBaseline($M, $Old, [string]$Sprint, $EnforceFrom, [string]$By) {
     }
     $mods = [ordered]@{}; foreach ($k in @($an.Modules.Keys | Sort-Object)) { $mo = $an.Modules[$k]; $mods[$k] = [ordered]@{ fanOut = $mo.fanOut; files = $mo.files; loc = $mo.loc } }
     $exc = @(QmArr (Get-QmProp $Old 'exceptions') | Where-Object { $files.Contains([string]$_.path) -or $mods.Contains([string]$_.path) })
+    # v3.69.2: o DT pago sai da régua — o arquivo (Q25) ou o módulo (Q26) voltou para dentro do limite; a exceção não serve mais.
+    $lim = $M.limits
+    $exc = @($exc | Where-Object {
+            $x = $_; $pth = [string]$x.path
+            if ([string]$x.rule -eq 'Q25' -and $files.Contains($pth) -and $lim -and $null -ne $lim.fileLoc) { return ([int]$files[$pth].loc -gt [double]$lim.fileLoc) }
+            if ([string]$x.rule -eq 'Q26' -and $mods.Contains($pth) -and $lim -and $null -ne $lim.fanOut) { return ([int]$mods[$pth].fanOut -gt [double]$lim.fanOut) }
+            return $true
+        })
     return [ordered]@{
         schema = 1; at = (Get-QmNow); tree = [string]$M.tree; sprint = $Sprint; enforceFrom = $EnforceFrom; by = $By
         files = $files; modules = $mods

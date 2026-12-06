@@ -45,6 +45,14 @@ O conteúdo de cada História — regras funcionais, protótipos, critérios de 
 |---|---|---|---|---|
 | H-<nnn> | <n> | <o que o stakeholder ressalvou> | H-<nnn> nova / Task na próxima Planning | <papel> |
 
+## Débito técnico
+
+> v3.69.2 (régua de qualidade — `standards/implementation-principles.md` §4.9, plano v3.69 §6.2). Um `DT-<nnn>` por pacote de adequação (sprint 0, `sprints/0/quality-adequacy.md`), por achado aceito como débito no portão (**Resolution:** debt ou ⚠️ com a **Decisão do PO**, citando o DT) ou por achado tardio (`quality.ps1 -Debt`). **Eu escrevo a linha; a exceção da régua com o mesmo DT é só do script** — ela impede que o débito trave as Tasks seguintes e que o arquivo cresça. Na Planning, o DT concorre pela reserva de débito (`guards.json → quality.debtReserve`, padrão 20 %), o mais velho que 2 sprints no topo; entra em `## Itens sem História` do Sprint Backlog (R20), e o DT grande ganha uma História técnica. A ordem técnica (ação 1 → 5) é do Arquiteto: não ponho a ação 4 de um módulo antes da 2 do mesmo módulo.
+
+| ID | Regra | Arquivo ou módulo | Medida × limite | Origem | Entrou em | Vira |
+|---|---|---|---|---|---|---|
+| DT-<nnn> | Q<nn> | `<caminho>` ou módulo `<nome>` | <valor> × <limite> | sprint 0 · portão S<n> (S<n>-F<k>) · achado tardio | S<n> | H-<nnn> / Task na próxima Planning |
+
 ## GAPs não-bloqueantes (origem: `pending.md`, QA — R30)
 
 > Todo GAP que a QA confirma em `pending.md` fora da Sprint Review, e que **não bloqueia** uma História em voo, ganha esta linha **no mesmo ciclo da confirmação** (R12 · R30). A QA aponta o ID na seção de roteamentos do veredito, endereçada a mim; eu abro a linha citando esse ID — sem ela, o GAP fica represado em `pending.md` e nunca concorre na Planning seguinte.

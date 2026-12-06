@@ -46,6 +46,13 @@ Roda **depois da Sprint Review**, com o resultado dela à vista, e encerra o spr
 - **Guardas:** deny legítimo <n> · falso positivo <n> · desligadas (`guards.json` → `disabled`) <IDs | nenhuma> · latência <média s por disparo>. **Falso positivo** = deny que o stakeholder ou o papel contestou com razão — vira ajuste de guarda no `/review`, nunca desligamento silencioso.
 - **`project.ps1` (C2):** <tabela colada — R14, R15, R21, R31> · falhas: <IDs | nenhuma>.
 
+### Régua de qualidade e achados repetidos
+
+> Fonte: `${CLAUDE_PLUGIN_ROOT}/scripts/checks/quality.ps1 -Repeated` (v3.69.2) — o achado com a mesma causa e a mesma regra (Q<n> ou §<n.n>) em dois sprints ou mais, nos `validation.md` dos 4 últimos. Sem régua no projeto ou sem repetição: "nenhum".
+
+- **Achados repetidos:** <causa · regra · sprints · IDs | nenhum>. Cada um vira **proposta de verificação automática** (regra de lint, teste de arquitetura, conversor) no formulário do fechamento; a aprovada entra como Task própria — o julgamento do QA encolhe a cada sprint.
+- **Débito técnico:** <DT abertos no `## Débito técnico` do Product Backlog · os que passaram de 2 sprints | nenhum> · reserva usada no sprint: <n %> de <`quality.debtReserve`>.
+
 ### Lições do sprint
 
 > Fonte: `sprints/<n>/lessons.md`, gerado por `${CLAUDE_PLUGIN_ROOT}/scripts/checks/knowledge.ps1 -Sprint <n> -Apply` **antes** do fechamento da pasta (v3.56.0). O SM copia os números e a decisão; não reescreve o conteúdo técnico (é do Arquiteto). Sem decisão de 🔺 GAP no sprint: "nenhuma decisão de GAP".

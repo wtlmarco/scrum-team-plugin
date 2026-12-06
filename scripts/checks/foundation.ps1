@@ -10,9 +10,14 @@
 #   next                                transições do quadro e a próxima ação (o papel a disparar, com o prompt)
 #   check [-Item S0-nn]                 a régua (só a do item, com -Item) — tabela regra · resultado · linha decisiva
 #   area -Add "<área>" -By <quem>       reabre o sprint 0 para uma área que o backlog vai tocar e ainda não está documentada
-#   close -By <quem> [-Decision <texto>]   aceite do stakeholder na review: Estado concluído e README §2
+#   close -By <quem> [-Decision <texto>] [-Strategy adequação|reserva|gates]   aceite do stakeholder na review: Estado concluído e README §2
 #   dispense -By <quem> -Because <motivo>  o stakeholder dispensa o sprint 0 (risco aceito): README §2 → dispensado
 #   gate                                o sprint funcional pode abrir? (lido pela G25 e pelo C2)
+#   quality -By <quem>                  (v3.69.2) projeto que já passou pelo sprint 0: reabre o quadro só com a frente de
+#                                       qualidade (Módulos do 03, medida, diagnóstico, adequação) — /sm sprint0 quality
+# v3.69.2 (régua de qualidade — plano v3.69 §5.1): no projeto existente (tipo retomada), o init cria a frente `qualidade`
+# (QUA-medida, QUA-diagnóstico, QUA-adequação); o close dela pede -Strategy adequação|reserva|gates, grava a estratégia e uma
+# exceção da régua por violação de cada DT de ação 3–5 (quality-debt.ps1). Gate ausente não ganha exceção.
 # Exit: 0 · 1 = a régua ou o portão reprovou · 2 = erro de uso ou de leitura (nada gravado).
 
 param(
@@ -23,11 +28,14 @@ param(
     [string]$By = '',
     [string]$Decision = '',
     [string]$Because = '',
+    [string]$Strategy = '',
     [string]$Root = (Get-Location).Path
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+. (Join-Path $PSScriptRoot 'quality-lib.ps1')
+. (Join-Path $PSScriptRoot 'quality-debt.ps1')
 if (Test-Path -LiteralPath $Root) { $Root = (Get-Item -LiteralPath $Root).FullName.TrimEnd('\', '/') }   # nome longo: o FullName do Get-ChildItem vem expandido
 
 $script:Todo = [char]::ConvertFromUtf32(0x2B1C); $script:Red = [char]::ConvertFromUtf32(0x1F534)
@@ -51,6 +59,14 @@ $script:EnvItems = @(
     @{ Rule = 'AMB-baseline'; Title = 'Linha de base do QA (/qa baseline) com os comandos do ambiente'; Owner = 'QA'; Front = 'prova'; Est = '0,5' }
     @{ Rule = 'AMB-cenário'; Title = 'Suíte inicial de cenários e um cenário ponta a ponta rodado no alvo'; Owner = 'QA'; Front = 'prova'; Est = '0,5' }
 )
+# v3.69.2: a frente de qualidade do projeto existente (plano v3.69 §5.1.1); QUA-módulos só no /sm sprint0 quality (§5.1.7).
+$script:QuaItems = @(
+    @{ Rule = 'QUA-módulos'; Title = 'Seção Módulos do 03 (e o Mapa provisório, com o DT de cada linha)'; Owner = 'Arquiteto'; Front = 'qualidade'; Est = '0,5'; Reopen = $true }
+    @{ Rule = 'QUA-medida'; Title = 'Adaptador da stack (guards.json → quality.measure), régua inicial e inventário'; Owner = 'Arquiteto'; Front = 'qualidade'; Est = '1'; Reopen = $false }
+    @{ Rule = 'QUA-diagnóstico'; Title = 'Diagnóstico de qualidade (sprints/0/quality-diagnosis.md)'; Owner = 'QA'; Front = 'qualidade'; Est = '0,5'; Reopen = $false }
+    @{ Rule = 'QUA-adequação'; Title = 'Adequação estimada em DT (sprints/0/quality-adequacy.md)'; Owner = 'Arquiteto'; Front = 'qualidade'; Est = '0,5'; Reopen = $false }
+)
+$script:Strategies = [ordered]@{ 'adequação' = 'sprint de adequação antes do primeiro sprint funcional'; 'reserva' = 'reserva de capacidade em cada sprint'; 'gates' = 'só os gates agora, o resto ao tocar (regra 38)' }
 $script:RoleAgent = @{ 'PO' = 'product-owner'; 'Arquiteto' = 'architect'; 'dev' = 'developer'; 'QA' = 'quality-assurance' }
 
 function Fail([string]$Msg) { [Console]::Error.WriteLine("foundation: $Msg"); exit 2 }
@@ -332,9 +348,91 @@ function Test-Conformance([string[]]$Files) {
     return @{ Status = 'ok'; Line = "QA ✅ em $(($Files | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')"; Bad = @(); Pending = @() }
 }
 
+# v3.69.2 · a régua da frente de qualidade (plano v3.69 §5.1.1, §5.1.6). Cada uma: @{ Status; Line }.
+function Get-QuaContext {
+    $g = Get-Guards; $q = Get-QmProp $g 'quality'
+    Set-QmRoot $Root
+    $doc = Find-QmArchitectureDoc $Root $q
+    $map = @(); if ($doc) { $map = @(Get-QmModuleMap (Read-Text (Join-Path $Root $doc))) }
+    return @{ G = $g; Q = $q; Doc = $doc; Map = $map }
+}
+function Get-QuaModuleIssues($Ctx, [bool]$NeedDt) {
+    $iss = @()
+    if (-not $Ctx.Doc) { return @('o SDD técnico (03) não foi encontrado (guards.json → quality.architectureDoc)') }
+    if (-not @($Ctx.Map).Count) { return @("o $($Ctx.Doc) não declara a seção Módulos (módulo · pasta · responsabilidade — deliverables/sdd/03-architecture.md)") }
+    $files = @(Get-QmSourceFiles $Root $Ctx.G $Ctx.Q)
+    $out = @($files | Where-Object { -not (Get-QmModuleOf $_ $Ctx.Map) })
+    if ($out.Count) { $iss += "$($out.Count) arquivo(s) de produção fora de todo módulo (Módulos ou Mapa provisório): $((@($out) | Select-Object -First 4) -join ', ')$(if ($out.Count -gt 4) { '…' })" }
+    if ($NeedDt) { $nodt = @($Ctx.Map | Where-Object { $_.provisional -and -not $_.dt } | ForEach-Object { $_.path }); if ($nodt.Count) { $iss += "linha(s) do Mapa provisório sem o DT da reorganização: $((@($nodt) | Select-Object -First 4) -join ', ')" } }
+    return $iss
+}
+function Test-QuaRule([string]$Rule) {
+    $ctx = Get-QuaContext
+    switch ($Rule) {
+        'QUA-módulos' {
+            $iss = @(Get-QuaModuleIssues $ctx $true)
+            if ($iss.Count) { return @{ Status = 'falhou'; Line = ($iss -join '; ') } }
+            return @{ Status = 'ok'; Line = "$(@($ctx.Map | ForEach-Object { $_.module } | Select-Object -Unique).Count) módulo(s) em $($ctx.Doc)$(if (@($ctx.Map | Where-Object { $_.provisional }).Count) { "; $(@($ctx.Map | Where-Object { $_.provisional }).Count) linha(s) no Mapa provisório, cada uma com o DT" })" }
+        }
+        'QUA-medida' {
+            $iss = @()
+            $d = Find-QmS0Dir $Root
+            if (-not $d) { return @{ Status = 'falhou'; Line = 'sem a medição do sprint 0 (quality.ps1 -Id S0 -Measure grava quality/<…>/S0/measure.json)' } }
+            $m = $null; try { $m = Read-Text (Join-Path $d 'measure.json') | ConvertFrom-Json } catch { }
+            if (-not $m -or [int]$m.schema -ne 1) { $iss += 'measure.json ilegível ou fora do schema 1' }
+            else {
+                $nf = @(QmArr $m.files).Count; $ne = @(QmArr $m.edges).Count
+                if (-not $nf) { $iss += 'measure.json sem arquivos de produção (guards.json → quality.sourceRoots)' }
+                if (-not $ne -and -not (Get-QmProp $m.na 'V6')) { $iss += 'measure.json sem arestas de import (ferramenta em quality.measure ou quality.imports.pattern; ou "não aplicável" no V6 da Ficha)' }
+                $outm = @(QmArr $m.files | Where-Object { -not $_.module }).Count
+                if ($outm) { $iss += "$outm arquivo(s) sem módulo na medida (Módulos ou Mapa provisório do 03)" }
+            }
+            if (-not (Read-QmBaseline $Root)) { $iss += 'sem a régua (quality.ps1 -Baseline -Init grava .team-project/quality/baseline.json)' }
+            if (-not (Test-Path -LiteralPath (Join-Path $script:Tp 'architect/inventory.md'))) { $iss += 'sem o inventário (inventory.ps1 grava .team-project/architect/inventory.md)' }
+            if ($iss.Count) { return @{ Status = 'falhou'; Line = ($iss -join '; ') } }
+            return @{ Status = 'ok'; Line = "measure.json com $(@(QmArr $m.files).Count) arquivo(s) e $(@(QmArr $m.edges).Count) aresta(s); régua e inventário gravados" }
+        }
+        'QUA-diagnóstico' {
+            $p = Join-Path $script:S0 'quality-diagnosis.md'
+            if (-not (Test-Path -LiteralPath $p)) { return @{ Status = 'falhou'; Line = 'sprints/0/quality-diagnosis.md ausente (quality.ps1 -Diagnose)' } }
+            $t = Read-Text $p; $iss = @()
+            $miss = @(1..6 | Where-Object { $t -notmatch "(?m)^## $_\." }); if ($miss.Count) { $iss += "sem a(s) seção(ões) $($miss -join ', ')" }
+            $v = [regex]::Match($t, '(?m)^\*\*Veredito do QA:\*\*([^\r\n]*)')
+            if (-not $v.Success -or $v.Groups[1].Value -match '<') { $iss += 'sem o veredito do QA (**Veredito do QA:** ✅ | ⚠️ | ❌)' }
+            elseif ($v.Groups[1].Value.Contains($E.Fail)) { $iss += "o QA reprovou o diagnóstico:$($v.Groups[1].Value)" }
+            $s5 = [regex]::Match($t, '(?ms)^## 5\.[^\r\n]*\r?\n(.*?)(?=^## 6\.|\z)')
+            if (-not $s5.Success -or $s5.Groups[1].Value.Trim().StartsWith('<') -or -not $s5.Groups[1].Value.Trim()) { $iss += 'a seção 5 (o que ferramenta não mede) sem a amostra do QA' }
+            if ($iss.Count) { return @{ Status = 'falhou'; Line = ($iss -join '; ') } }
+            return @{ Status = 'ok'; Line = "diagnóstico com as seis seções e o veredito do QA ($($v.Groups[1].Value.Trim()))" }
+        }
+        'QUA-adequação' {
+            $md = Join-Path $script:S0 'quality-adequacy.md'; $j = Read-QmAdequacyJson $Root
+            if (-not (Test-Path -LiteralPath $md) -or -not $j) { return @{ Status = 'falhou'; Line = 'sprints/0/quality-adequacy.md ausente (quality.ps1 -Adequacy)' } }
+            $iss = @(); $rev = Read-QmAdequacyReview $Root
+            $d = Find-QmS0Dir $Root
+            if ($d -and (Get-Item -LiteralPath (Join-Path $d 'measure.json')).LastWriteTime -gt (Get-Item -LiteralPath (Join-Path $script:S0 'quality-adequacy.json')).LastWriteTime.AddSeconds(2)) { $iss += 'a medição do sprint 0 é mais nova que a adequação: rode quality.ps1 -Adequacy de novo (a revisão de cada DT fica)' }
+            $noRev = @(); $noWhy = @()
+            foreach ($p in (QmArr $j.packages)) {
+                $r = if ($rev.ContainsKey([string]$p.id)) { $rev[[string]$p.id] } else { $null }
+                $v = if ($r) { ConvertFrom-QmUn $r.Revised } else { $null }
+                if ($null -eq $v) { $noRev += [string]$p.id; continue }
+                $s = [double]$p.effort
+                if ($s -gt 0 -and [Math]::Abs($v - $s) / $s -gt 0.5 -and (-not $r.Motive -or (Test-Placeholder $r.Motive))) { $noWhy += "$($p.id) ($(Format-QmUn $s) → $(Format-QmUn $v) un)" }
+            }
+            if ($noRev.Count) { $iss += "$($noRev.Count) DT sem a estimativa revisada do Arquiteto: $((@($noRev) | Select-Object -First 5) -join ', ')" }
+            if ($noWhy.Count) { $iss += "ajuste acima de 50 % sem motivo: $($noWhy -join ', ')" }
+            $iss += @(Get-QuaModuleIssues (Get-QuaContext) $true | Where-Object { $_ -match 'Mapa provisório sem' })
+            if ($iss.Count) { return @{ Status = 'falhou'; Line = ($iss -join '; ') } }
+            return @{ Status = 'ok'; Line = "$(@(QmArr $j.packages).Count) DT revisado(s) pelo Arquiteto" }
+        }
+    }
+    return @{ Status = 'n-a'; Line = "regra desconhecida: $Rule" }
+}
+
 function Invoke-Rule([string]$Rule, [string]$SddRel, [string[]]$AreaList) {
     $d = @($script:Docs | Where-Object { $_.Rule -eq $Rule })
     if ($d.Count) { return (Test-DocRule $d[0] $SddRel $AreaList) }
+    if ($Rule -like 'QUA-*') { return (Test-QuaRule $Rule) }
     return (Test-EnvRule $Rule)
 }
 
@@ -351,7 +449,7 @@ function Get-Items([string]$Board) {
             $idm = [regex]::Match($row[0], 'S0-\d+'); if (-not $idm.Success) { continue }
             $mark = $null; foreach ($m in $script:Marks) { if ($row[0].Contains($m)) { $mark = $m; break } }
             $files = @([regex]::Matches((Get-Cell $row $c['Arquivos']), '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value })
-            $rules = @((Clean-Cell (Get-Cell $row $c['Régua'])) -split '[,;\s]+' | Where-Object { $_ -match '^(SDD|AMB)-' })
+            $rules = @((Clean-Cell (Get-Cell $row $c['Régua'])) -split '[,;\s]+' | Where-Object { $_ -match '^(SDD|AMB|QUA)-' })
             $items += [pscustomobject]@{ Id = $idm.Value; Mark = $mark; Title = (Clean-Cell (Get-Cell $row $c['Item'])); Front = (Clean-Cell (Get-Cell $row $c['Frente']))
                 Owner = (Clean-Cell (Get-Cell $row $c['Dono'])); Rules = $rules; Files = $files; Area = (Clean-Cell (Get-Cell $row $c['Área'])) }
         }
@@ -398,6 +496,14 @@ function Set-BoardField([string]$Label, [string]$Value) {
     $re = '(?m)^(\|\s*\*\*' + [regex]::Escape($Label) + '\*\*\s*\|)[^\r\n]*(?=\r?$)'
     if ($b -notmatch $re) { Fail "o quadro não tem a linha '$Label'" }
     $b = [regex]::Replace($b, $re, { param($m) $m.Groups[1].Value + ' ' + $Value + ' |' })
+    Write-Utf8 $script:BoardPath $b
+}
+
+# v3.69.2: a linha do cabeçalho que o quadro antigo não tem entra depois do Aceite.
+function Set-OrAddBoardField([string]$Label, [string]$Value) {
+    $b = Get-BoardText
+    if ($b -match ('(?m)^\|\s*\*\*' + [regex]::Escape($Label) + '\*\*\s*\|')) { Set-BoardField $Label $Value; return }
+    $b = ([regex]'(?m)^(\|\s*\*\*Aceite\*\*\s*\|[^\r\n]*)').Replace($b, { param($m) $m.Groups[1].Value + "`n| **$Label** | $Value |" }, 1)
     Write-Utf8 $script:BoardPath $b
 }
 
@@ -450,6 +556,8 @@ function Get-Assessment {
     return @{ Sdd = $sdd; Rows = $rows }
 }
 
+function Get-QuaRow($X, [int]$N) { return "| $($script:Todo) S0-$('{0:d2}' -f $N) | $($X.Title) | $($X.Front) | $($X.Owner) | $($X.Est) | $($X.Rule) | — | transversal |" }
+
 function New-BoardText($Assessment, $Kind) {
     $n = 0; $lines = @()
     $docRows = @($Assessment.Rows | Where-Object { $_.Doc })
@@ -466,6 +574,8 @@ function New-BoardText($Assessment, $Kind) {
         $n++
         $lines += "| $($script:Todo) S0-$('{0:d2}' -f $n) | $($x.Title) | $($x.Front) | $($x.Owner) | $($x.Est) | $($x.Rule) | — | transversal |"
     }
+    # v3.69.2: no projeto existente, a frente de qualidade (medir, diagnosticar, estimar a adequação) — plano v3.69 §5.1.1.
+    if ($Kind.Kind -eq 'retomada') { foreach ($x in @($script:QuaItems | Where-Object { -not $_.Reopen })) { $n++; $lines += (Get-QuaRow $x $n) } }
     $kindText = if ($Kind.Kind -eq 'retomada') { 'retomada — documentar o sistema como ele é' } else { 'novo — o SDD veio do /sm sdd; o sprint 0 confere e monta o ambiente' }
     return @"
 # Sprint 0 — Fundação
@@ -482,7 +592,8 @@ function New-BoardText($Assessment, $Kind) {
 | **Áreas documentadas** | nenhuma |
 | **Escopo aprovado** | <data — decisão — por quem> |
 | **Aceite** | <data — decisão — por quem> |
-
+$(if ($Kind.Kind -eq 'retomada') { "| **Estratégia de adequação** | <a decidir na review: adequação · reserva · gates> |
+" })
 ## Itens
 
 Legenda: $($script:Todo) a fazer · $($E.Plan) plano · $($E.Build) construção · $($E.QA) conformidade (QA) · $($E.Done) pronto · $($script:Red) bloqueado
@@ -584,6 +695,76 @@ function Invoke-Next {
                 Out "PRÓXIMA AÇÃO: $($it.Id) — o QA ainda não gravou o veredito ($($c.Line))"
                 Say-Dispatch 'quality-assurance' (Get-QaDocPrompt $it) ''
                 exit 0
+            }
+            continue
+        }
+        # v3.69.2 · a frente de qualidade (plano v3.69 §5.1.1): medir, diagnosticar, estimar a adequação. Sem refatorar.
+        if ($it.Front -match '(?i)qualidade') {
+            $qr = Test-QuaRule (@($it.Rules)[0])
+            if ($qr.Status -eq 'ok' -and $it.Mark -ne $E.Done) { Set-Mark $it.Id $E.Done $qr.Line; Out "$($it.Id) $($E.Done) — $($qr.Line)"; continue }
+            $qs = '${CLAUDE_PLUGIN_ROOT}/scripts/checks'
+            switch (@($it.Rules)[0]) {
+                'QUA-módulos' {
+                    $pr = "Sprint 0 (fundação), item $($it.Id) — a seção Módulos do SDD técnico (03), no modelo `${CLAUDE_PLUGIN_ROOT}/deliverables/sdd/03-architecture.md: módulo · pasta · responsabilidade, a partir do desenho do sistema, não das pastas. Onde a pasta de hoje não bate, escreva o Mapa provisório (caminho atual → módulo) com um DT-<nnn> por linha (a reorganização vira débito estimado; standards/implementation-principles.md §2.4). Não mova arquivo. Régua: powershell -NoProfile -File $qs/foundation.ps1 check -Item $($it.Id). Hoje: $($qr.Line). Retorno curto (R28)."
+                    if ($it.Mark -eq $script:Todo) { Set-Mark $it.Id $E.Build 'Arquiteto: Módulos do 03'; Out "PRÓXIMA AÇÃO: $($it.Id) → $($E.Build) — o Arquiteto escreve os Módulos do 03"; Say-Dispatch 'architect' $pr 'Agora: o arquiteto organiza o mapa das partes do sistema.'; exit 0 }
+                    Invoke-Return $it 'architect' "régua: $($qr.Line)" ($pr + " Devolvido: a régua reprovou."); exit 0
+                }
+                'QUA-medida' {
+                    $plan = @(Get-ChildItem -LiteralPath (Join-Path $script:S0 'plan') -File -Filter "$($it.Id)-*.md" -ErrorAction SilentlyContinue | Select-Object -First 1)
+                    $planRel = if ($plan.Count) { ".team-project/sprints/0/plan/$($plan[0].Name)" } else { '' }
+                    $arcP = "Sprint 0 (fundação), item $($it.Id) — a medida da régua de qualidade. Escreva o plano curto em .team-project/sprints/0/plan/$($it.Id)-qualidade.md com o bloco '## guards.json proposto': quality.sourceRoots, quality.measure (as ferramentas da stack, pelo perfil `${CLAUDE_PLUGIN_ROOT}/standards/stacks/<stack>/quality.md; formato em `${CLAUDE_PLUGIN_ROOT}/standards/quality-measure.md §3), quality.imports quando a varredura não cobre a linguagem, e quality.architectureDoc se o 03 não está no lugar padrão. Todo arquivo de produção precisa cair num módulo do 03 (Módulos ou Mapa provisório). Quem grava o guards.json é a sessão; quem mede é o operator. Régua hoje: $($qr.Line). Retorno curto (R28)."
+                    if ($it.Mark -eq $script:Todo -or ($it.Mark -eq $E.Plan -and -not $planRel)) {
+                        if ($it.Mark -eq $script:Todo) { Set-Mark $it.Id $E.Plan 'plano da medida (Arquiteto)' }
+                        Out "PRÓXIMA AÇÃO: $($it.Id) → $($E.Plan) — o Arquiteto escreve o bloco quality.measure"
+                        Say-Dispatch 'architect' $arcP 'Agora: o arquiteto prepara a medição da qualidade do código.'
+                        exit 0
+                    }
+                    $opP = "Sprint 0 (fundação), item $($it.Id) — meça o projeto, em ordem, e devolva o exit de cada um: (1) powershell -NoProfile -File $qs/quality.ps1 -Id S0 -Measure; (2) $(if (Read-QmBaseline $Root) { 'a régua já existe: pule' } else { "powershell -NoProfile -File $qs/quality.ps1 -Baseline -Init" }); (3) powershell -NoProfile -File $qs/inventory.ps1. Não corrija nada. Retorno curto (R28)."
+                    if ($it.Mark -eq $E.Plan) {
+                        Set-Mark $it.Id $E.Build "medida pelo plano $planRel"
+                        Add-Registry $it.Id 'guards.json' 'a sessão grava o bloco proposto do plano (autorizado no escopo)'
+                        Out "PRÓXIMA AÇÃO: $($it.Id) → $($E.Build) — a sessão grava em .team-project/guards.json o bloco '## guards.json proposto' de $planRel e dispara o operator"
+                        Say-Dispatch 'operator' $opP 'Agora: o time mede a qualidade do código como ele está.'
+                        exit 0
+                    }
+                    Set-Mark $it.Id $E.Plan 'a medida não passou na régua'
+                    Invoke-Return $it 'architect' "régua: $($qr.Line)" "Sprint 0 (fundação), item $($it.Id): a medida não passa na régua — $($qr.Line). Corrija o plano $planRel (mesmo arquivo); a sessão grava o guards.json e o operator mede de novo. Retorno curto (R28)."
+                    exit 0
+                }
+                'QUA-diagnóstico' {
+                    $dgp = Join-Path $script:S0 'quality-diagnosis.md'
+                    $opP = "Sprint 0 (fundação), item $($it.Id) — o diagnóstico: powershell -NoProfile -File $qs/quality.ps1 -Diagnose (comando longo: as ferramentas de quality e a medida). Devolva o exit e a linha 'diagnóstico:'. Retorno curto (R28)."
+                    $qaP = "Sprint 0 (fundação), item $($it.Id) — complete .team-project/sprints/0/quality-diagnosis.md no modelo `${CLAUDE_PLUGIN_ROOT}/roles/quality-assurance/templates/quality-diagnosis.md: na seção 5, uma amostra das peças maiores e mais alteradas (seção 4) — responsabilidade, regra de negócio fora do domínio, substituição e segregação de interface (§4.8), nomes (§4.1), cada achado com arquivo:linha e a seção do standard; e o **Veredito do QA:** ✅ (a medida retrata o projeto), ⚠️ (com ressalva) ou ❌ (a medida não retrata: diga o que falta medir). Você reprova, não corrige. Não rode build. Retorno curto (R28)."
+                    if ($it.Mark -eq $script:Todo -or -not (Test-Path -LiteralPath $dgp)) {
+                        if ($it.Mark -eq $script:Todo) { Set-Mark $it.Id $E.Build 'diagnóstico (operator, depois o QA)' }
+                        Out "PRÓXIMA AÇÃO: $($it.Id) → $($E.Build) — o operator gera o diagnóstico"
+                        Say-Dispatch 'operator' $opP 'Agora: o time levanta onde o código está fora dos padrões.'
+                        exit 0
+                    }
+                    if ($qr.Line -match 'reprovou') {
+                        Invoke-Return $it 'architect' $qr.Line "Sprint 0 (fundação), item $($it.Id): o QA reprovou o diagnóstico ($($qr.Line)) — a medida não retrata o projeto. Corrija o bloco quality.measure no plano de .team-project/sprints/0/plan/ (a sessão grava o guards.json; o operator roda quality.ps1 -Diagnose de novo). Retorno curto (R28)."
+                        exit 0
+                    }
+                    Out "PRÓXIMA AÇÃO: $($it.Id) — o QA completa o diagnóstico ($($qr.Line))"
+                    Say-Dispatch 'quality-assurance' $qaP 'Agora: a qualidade revisa o diagnóstico do código.'
+                    exit 0
+                }
+                'QUA-adequação' {
+                    $arP = "Sprint 0 (fundação), item $($it.Id) — revise .team-project/sprints/0/quality-adequacy.md no modelo `${CLAUDE_PLUGIN_ROOT}/roles/architect/templates/quality-adequacy.md: para cada DT, leia os arquivos dos pontos críticos e escreva na coluna **Revisada (un)** a estimativa confirmada ou ajustada e, em **Motivo**, a razão numa linha (obrigatória acima de 50 % da partida). Confira as dependências (a ordem 1–5 é técnica). Não edite as outras colunas: o script as regera. Régua: powershell -NoProfile -File $qs/foundation.ps1 check -Item $($it.Id). Hoje: $($qr.Line). Retorno curto (R28)."
+                    if ($it.Mark -eq $script:Todo -or -not (Read-QmAdequacyJson $Root) -or $qr.Line -match 'mais nova que a adequa') {
+                        $global:LASTEXITCODE = 0
+                        $ao = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'quality.ps1') -Adequacy -Root $Root 2>&1 | Out-String
+                        if ($LASTEXITCODE -ne 0) { Fail "quality.ps1 -Adequacy: $($ao.Trim())" }
+                        $a1 = ($ao.Trim() -split "`r?`n")[0]
+                        $arP = $arP.Replace("Hoje: $($qr.Line).", "Hoje: $((Test-QuaRule 'QUA-adequação').Line).")
+                        if ($it.Mark -eq $script:Todo) { Set-Mark $it.Id $E.Build $a1 }
+                        Out "PRÓXIMA AÇÃO: $($it.Id) → $($E.Build) — o Arquiteto revisa a estimativa de cada DT · $a1"
+                        Say-Dispatch 'architect' $arP 'Agora: o arquiteto revisa quanto custa adequar o código.'
+                        exit 0
+                    }
+                    Invoke-Return $it 'architect' "régua: $($qr.Line)" ($arP + ' Devolvido: a régua reprovou.')
+                    exit 0
+                }
             }
             continue
         }
@@ -723,6 +904,7 @@ try {
                 foreach ($x in $script:EnvItems) { $y = Test-EnvRule $x.Rule; Add-Result $x.Rule $y.Status $y.Line }
                 $files = @($script:Docs | ForEach-Object { Get-DocPath $_ $sdd })
                 $c = Test-Conformance $files; Add-Result 'QA-conformidade' $c.Status $c.Line
+                if ($b) { foreach ($qi in @(Get-Items $b | Where-Object { $_.Front -match '(?i)qualidade' })) { foreach ($r in $qi.Rules) { $x = Test-QuaRule $r; Add-Result $r $x.Status $x.Line } } }
                 if ($b) {
                     $items = @(Get-Items $b); $open = @($items | Where-Object { $_.Mark -ne $E.Done })
                     if ($open.Count) { Add-Result 'itens' 'falhou' ("$($open.Count) de $($items.Count) sem ✅: " + (($open | ForEach-Object { "$($_.Mark) $($_.Id)" }) -join ', ')) }
@@ -763,17 +945,49 @@ try {
             $b = Get-BoardText
             if (-not $b) { Fail 'não há sprints/0/foundation.md' }
             if (-not $By.Trim()) { Fail 'close exige -By "<quem aceitou>"' }
+            $itemsC = @(Get-Items $b)
+            $quaC = @($itemsC | Where-Object { $_.Front -match '(?i)qualidade' })
+            $reopenQ = (Get-BoardField $b 'Estado') -match '(?i)qualidade'
+            # v3.69.2: com a frente de qualidade, a review responde como pagar a adequação (plano v3.69 §5.1.5).
+            $stratKey = ''
+            if ($quaC.Count) {
+                $stratKey = @($script:Strategies.Keys | Where-Object { $Strategy.Trim() -and ($_ -eq $Strategy.Trim().ToLowerInvariant() -or ($_ -replace 'ç', 'c' -replace 'ã', 'a') -eq ($Strategy.Trim().ToLowerInvariant() -replace 'ç', 'c' -replace 'ã', 'a')) } | Select-Object -First 1)
+                if (-not $stratKey) { Fail "a frente de qualidade pede a estratégia de pagamento da adequação, respondida no formulário da review: -Strategy adequação (recomendada: sprint de adequação antes do primeiro sprint funcional) | reserva (reserva de capacidade em cada sprint) | gates (só os gates agora, o resto ao tocar)" }
+            }
             $sdd = Get-SddRel; $areas = @(Get-Areas $b)
-            foreach ($d in $script:Docs) { $x = Test-DocRule $d $sdd $areas; Add-Result $d.Rule $x.Status $x.Line }
-            foreach ($x in $script:EnvItems) { $y = Test-EnvRule $x.Rule; Add-Result $x.Rule $y.Status $y.Line }
-            $c = Test-Conformance @($script:Docs | ForEach-Object { Get-DocPath $_ $sdd }); Add-Result 'QA-conformidade' $c.Status $c.Line
-            $open = @(Get-Items $b | Where-Object { $_.Mark -ne $E.Done })
+            if (-not $reopenQ) {
+                foreach ($d in $script:Docs) { $x = Test-DocRule $d $sdd $areas; Add-Result $d.Rule $x.Status $x.Line }
+                foreach ($x in $script:EnvItems) { $y = Test-EnvRule $x.Rule; Add-Result $x.Rule $y.Status $y.Line }
+                $c = Test-Conformance @($script:Docs | ForEach-Object { Get-DocPath $_ $sdd }); Add-Result 'QA-conformidade' $c.Status $c.Line
+            }
+            foreach ($qi in $quaC) { foreach ($r in $qi.Rules) { $x = Test-QuaRule $r; Add-Result $r $x.Status $x.Line } }
+            $open = @($itemsC | Where-Object { $_.Mark -ne $E.Done })
             if ($open.Count) { Add-Result 'itens' 'falhou' (($open | ForEach-Object { "$($_.Mark) $($_.Id)" }) -join ', ') } else { Add-Result 'itens' 'ok' 'todos ✅' }
             if (@($script:Results | Where-Object { $_.Resultado -eq 'falhou' }).Count) {
                 Write-Results 'Sprint 0 · o aceite não grava: a régua reprovou'
                 exit 1
             }
             $dec = if ($Decision.Trim()) { $Decision.Trim() -replace '\|', '/' } else { 'aprovar' }
+            $qNote = ''
+            if ($quaC.Count) {
+                $ex = Add-QmAdequacyExceptions $Root
+                $bq = Read-QmBaseline $Root
+                if ($reopenQ -and $bq) { $ef = (Get-QmCurrentSprint $Root) + 1; $bq | Add-Member -NotePropertyName enforceFrom -NotePropertyValue $ef -Force; Save-QmBaseline $Root $bq }
+                $nDt = @(QmArr (Read-QmAdequacyJson $Root).packages).Count
+                Set-OrAddBoardField 'Estratégia de adequação' "$stratKey — $($script:Strategies[$stratKey]) — $(Today) — $($By -replace '\|', '/')"
+                Add-Registry 'S0' 'estratégia de adequação' "$stratKey · $nDt DT · $($ex.Count) exceção(ões) na régua"
+                $qNote = "régua: $($ex.Count) exceção(ões) presas a $($ex.Dts) DT (gate ausente não ganha exceção)$(if ($reopenQ -and $bq) { "; o sprint $((Get-QmCurrentSprint $Root)) é o de aviso, a régua reprova a partir do sprint $ef" }). O PO lança os $nDt DT em ## Débito técnico do Product Backlog (sprints/0/quality-adequacy.md) com a estratégia '$stratKey'."
+            }
+            if ($reopenQ) {
+                Set-BoardField 'Estado' "concluído em $(Today)"
+                Add-Registry 'S0' 'aceite da frente de qualidade' "$dec · $By"
+                $row = Get-ReadmeRow
+                if ($row) { Set-ReadmeRow ((($row -replace '\s*·\s*qualidade em andamento', '') -replace '\s*·\s*qualidade concluída em \S+', '') + " · qualidade concluída em $(Today)") }
+                Write-Results 'Sprint 0 · frente de qualidade aceita'
+                Out ''
+                Out "foundation: frente de qualidade concluída — $qNote"
+                exit 0
+            }
             $docd = @((Get-BoardField $b 'Áreas documentadas') -split '[,;]' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '(?i)^nenhuma' -and -not (Test-Placeholder $_) })
             $now = @((Get-BoardField $b 'Áreas em documentação') -split '[,;]' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not (Test-Placeholder $_) -and $_ -notmatch '(?i)^nenhuma' })
             $all = @(@($docd) + @($now) | Select-Object -Unique)
@@ -786,6 +1000,66 @@ try {
             Write-Results 'Sprint 0 · aceite gravado'
             Out ''
             Out "foundation: sprint 0 concluído — o backlog funcional abre (/clear e /sm sprint prepare). História de área fora de '$($all -join ', ')': /sm sprint0 area <área> antes."
+            if ($qNote) { Out "  $qNote" }
+            exit 0
+        }
+        'quality' {
+            # v3.69.2 (plano v3.69 §5.1.7, decisão 9): o projeto que já passou pelo sprint 0 recebe a frente de qualidade.
+            if (-not $By.Trim()) { Fail 'quality exige -By "<quem pediu>"' }
+            $b = Get-BoardText
+            $qset = @($script:QuaItems)
+            if ($b) {
+                $est = Get-BoardField $b 'Estado'
+                if (@(Get-Items $b | Where-Object { $_.Front -match '(?i)qualidade' }).Count) { Fail 'a frente de qualidade já está no quadro do sprint 0 (itens QUA-*): em andamento, segue pelo foundation.ps1 next; fechada, a régua segue pelo portão e pelo fix' }
+                if ($est -notmatch '(?i)^(conclu|dispensad)') { Fail "o sprint 0 ainda não fechou — a frente de qualidade entra no próprio sprint 0 (foundation.ps1 next)" }
+                $items = @(Get-Items $b); $n = 0; foreach ($i0 in $items) { $v = [int]($i0.Id -replace '\D', ''); if ($v -gt $n) { $n = $v } }
+                $new = @(); foreach ($x in $qset) { $n++; $new += (Get-QuaRow $x $n) }
+                $lines = New-Object System.Collections.ArrayList; foreach ($x in ($b -split "`r?`n")) { [void]$lines.Add($x) }
+                $sec = -1; for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^##\s+Itens') { $sec = $i; break } }
+                $last = -1; for ($i = $sec + 1; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^##\s') { break }; if ($lines[$i] -match '^\|.*S0-\d+') { $last = $i } }
+                if ($last -lt 0) { Fail 'tabela de Itens não encontrada no quadro' }
+                $lines.InsertRange($last + 1, [string[]]$new)
+                Write-Utf8 $script:BoardPath ($lines -join "`n")
+                Set-BoardField 'Estado' 'vigente — qualidade'
+                Set-BoardField 'Escopo aprovado' "$(Today) — frente de qualidade — $($By -replace '\|', '/')"
+                Set-OrAddBoardField 'Estratégia de adequação' '<a decidir na review: adequação · reserva · gates>'
+            } else {
+                $n = 0; $rows = @(); foreach ($x in $qset) { $n++; $rows += (Get-QuaRow $x $n) }
+                Write-Utf8 $script:BoardPath (@"
+# Sprint 0 — Fundação (frente de qualidade)
+
+> **DOCUMENTO VIVO** · **Dono:** SM · gravado pelo ``foundation.ps1`` (quality · next · close) — não edite à mão · roteiro: ``roles/scrum-master/process/workflow-sprint0.md`` §Frente de qualidade · regra: R35
+
+| | |
+|---|---|
+| **Estado** | vigente — qualidade |
+| **Tipo** | retomada — a frente de qualidade num projeto que já passou pelo sprint 0 |
+| **Aberto em** | $(Today) |
+| **Diretório do SDD** | ``$(Get-SddRel)`` |
+| **Áreas em documentação** | nenhuma |
+| **Áreas documentadas** | nenhuma |
+| **Escopo aprovado** | $(Today) — frente de qualidade — $($By -replace '\|', '/') |
+| **Aceite** | <data — decisão — por quem> |
+| **Estratégia de adequação** | <a decidir na review: adequação · reserva · gates> |
+
+## Itens
+
+Legenda: $($script:Todo) a fazer · $($E.Plan) plano · $($E.Build) construção · $($E.QA) conformidade (QA) · $($E.Done) pronto · $($script:Red) bloqueado
+
+| ID | Item | Frente | Dono | Est. | Régua | Arquivos | Área |
+|---|---|---|---|---|---|---|---|
+$($rows -join "`n")
+
+## Registro
+
+| Quando | Item | Mudança | Por quê |
+|---|---|---|---|
+"@)
+            }
+            Add-Registry 'S0' 'frente de qualidade' "foundation.ps1 quality · $By"
+            $row = Get-ReadmeRow
+            if ($row -and $row -notmatch 'qualidade em andamento') { Set-ReadmeRow (($row -replace '\s*·\s*qualidade concluída em \S+', '') + ' · qualidade em andamento') }
+            Out "foundation: frente de qualidade aberta com $($qset.Count) item(ns) (Módulos do 03, medida, diagnóstico, adequação) — próximo: foundation.ps1 next. O sprint funcional segue aberto; depois do close, o portão seguinte avisa e o outro reprova (decisão 2)."
             exit 0
         }
         'dispense' {
@@ -803,7 +1077,7 @@ try {
             Out "gate: bloqueado — sprint 0 $row. O backlog funcional abre depois do aceite (/sm sprint0 run → /sm sprint0 review) ou da dispensa do stakeholder (foundation.ps1 dispense)."
             exit 1
         }
-        default { Fail "ação desconhecida '$Action' — use assess, init, approve, next, check, area, close, dispense ou gate" }
+        default { Fail "ação desconhecida '$Action' — use assess, init, approve, next, check, area, quality, close, dispense ou gate" }
     }
 } catch {
     [Console]::Error.WriteLine("foundation: erro — $($_.Exception.Message) (linha $($_.InvocationInfo.ScriptLineNumber))")
