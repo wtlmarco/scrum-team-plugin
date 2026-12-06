@@ -163,6 +163,11 @@ Nada nesta entrega. As fases de plano, construção e `fix` (v3.69.1), o sprint 
 
 **Instrução:** (stakeholder, 05/12/2026) "pode começar", a última entrega do plano `melhorias/plano-v3.69.0-regua-de-qualidade.md` (§4.2 e §7). **Classificação:** instrumento (conversores `roslyn-metrics`, `pmd-cpd` e `jdeps`; mensagens novas no `sarif`; varredura de import do Go e arestas com nome com ponto no `quality-lib.ps1`) · formato de documento (bloco `measure` nos perfis .NET e Kotlin/Android; perfis só de qualidade de Java, Python e Go, com os identificadores `JV-Q`, `PY-Q`, `GO-Q`).
 **Por quê:** a régua tinha conversor e perfil pronto só para React e Angular, e as outras stacks dependiam do `custom` ou ficavam sem funções, clones e arestas medidos — a regra comum a todas as tecnologias, que é o objetivo da v3.69, só valia de verdade em duas. Agora cada perfil traz o bloco `measure` para copiar, e a conferência lê os blocos de todos os perfis e recusa a ferramenta sem conversor. **Projeto antigo:** nada muda até o Arquiteto copiar o bloco para o `guards.json`. **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.69\.3' -Suites check` → 65 casos · 0 falharam.
+
+### Addendum v3.69.5 — a medida na subpasta do app: a chave `dir` em cada ferramenta (Arquiteto) — 06/12/2026
+
+**Instrução:** (stakeholder, 06/12/2026) "faça a v3.69.5 com a chave dir", depois de ver como aplicar a régua num projeto com o app em `source/`. **Classificação:** instrumento (`dir` em `quality.measure`, no `quality-lib.ps1`) · formato de documento (`standards/quality-measure.md` §3, perfil Angular).
+**Por quê:** num projeto com o app numa subpasta, a ferramenta que grava caminho relativo à pasta onde rodou tinha as arestas e os clones descartados sem aviso — a régua parecia medida e não estava. Agora o Arquiteto declara a pasta, e o plugin roda lá e corrige os caminhos. **Projeto antigo:** sem `dir`, nada muda. **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.69\.(3|5)' -Suites check` → 66 casos · 0 falharam.
 ---
 
 ## v3.68 — O comando tratado pelo que ele faz: o prazo anda com a suíte que anda, o teto duro é a última trava e cada falha de ambiente diz a causa (SM + Arquiteto + Dev + QA) — 05/12/2026
