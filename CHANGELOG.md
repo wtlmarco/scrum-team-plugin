@@ -13,6 +13,19 @@
 
 ---
 
+## v3.69.6 — 2026-12-06
+**Branch:** `fix/v3.69.6` a partir de `develop` (`a95b7b8`, com a v3.69.5) · **Origem:** ensaio da medida da régua sobre o código do SunScape (benchmark, braço N-forte-r1), sem custo de modelo; pedido do stakeholder (06/12): "pode corrigir o plugin primeiro" · **Processo:** v3.69 (addendum v3.69.6)
+
+**O caso.** Com o bloco `measure` do perfil Kotlin/Android (detekt em SARIF + CPD do PMD), a Q6 saiu "0 função(ões) medidas", e o detekt tinha 4 violações (2 métodos longos e 2 listas de parâmetros). O detekt grava a regra como `detekt.complexity.LongMethod`, e a categoria `complexity` mandava todo achado dela para a complexidade, onde a mensagem não tem número: o achado sumia sem aviso. O número de parâmetros era lido do limite da mensagem ("threshold is set to 4"), não contado: com o limite 4 do KA-Q1, a lista longa nunca reprovava. E o comando do CPD dos perfis (`--report-file`) falha no PMD 7.9 ("Unknown option"), então a duplicação também ficava sem medida.
+
+- **Conversor `sarif`** (`quality-formats/sarif.ps1`): vale o nome da regra, sem a categoria. Os parâmetros são contados na assinatura que o detekt escreve na mensagem, sem contar as vírgulas de genérico, de tipo função ou de texto. Para o resto vale o número medido (`too long (56)`, `(60 > 50)`), não o limite. A condição complexa (`ComplexCondition`) não é complexidade de função e fica fora. O nome entre aspas precisa de letra: o `'11'` do limite não vira nome.
+- **Perfis Kotlin/Android, Java e .NET:** o CPD grava o XML por redirecionamento (`--no-fail-on-violation > {out}`), o que funciona em toda versão do PMD 7. Nota no KA-Q2 e em `standards/quality-measure.md` §3.
+- **Testes:** 1 caso de conferência novo, com o SARIF do detekt: método longo, parâmetros com genérico, tipo função e texto com vírgula, construtor, complexidade com o limite entre aspas, condição complexa e 4 parâmetros fora.
+
+**Como verificar:** no código do N-forte-r1 do SunScape, com o detekt em SARIF no `quality.measure`, o `quality.ps1 -Id S1 -Measure` mostra na Q6 as 4 violações (`SunScoreBadge (5 parâmetros)`, `DetailScreen (56 linhas)`, `DiscoveryList (5 parâmetros)`, `OriginPicker (55 linhas)`). É o mesmo número do leitor do detekt do avaliador do benchmark.
+
+---
+
 ## v3.69.5 — 2026-12-06
 **Branch:** `feat/v3.69.5` a partir de `develop` (`9ed6cc2`, com a v3.69.4) · **Origem:** pedido do stakeholder (06/12): "faça a v3.69.5 com a chave dir", depois de ver como aplicar a régua num projeto com o app em `source/` · **Processo:** v3.69 (addendum v3.69.5)
 

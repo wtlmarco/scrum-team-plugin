@@ -4217,6 +4217,24 @@ Put $ps '.team-project/guards.json' '{ "quality": { "measure": [ { "tool": "sari
 $r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $ps)
 Check 'v3.69.3: SARIF do ruff (too complex, too many arguments) e do funlen (too long) entram; a linha longa (E501) não' $r 0 @('Q6 aviso: .*src/app/pedido\.py:1 calcular \(complexidade 14, 6 parâmetros\)', 'src/svc/v\.go:1 run \(60 linhas\)', '^(?![\s\S]*pedido\.py:2)')
 
+# v3.69.6: o SARIF do detekt — a categoria (detekt.complexity.*) não decide o campo; os parâmetros são contados na assinatura
+# (genérico, tipo função e texto com vírgula), não lidos do limite; a condição complexa fica fora; o nome não é o "'11'" do limite.
+$pd = Join-Path $tmp 'quality-sarif-detekt'; New-Project $pd
+Put $pd 'src/ui/a.kt' "package ui`n"
+$dk = { param($Rule, $Text, $Line) '{"ruleId":"detekt.complexity.' + $Rule + '","message":{"text":"' + $Text + '"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/ui/a.kt"},"region":{"startLine":' + $Line + '}}}]}' }
+$dres = @(
+    (& $dk 'LongMethod' 'The function screen2 is too long (56). The maximum length is 51.' 1)
+    (& $dk 'LongParameterList' 'The function Badge(score: Int, tags: Map<String, Int>, onClick: (Int, Int) -> Unit, label: String = \"a,b\", modifier: Modifier, large: Boolean) has too many parameters. The current threshold is set to 4.' 10)
+    (& $dk 'CyclomaticComplexMethod' 'The function calc appears to be complex based on Cyclomatic Complexity (complexity: 14). Defined complexity threshold for methods is set to ''11''' 20)
+    (& $dk 'ComplexCondition' 'This condition is too complex (12). Defined complexity threshold for conditions is set to ''4''' 30)
+    (& $dk 'LongParameterList' 'The constructor(a: Int, b: Int, c: Int, d: Int, e: Int) has too many parameters. The current threshold is set to 4.' 40)
+    (& $dk 'LongParameterList' 'The function ok(a: Int, b: Int, c: Int, d: Int) has too many parameters. The current threshold is set to 4.' 50)
+)
+Put $pd 'tools/d.sarif' ('{"version":"2.1.0","runs":[{"results":[' + ($dres -join ',') + ']}]}')
+Put $pd '.team-project/guards.json' '{ "quality": { "measure": [ { "tool": "sarif", "command": "Copy-Item -LiteralPath tools/d.sarif -Destination {out}" } ] } }'
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $pd)
+Check 'v3.69.6: SARIF do detekt — método longo, parâmetros contados na assinatura, complexidade com o nome certo; condição complexa e 4 parâmetros fora' $r 0 @('Q6 aviso: .* — 4: ', 'src/ui/a\.kt:1 screen2 \(56 linhas\)', 'src/ui/a\.kt:10 Badge \(6 parâmetros\)', 'src/ui/a\.kt:20 calc \(complexidade 14\)', 'src/ui/a\.kt:40 constructor \(5 parâmetros\)', '^(?![\s\S]*a\.kt:30)', '^(?![\s\S]*a\.kt:50)', '^(?![\s\S]*\b11 \()')
+
 # Os perfis de stack: o bloco de referência é JSON válido e todo tool do measure tem conversor.
 $stk = Join-Path (Split-Path $checks -Parent | Split-Path -Parent) 'standards/stacks'
 $conv = @(Get-ChildItem -LiteralPath (Join-Path $checks 'quality-formats') -Filter '*.ps1' | ForEach-Object { $_.BaseName })
