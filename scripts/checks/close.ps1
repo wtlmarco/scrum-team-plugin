@@ -164,16 +164,21 @@ try {
         if (Test-Path -LiteralPath $vr) { try { $vfull = (Read-Text $vr | ConvertFrom-Json).full } catch { } }
         $now = Get-WorkTree $Root
         $vrel = $vr.Substring($Root.Length + 1) -replace '\\', '/'
+        # v3.69.4 (garden S8, T-111): a árvore e a regra antes da falha — o resultado de outra árvore ou medido com regra que já
+        # não vale pede o verify de novo (o operator roda, sem dev); antes saía "verify full com falha" e a rota de ambiente
+        # contava quedas e levava ao stakeholder um resultado velho, sem a suíte rodar.
+        $staleV = Get-StaleVerifyFailure $vfull $gj
         if ($null -eq $vfull) { Add-Result 'R7-verify' 'falhou' "sem verify full em $vrel — o dev roda verify.ps1 -Mode full no fim da Task" }
-        elseif (@($vfull.commands | Where-Object { [int]$_.exit -ne 0 }).Count) { Add-Result 'R7-verify' 'falhou' ("verify full com falha: " + ((@($vfull.commands | Where-Object { [int]$_.exit -ne 0 }) | ForEach-Object { "$($_.key) exit $($_.exit)" }) -join ', ')) }
-        elseif (-not $now) { Add-Result 'R7-verify' 'n-a' 'sem git: a árvore não se compara' }
-        elseif ([string]$vfull.tree -ne $now) {
+        elseif ($now -and [string]$vfull.tree -ne $now) {
             # v3.64.0 (item 6 D): diz O QUE mudou — antes só os hashes, e a saída era rodar de novo a suíte inteira sem saber se a
             # mudança era da Task ou de uma sobra (no piloto, 5 vezes; a suíte leva 14 a 25 min).
             $chgT = Get-TreeDiff $Root ([string]$vfull.tree) $now
             $chgTxt = if ($null -eq $chgT) { '' } elseif (-not $chgT.Count) { ': nenhum arquivo listado' } else { ': ' + ((@($chgT | Select-Object -First 6)) -join ', ') + $(if ($chgT.Count -gt 6) { " e mais $($chgT.Count - 6)" } else { '' }) + " — se não é da Task: commit da dona, ou guards.json → treeIgnore" }
             Add-Result 'R7-verify' 'falhou' ("a árvore mudou depois do verify full de $($vfull.at) (" + ([string]$vfull.tree).Substring(0, 12) + " → " + $now.Substring(0, 12) + ")$chgTxt — rode -Mode full de novo e o QA confere")
         }
+        elseif ($staleV) { Add-Result 'R7-verify' 'falhou' "verify full de $($vfull.at) medido com regra que já não vale ($staleV) — rode -Mode full de novo: o prazo de hoje vale para ele" }
+        elseif (@($vfull.commands | Where-Object { [int]$_.exit -ne 0 }).Count) { Add-Result 'R7-verify' 'falhou' ("verify full com falha: " + ((@($vfull.commands | Where-Object { [int]$_.exit -ne 0 }) | ForEach-Object { "$($_.key) exit $($_.exit)" }) -join ', ')) }
+        elseif (-not $now) { Add-Result 'R7-verify' 'n-a' 'sem git: a árvore não se compara' }
         else { $r7vOk = $true; Add-Result 'R7-verify' 'ok' ("verify full de $($vfull.at): " + (@($vfull.commands | ForEach-Object { "$($_.key) 0" }) -join ', ') + "; árvore igual (" + $now.Substring(0, 12) + ")") }
     }
     # v3.64.0 (item 2 A e item 5 B): o R7 do dev sem a saída colada. Com o verify full verde na árvore de agora (ou o plano

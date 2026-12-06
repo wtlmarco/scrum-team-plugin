@@ -13,6 +13,23 @@
 
 ---
 
+## v3.69.4 — 2026-12-06
+**Branch:** `fix/v3.69.4` a partir de `develop` (`acee28c`, com a v3.69.3) · **Origem:** garden S8, T-111 (06/12): o sprint parado, com o pedido "por que ainda trava, se a v3.68.0 trata isso" · **Processo:** sem mudança
+
+**O caso.** A T-111 escalou ao stakeholder 4 vezes em 4 minutos sem que nenhuma suíte rodasse. O done lia o `result.json` de 04/12, gravado antes da v3.68.0, quando o teto fixo de 40 min cortou o Karma em 3277 de 3497 testes. Ele tratava esse resultado como falha de ambiente da árvore de agora: contava as quedas, via "a mesma reprovação pela 2ª vez" e mandava o formulário. O next seguinte apagava a rota ("superado: a fila andou") e mandava construir a mesma T-111, e o executor recusava ("já decidido"). Com a regra nova, a T-108 passou a mesma suíte em 35 min.
+
+- **A árvore e a regra antes da falha** (`close.ps1`, R7-verify):
+  - resultado de outra árvore → "a árvore mudou, rode de novo", também quando ele falhou. Antes a falha velha vencia;
+  - falha só por tempo esgotado, medida com regra que já não vale → "medido com regra que já não vale, rode de novo". Conta como regra antiga o comando gravado sem `limits` (antes da v3.68.0) ou com o prazo menor que o `verify.timeoutMinutes` de hoje (`Get-StaleVerifyFailure`, `lib.ps1`);
+  - nos dois casos, o operator roda o verify full, sem dev e sem stakeholder. Falha que não é de tempo, ou de tempo com o prazo de hoje, segue como antes.
+- **Quedas zeradas** (`run.ps1 done`): a reprovação por regra que já não vale zera as quedas de ambiente contadas com o resultado velho, com uma linha no run-log.
+- **A mesma Task não supera a própria pendência** (`run.ps1 next`): o next não apaga mais uma rota pronta (ambiente, ambiente-repetido, configuração do alvo, estado de partida, vaivém do alvo, GAP de produto) gravada há menos de 24 h para a Task que ele escolheu. Ele manda o formulário e o `mark.ps1 -To blocked`, e sai com 3. Rota de outra Task continua sendo apagada quando a fila anda.
+- **"2ª vez igual → stakeholder"** (`run.ps1 done`): passa a mandar também marcar a Task 🔴 (`mark.ps1 -To blocked -Cause environment`) e diz como retomá-la depois da resposta. Antes ela seguia em construção e voltava no next.
+- **Testes:** 8 casos de conferência novos:
+  - no close: outra árvore, sem `limits`, prazo de 40 × 60, prazo de hoje, tempo junto com lint vermelho;
+  - no done: 4 quedas e a assinatura antiga → operator, quedas zeradas, sem formulário;
+  - no next: rota da mesma Task × de outra.
+
 ## v3.69.3 — 2026-12-06
 **Branch:** `feat/v3.69.3` a partir de `develop` (`f8efb79`, com a v3.69.2) · **Origem:** pedido do stakeholder (05/12): "pode começar" · **Processo:** v3.69 (addendum v3.69.3) · **Plano:** [melhorias/plano-v3.69.0-regua-de-qualidade.md](melhorias/plano-v3.69.0-regua-de-qualidade.md) §4.2 e §7 (última de quatro entregas)
 
