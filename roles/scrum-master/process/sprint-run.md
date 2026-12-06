@@ -218,7 +218,7 @@ Reporte: o que fechou, o que ficou bloqueado e em que degrau, o que foi pulado, 
 
 ## Como o SM verifica
 
-- Nenhuma Task em 🟨 sem a data do pacote (R20 · R25); toda Task fechada pelo `close.ps1` com R7, R7-verify, R7-mutação, R7-aceite e R12 ok.
+- Nenhuma Task em 🟨 sem a data do pacote (R20 · R25); toda Task fechada pelo `close.ps1` com R7, R7-verify, R7-mutação, R7-qualidade, R7-aceite e R12 ok.
 - Preparo: Task com ficha teve um Arquiteto só dela (linha `architect` no consumo com a Task), plano com `**Li além da ficha:**`; Task sem ficha ganhou a ficha antes do plano (v3.67.11; o plano por História só com a linha "preparo sem ficha" no `run-log.md`); todos passaram pelo `plan.ps1`; os cenários executáveis existem antes do dev.
 - Trechos no recorte: chamadas por plano (`consumption.md`, coluna Nota), os arquivos de `**Li além da ficha:**` (muitos = a ficha apontou faixa errada ou curta) e as reprovações do `plan.ps1` por plano. Custo do plano que não cai, ou GAP de plano que sobe, volta ao `/review`.
 - Portão: `validation.md` com veredito, as medições do `operator` da árvore validada e a prova no alvo; Review só com ✅ (ou ⚠️ com a linha `**Decisão do PO:** aceito com dívida — …` que diz onde a dívida está; nunca ao lado de ❌) e a consolidação dos documentos vivos feita. Correção pedida pelo portão é Task `Q-S<n>` na seção `## Correção do portão — sprint <n>`, com plano, Registro e commit próprios; código de Task ✅ alterado sem `Q-S<n>` é achado contra a orquestração (R24 · R25).

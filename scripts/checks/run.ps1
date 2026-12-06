@@ -63,6 +63,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\hooks\common.ps1')
 . (Join-Path $PSScriptRoot 'external-plan.ps1')
 . (Join-Path $PSScriptRoot 'gate.ps1')   # v3.63.0: o passo do portão do QA
+. (Join-Path $PSScriptRoot 'quality-phases.ps1')   # v3.69.1: as medidas no recorte da ficha (o gate.ps1 já carrega o quality-lib.ps1)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $todoMk = [char]::ConvertFromUtf32(0x2B1C); $redMk = [char]::ConvertFromUtf32(0x1F534)
@@ -814,6 +815,9 @@ function Get-EvidenceNature([string]$Line, [string]$TaskId) {
     }
     if ($Line -match '\|\s*R7-mutação\s*\|') { if ($Line -match 'não pegas') { return 'vermelha' }; return 'faltando' }
     if ($Line -match '\|\s*R7-margem\s*\|') { return 'escopo' }
+    # v3.69.1: a régua no diff da Task — violação medida é do dev (dentro do plano; mudança de desenho é 🔺 GAP); medida que
+    # falta, de outra árvore ou com a ferramenta caída se resolve com o verify full.
+    if ($Line -match '\|\s*R7-qualidade\s*\|') { if ($Line -match 'violação da régua') { return 'vermelha' }; return 'faltando' }
     # v3.67.8 (garden S8, T-119): o accept que recusou o APK mais velho que o código diz "Não é falha de ambiente", e o
     # -match 'ambiente' casava com a negação: a recusa ia à rota de ambiente (reparo e o mesmo accept) e, igual pela 2ª vez,
     # ao stakeholder. Ela pede um APK novo: reconstruir vem antes de ambiente.
@@ -1753,7 +1757,7 @@ try {
                 # v3.67.8: o APK recusado por velho é o mesmo caso — gerar o APK e repetir o accept, sem dev e sem stakeholder.
                 $rebuild = @($nat | Where-Object { $_ -eq 'reconstruir' }).Count -gt 0
                 $cmds = @()
-                if (@($bad | Where-Object { $_ -match '\|\s*R7-verify\s*\|' }).Count) { $cmds += "$plugin/verify.ps1 -Task $($T.Id) -Mode full" }
+                if (@($bad | Where-Object { $_ -match '\|\s*R7-(verify|qualidade)\s*\|' }).Count) { $cmds += "$plugin/verify.ps1 -Task $($T.Id) -Mode full" }   # v3.69.1: a medida da Task sai do full
                 if (@($bad | Where-Object { $_ -match '\|\s*R7-mutação\s*\|' }).Count) { $cmds += "$plugin/verify.ps1 -Task $($T.Id) -Mode mutation" }
                 if ($rebuild) { $bh = Get-ApkBuildHint $Root; $cmds += $(if ($bh) { $bh } else { 'gere o APK pelo comando que o projeto declara' }) + ' (o accept recusou o APK mais velho que o código)' }
                 if (@($bad | Where-Object { $_ -match '\|\s*R7-aceite\s*\|' }).Count) { $cmds += "$plugin/accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T)$(if ($rebuild) { ', mesmo com o hash do APK igual ao de antes (o accept confere o APK pelo conteúdo das fontes e recusa sozinho o velho; não decida por ele)' })" }
@@ -2307,7 +2311,9 @@ try {
             $card = "# Ficha da $($t.Id) — recorte de ``$bdRel```n`n> Gerado pelo ``run.ps1 next`` para o Arquiteto do plano (v3.53). A fonte é o breakdown: não edite aqui.`n`n" + $(if ($pick.F.Common) { $pick.F.Common + "`n`n" } else { '' }) + $pick.F.Body + "`n" + $(if ($depSum.Count) { "`n" + ($depSum -join "`n`n") + "`n" } else { '' }) + (Get-DecisionsDigest $Root $n) + (Get-KnowledgeDigest $Root) + (Get-StackPitfallDigest $Root $n $t.Id)   # v3.56.0 (B, C)
             # v3.60.0: os trechos que a ficha aponta e o guia de escrita vão no recorte — o Arquiteto lê um arquivo e escreve.
             $guide = Get-PlanGuide
-            $card += (Get-FichaExcerpts $Root $pick.F $fBase) + $guide
+            # v3.69.1 (B1): as medidas dos arquivos da ficha contra o limite e a régua, e a pasta de cada módulo do 03.
+            $qmDig = ''; try { $qmDig = Get-QmFichaDigest $Root $pick.F } catch { $qmDig = "`n## Medidas — régua de qualidade (v3.69.1)`n`n(não medidas: $($_.Exception.Message))`n" }
+            $card += (Get-FichaExcerpts $Root $pick.F $fBase) + $qmDig + $guide
             [System.IO.File]::WriteAllText((Join-Path $dir "$($t.Id)-ficha.md"), $card, $utf8)
             $depTxt = if ($depPlans.Count) { '. O resumo do plano da dependência (' + ($depPlans -join ', ') + ': arquivos, nomes, passos) está no fim da ficha: abra esse plano só no trecho que faltar, com offset e limit' } else { '' }
             $rest = @($noPlan | Where-Object { $_.Id -ne $t.Id } | ForEach-Object { $_.Id })

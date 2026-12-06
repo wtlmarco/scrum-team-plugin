@@ -2525,6 +2525,15 @@ Check 'v3.53.4 fix.ps1 -PlanOnly: C5 ✘ sem o critério que caiu volta (exit 1)
 Put $fx '.team-project/fixes/B-001/plan.md' ($fhead + (& $fxs 'F-001' 'src/Export.cs').Replace('teste `tests/F-001Tests.cs` ·', 'teste `tests/F-001Tests.cs::UltimaLinha` ·') + $fpromo + $ftail)
 $r = Invoke-Check 'fix.ps1' @('-Block', 'B-001', '-PlanOnly', '-Root', $fx)
 Check 'v3.57.6 fix.ps1 -PlanOnly: teste da mutação com ::NomeDoTeste volta, com o motivo' $r 1 @('F-001: M1: o campo teste traz o nome do teste \(`tests/F-001Tests\.cs::UltimaLinha`\) — escreva só o caminho do arquivo')
+# v3.69.1 (C9, régua de qualidade): arquivo de produção acima do limite de linhas pede a linha C9 no mini-plano.
+Put $fx 'src/Export.cs' (((1..310 | ForEach-Object { "int v$_ = $_;" }) -join "`n") + "`n")
+Put $fx '.team-project/fixes/B-001/plan.md' ($fhead + (& $fxs 'F-001' 'src/Export.cs') + $fpromo + $ftail)
+$r = Invoke-Check 'fix.ps1' @('-Block', 'B-001', '-PlanOnly', '-Root', $fx)
+Check 'v3.69.1 fix.ps1 -PlanOnly: produção acima do limite sem a linha C9 volta (exit 1)' $r 1 @('F-001: src/Export\.cs \(310 linhas\) acima de 300 linhas sem a linha C9', 'O plano do bloco volta')
+Put $fx '.team-project/fixes/B-001/plan.md' ($fhead + (& $fxs 'F-001' 'src/Export.cs').Replace('### Causa', "- C9 $ck2 · ``src/Export.cs`` 310 linhas × 300: a Correção troca uma linha`n### Causa") + $fpromo + $ftail)
+$r = Invoke-Check 'fix.ps1' @('-Block', 'B-001', '-PlanOnly', '-Root', $fx)
+Check 'v3.69.1 fix.ps1 -PlanOnly: com a linha C9 passa, e a medida aparece' $r 0 @('\| mini-planos \| ok', '\| medidas \| ok .*F-001: src/Export\.cs 310 × 300 linhas')
+Put $fx 'src/Export.cs' "class Export {}`n"
 
 # 17b. v3.57.7 (sprint 6 do garden, T-067): o environment.md do pacote é medido pelo run ao montar o pacote, e a referência
 # só vem de plano escrito no Claude — o plano externo (Task no state.json) recopiava a §3 "sem medição" do pacote anterior.
@@ -4178,6 +4187,88 @@ $o69 = & powershell -NoProfile -ExecutionPolicy Bypass -File $gb69 -Checks $chec
 Check 'v3.69.0: portão aprovado, projeto novo — a medida do portão vira a régua' @{ Code = $LASTEXITCODE; Out = $o69 } 0 @('UPD=\[régua atualizada pelo portão do sprint 1\] BASE=True')
 $o69 = & powershell -NoProfile -ExecutionPolicy Bypass -File $gb69 -Checks $checks -Root $pc69 -N 1 2>&1 | Out-String
 Check 'v3.69.0: o mesmo portão de novo não regrava a régua (uma vez por medida)' @{ Code = $LASTEXITCODE; Out = $o69 } 0 @('UPD=\[\] BASE=True')
+
+# v3.69.1 (régua de qualidade nas fases, plano v3.69 §5.2–§5.5): as medidas no recorte da ficha, a regra 38 e a §2a no plano
+# (responsabilidade, inventário, pasta do módulo), as regras 8 e 10, a medida da Task no verify full e o R7-qualidade no close.
+$pq691 = Join-Path $tmp 'quality-phases'; New-Project $pq691
+$sb691 = Join-Path $pq691 '.team-project/sprints/1/sprint-backlog.md'
+Edit-File $sb691 '| **Aprovado em** | 2026-09-01 |' '| **Aprovado em** | 2026-12-07 |'
+Put $pq691 '.team-project/guards.json' '{}'
+$big691 = (((1..306 | ForEach-Object { "export const v$_ = $_;" }) -join "`n") + "`n")
+Put $pq691 'src/vendas/a.ts' $big691
+Put $pq691 'src/estoque/pedido.formatter.ts' "export class PedidoFormatter {}`n"
+$sdd691 = "# 03`n`n## Módulos`n`n| Módulo | Pasta | Responsabilidade |`n|---|---|---|`n| vendas | ``src/vendas/`` | vende |`n| estoque | ``src/estoque/`` | guarda o saldo |`n"
+Put $pq691 'docs/sdd/03-architecture.md' $sdd691
+$fd691 = Join-Path $tmp 'quality-phases-helper.ps1'
+[System.IO.File]::WriteAllText($fd691, @'
+param([string]$Checks, [string]$Root, [string]$Mode)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $Checks 'lib.ps1'); . (Join-Path $Checks 'quality-lib.ps1'); . (Join-Path $Checks 'quality-phases.ps1')
+if ($Mode -eq 'ficha') { Get-QmFichaDigest $Root ([pscustomobject]@{ Read = @('src/vendas/a.ts', 'src/estoque/pedido.formatter.ts', 'docs/sdd/03-architecture.md') }) }
+if ($Mode -eq 'improve') { "IMP=[$((Update-QmBaselineImproved $Root @('src/vendas/a.ts') 'teste') -join '; ')] LOC=$((Read-QmBaseline $Root).files.'src/vendas/a.ts'.loc)" }
+'@, (New-Object System.Text.UTF8Encoding($true)))
+$o691 = & powershell -NoProfile -ExecutionPolicy Bypass -File $fd691 -Checks $checks -Root $pq691 -Mode ficha 2>&1 | Out-String
+Check 'v3.69.1: recorte da ficha — linhas × limite do arquivo de produção, o módulo, as saídas da regra 38 e a pasta de cada módulo' @{ Code = $LASTEXITCODE; Out = $o691 } 0 @('## Medidas — régua de qualidade', '`src/vendas/a\.ts` \| \*\*306 × 300 — acima\*\* \| — \| vendas \|', '`src/estoque/pedido\.formatter\.ts` \| 1 × 300 \| — \| estoque \|', 'split-by: `<arquivo>` — T-<nnn>', 'vendas → `src/vendas/`', '^(?![\s\S]*03-architecture\.md` \|)')
+$pl691 = '.team-project/sprints/1/plan/T-041-export.md'
+$stepOk691 = "### Passo 1 — dividir`n- **Arquivo:** ``src/vendas/a.ts`` · **Anel:** aplicação · **Ação:** ALTERAR`n- **Standard aplicável:** ``standards/implementation-principles.md`` §4.4 — limite de linhas`n"
+$stepBad691 = "### Passo 1 — dividir`n- **Arquivo:** ``src/vendas/a.ts```n- **Ação:** ALTERAR`n"
+$plan691 = { param([string]$S2a, [string]$Steps, [string]$Extra = '')
+    "# Plano`n**Cenários:** nenhum — interno`n**Risco:** infraestrutura`n`n**Arquivos tocados:** ``src/vendas/a.ts```n$Extra``tests/a.spec.ts```n`n**Arquivos protegidos:** nenhum`n`n## 2a. Reuse and patterns`n$S2a`n`n## 3. Ambiente`n`n| Pré-requisito | Comando de medição | Saída real |`n|---|---|---|`n| Node 20 | node --version | v20.11.0 |`n`n## 4. Passos`n`n$Steps`n## 6. Testes`nsem prova: refatoração coberta pela suíte`n`n## 7. Comandos`n### Comandos da Task`n- nenhum além da lista base`n`n## 9. Onde parar`n- **Pré-requisito ausente** — 🔺 GAP`n" }
+Put $pq691 $pl691 (& $plan691 '- new: `src/vendas/frete.ts` — nada existente calcula o frete por região' $stepBad691 "``src/vendas/frete.ts```n")
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.69.1 regra 38: arquivo acima do limite sem saída, new: sem responsabilidade e passo sem anel nem standard reprovam' $r 1 @('\| régua \| falhou.*src/vendas/a\.ts tem 306 linhas \(limite 300\): o plano não diz o que fazer', '\| responsabilidade \| falhou.*new: `src/vendas/frete\.ts`. sem .· responsabilidade:', '\| passos \| falhou.*Passo 1 sem \*\*Anel:\*\*.*Passo 1 sem \*\*Standard aplicável:\*\*')
+Put $pq691 $pl691 (& $plan691 "- split: ``src/vendas/a.ts`` → ``src/vendas/a-calculo.ts`` — o cálculo sai`n- new: ``src/vendas/frete.ts`` — nada existente calcula o frete por região · responsabilidade: calcular o frete por região" $stepOk691 "``src/vendas/frete.ts```n")
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.69.1 regra 38: split: com o arquivo novo fora de Arquivos tocados reprova' $r 1 @('\| régua \| falhou.*.split:. cita src/vendas/a-calculo\.ts fora de \*\*Arquivos tocados:\*\*', '\| responsabilidade \| ok', '\| passos \| ok')
+Put $pq691 $pl691 (& $plan691 "- split: ``src/vendas/a.ts`` → ``src/vendas/a-calculo.ts`` — o cálculo sai`n- new: ``src/vendas/frete.ts`` — nada existente calcula o frete por região · responsabilidade: calcular o frete por região" $stepOk691 "``src/vendas/a-calculo.ts```n``src/vendas/frete.ts```n")
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.69.1 regra 38: divisão nesta Task, responsabilidade e passos com anel e standard — o plano passa' $r 0 @('\| régua \| ok.*src/vendas/a\.ts dividido nesta Task \(src/vendas/a-calculo\.ts\)', '\| responsabilidade \| ok.*1 new: com responsabilidade', '\| passos \| ok.*1 passo')
+Put $pq691 $pl691 (& $plan691 "- debt: ``src/vendas/a.ts`` — DT-007`n- new: ``src/outro/pedido-formatador.ts`` — nada formata o pedido para impressão · responsabilidade: formatar o pedido para impressão" $stepOk691 "``src/outro/pedido-formatador.ts```n")
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.69.1 regra 38 e inventário: DT que não cobre o arquivo, new: fora da pasta do módulo e nome parecido com peça existente reprovam' $r 1 @('\| régua \| falhou.*cita DT-007, que não cobre o arquivo.*new: src/outro/pedido-formatador\.ts fora da pasta de todo módulo', '\| responsabilidade \| falhou.*nome parecido com .*PedidoFormatter \(src/estoque/pedido\.formatter\.ts\)')
+Put $pq691 '.team-project/product-owner/product-backlog.md' "# Product Backlog`n`n## Débito técnico`n`n| ID | Regra | Arquivo ou módulo | Medida × limite |`n|---|---|---|---|`n| DT-007 | Q25 | ``src/vendas/a.ts`` | 306 × 300 |`n"
+Put $pq691 $pl691 (& $plan691 "- debt: ``src/vendas/a.ts`` — DT-007`n- new: ``src/estoque/pedido-formatador.ts`` — o PedidoFormatter formata para a tela, não para impressão · responsabilidade: formatar o pedido para impressão" $stepOk691 "``src/estoque/pedido-formatador.ts```n")
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.69.1 regra 38 e inventário: DT do Product Backlog cobre; a linha cita a peça parecida e diz por que não serve — passa' $r 0 @('\| régua \| ok.*coberto pelo DT-007', '\| responsabilidade \| ok')
+Put $pq691 $pl691 (& $plan691 '- split-by: `src/vendas/a.ts` — T-099' $stepOk691)
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.69.1 regra 38: split-by com Task que não está em Depende de reprova' $r 1 @('\| régua \| falhou.*cita T-099, que não está em \*\*Depende de:\*\* da T-041')
+Edit-File $sb691 '| **Aprovado em** | 2026-12-07 |' '| **Aprovado em** | 2026-09-01 |'
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.69.1: sprint com o ③ aprovado antes da v3.69.1 — as regras novas ficam n-a' $r 0 @('\| régua \| n-a.*antes da v3\.69\.1', '\| passos \| n-a')
+Put $pq691 '.team-project/quality/baseline.json' '{"schema":1,"at":"2026-12-01 10:00:00","sprint":"1","enforceFrom":0,"files":{"src/vendas/a.ts":{"loc":320}},"modules":{},"project":{},"exceptions":[]}'
+$o691 = & powershell -NoProfile -ExecutionPolicy Bypass -File $fd691 -Checks $checks -Root $pq691 -Mode improve 2>&1 | Out-String
+Check 'v3.69.1: o arquivo que ficou melhor que a régua grava o número novo (fechamento do fix)' @{ Code = $LASTEXITCODE; Out = $o691 } 0 @('IMP=\[src/vendas/a\.ts: 320 → 306 linhas\] LOC=306')
+
+# v3.69.1: a medida da Task no verify full (só com produção na lista do plano) e o R7-qualidade no close.
+$pv691 = Join-Path $tmp 'quality-task'; New-Project $pv691
+Edit-File (Join-Path $pv691 '.team-project/sprints/1/sprint-backlog.md') '| **Aprovado em** | 2026-09-01 |' '| **Aprovado em** | 2026-12-07 |'
+$ErrorActionPreference = 'Continue'
+& git -C $pv691 init -q 2>$null; Put $pv691 'src/vendas/a.ts' $big691; Put $pv691 'docs/sdd/03-architecture.md' $sdd691; Put $pv691 '.gitignore' ".team-project/`n"
+& git -C $pv691 add -A 2>$null; & git -C $pv691 -c user.email=t@t -c user.name=t commit -qm init 2>$null
+$ErrorActionPreference = 'Stop'
+Put $pv691 '.team-project/guards.json' '{ "verify": { "build": "Write-Output \"Build succeeded. 0 Warning(s)\"", "suite": "Write-Output \"Tests: 12 passed\"" } }'
+Put $pv691 '.team-project/sprints/0/foundation.md' "# Sprint 0`n`n| Campo | Valor |`n|---|---|`n| **Tipo** | novo |`n| **Estado** | concluído |`n"
+$plv691 = Join-Path $pv691 '.team-project/sprints/1/plan/T-041-export.md'
+Put $pv691 '.team-project/sprints/1/plan/T-041-export.md' ([System.IO.File]::ReadAllText($plv691, $utf8) + "`n**Arquivos tocados:** ``src/vendas/a.ts```n``tests/a.spec.ts```n")
+$r = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Root', $pv691)
+Check 'v3.69.1: verify full verde mede a Task — arquivo acima do limite no projeto novo é violação (o exit do verify não muda)' $r 0 @('tudo exit 0', 'qualidade \(1 arquivo\(s\) de produção da Task, régua: reprova\): 1 violação', 'Q25: .*src/vendas/a\.ts \(306 linhas\)', 'sem medida: .*Q6')
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $pv691)
+Check 'v3.69.1: R7-qualidade — a violação no diff não deixa a Task fechar' $r 1 @('\| R7-qualidade \| falhou.*violação da régua no diff \(reprova\): Q25', 'Não fecha:.*R7-qualidade')
+$r = Invoke-Check 'quality.ps1' @('-Baseline', '-Init', '-EnforceFrom', '0', '-Root', $pv691)
+$r = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Root', $pv691)
+Check 'v3.69.1: régua nova, mesma árvore — a medida não é reaproveitada; o arquivo na régua sem crescer passa' $r 0 @('nenhuma violação no diff', '^(?![\s\S]*reaproveitada \(mesma árvore\))')
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $pv691)
+Check 'v3.69.1: R7-qualidade ok com a medida da árvore do verify full' $r 0 @('\| R7-qualidade \| ok.*1 arquivo\(s\) de produção, nenhuma violação')
+Put $pv691 'src/vendas/a.ts' ($big691 + "export const z1 = 1;`nexport const z2 = 2;`n")
+$r = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Root', $pv691)
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $pv691)
+Check 'v3.69.1: R7-qualidade — o arquivo acima do limite que cresceu (régua) não fecha' $r 1 @('\| R7-qualidade \| falhou.*Q29: .*src/vendas/a\.ts: 306 → 308 linhas')
+Put $pv691 '.team-project/sprints/1/plan/T-041-export.md' ([System.IO.File]::ReadAllText($plv691, $utf8).Replace('**Arquivos tocados:** `src/vendas/a.ts`', '**Arquivos tocados:**'))
+$r = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Root', $pv691)
+Check 'v3.69.1: Task só de teste — a medida da Task fica n-a (decisão 4)' $r 0 @('qualidade: n-a — a Task não muda código de produção')
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $pv691)
+Check 'v3.69.1: R7-qualidade n-a na Task só de teste' $r 0 @('\| R7-qualidade \| n-a.*não muda código de produção')
 
 # Capacidade (kanban.ps1 -Capacity e o R4 do close).
 $sbv = Join-Path $p '.team-project/sprints/1/sprint-backlog.md'

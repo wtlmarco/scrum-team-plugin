@@ -108,7 +108,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 ---
 
-## v3.69 — A régua de qualidade: o sistema cresce dentro do padrão em qualquer tecnologia — uma medida comum, comparada com o estado aceito do projeto (SM + Arquiteto + QA) — 05/12/2026
+## v3.69 — A régua de qualidade: o sistema cresce dentro do padrão em qualquer tecnologia — uma medida comum, comparada com o estado aceito do projeto (SM + Arquiteto + Dev + QA) — 05/12/2026
 
 **Instrução:** (stakeholder, 05/12/2026) "Esses padrões de qualidade e de validação de crescimento da aplicação seguindo as regras e respeitando essas boas práticas precisam ser validados independente da técnologia de construção .NET, Java, Angular, React,... tudo seguindo os padrões no standards"; "como saber se um componente não foi construído de maneira duplicada ou um código ter atingido um nível de crescimento em linhas de código, complexidade e dependências exessivas?"; "sim, escreva o plano da versão em melhorias/"; decisões em formulário (05/12) e "sim, crie a branch e comece". Plano em `melhorias/plano-v3.69.0-regua-de-qualidade.md` (quatro entregas; esta é a v3.69.0).
 **Classificação:** regra (nível 1: §2.4, §4.4 ampliado, §4.8, §4.9, linhas 25–29 do §7) · formato de documento (`measure.json`, `baseline.json`, `growth.md`; seção Módulos e Mapa provisório do `03`) · instrumento (`quality-lib.ps1`, `quality-formats/`, `quality.ps1 -Measure -Baseline -Init`, `gate.ps1`).
@@ -149,6 +149,10 @@ No primeiro sprint com a régua, o `growth.md` do portão mostra por módulo o q
 ### Pendente do stakeholder
 Nada nesta entrega. As fases de plano, construção e `fix` (v3.69.1), o sprint 0 com diagnóstico e estimativa e o registro de débito (v3.69.2) e as outras stacks (v3.69.3) seguem o plano.
 
+### Addendum v3.69.1 — a régua no plano, na Task e no fix: o Arquiteto planeja com as medidas, o dev fecha sem violação no diff e a Correção não faz o arquivo crescer (SM + Arquiteto + Dev + QA) — 05/12/2026
+
+**Instrução:** (stakeholder, 05/12/2026) "vire para develop e faça o pull e pode começar branch seguinte", a segunda entrega do plano `melhorias/plano-v3.69.0-regua-de-qualidade.md` (§5.2–§5.5 e §7). **Classificação:** formato de documento (§2a do plano com `split:`, `split-by:`, `debt:` e `· responsabilidade:`; regra 38; regras 8 e 10 conferidas; C9 no mini-plano do fix; `inventory.md`) e instrumento (`quality-phases.ps1` e `inventory.ps1` novos; recorte da ficha no `run.ps1` e no `external-plan.ps1`; linhas `régua`, `responsabilidade` e `passos` no `plan.ps1`; a medida da Task no `verify.ps1` full; R7-qualidade no `close.ps1`; C9, item 11 e a régua que desce no `fix.ps1`; `growth.md` e as frentes do QA no `gate.ps1`).
+**Por quê:** a v3.69.0 media só no portão, quando o arquivo de 400 linhas já estava pronto e a correção virava retrabalho de sprint. Agora o Arquiteto recebe as medidas no recorte da ficha e planeja a saída do arquivo grande (dividir, outra Task, débito registrado). O `plan.ps1` confere a saída, a pasta do módulo, a frase de responsabilidade e o nome parecido com uma peça do inventário. O verify full mede os arquivos de produção da Task, e o `close.ps1` não fecha com violação medida no diff. A Correção do fix não faz crescer arquivo acima do limite, e o fechamento grava a régua mais baixa quando o arquivo diminuiu. Ao QA fica o que a ferramenta não mede: responsabilidade (§4.8), nomes (§4.1) e o que escapou às Tasks no `growth.md`. **Sprint antigo:** com o ③ aprovado antes da v3.69.1, as regras novas do plano e da Task ficam n-a. **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.69|quality|v3\.57\.7|v3\.63\.0 H' -Suites check` → 239 casos · 0 falharam.
 ---
 
 ## v3.68 — O comando tratado pelo que ele faz: o prazo anda com a suíte que anda, o teto duro é a última trava e cada falha de ambiente diz a causa (SM + Arquiteto + Dev + QA) — 05/12/2026

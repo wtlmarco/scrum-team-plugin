@@ -16,6 +16,9 @@
 # proibido reprovam).
 # v3.67.0: 37 (Task de História de evolução — Origem A-<nnn> — com migration ou caminho de guards.json → structural.paths
 # precisa do Delta técnico com o ② da História aprovado).
+# v3.69.1 (régua de qualidade): 38 (arquivo da lista acima do limite de linhas pede split:, split-by: ou debt: na §2a; new: de
+# código fora da pasta do módulo do 03 reprova), a §2a com '· responsabilidade:' em cada new: de código e o porquê de não servir
+# a peça de nome parecido (inventário), e as regras 8 e 10 conferidas (**Anel:** e **Standard aplicável:** em todo passo).
 # As mensagens dizem o que corrigir: o Arquiteto não precisa abrir este script (note.md item 7).
 # Saída: tabela regra · resultado · linha decisiva. Exit 1 se alguma falhou · 2 = erro de uso.
 
@@ -27,6 +30,8 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 . (Join-Path $PSScriptRoot '..\..\hooks\common.ps1')   # v3.48: glob e guards.json, como as guardas leem
+. (Join-Path $PSScriptRoot 'quality-lib.ps1')          # v3.69.1: a régua de qualidade no plano (regra 38, §2a, regras 8 e 10)
+. (Join-Path $PSScriptRoot 'quality-phases.ps1')
 
 $testRe = '(^|/)(tests?|specs?|__tests__)/|(^|/)test_[^/]+$|[._-](test|tests|spec|specs)\.[^/]+$|tests?\.[^/.]+$'
 
@@ -253,6 +258,98 @@ try {
                 $cnt = @{}; foreach ($ln in $rl) { $k = ([regex]::Match($ln, '^-\s*(\w+)')).Groups[1].Value.ToLowerInvariant(); $cnt[$k] = 1 + [int]$cnt[$k] }
                 Add-Result 'reuso' 'ok' ((@('reuses', 'extends', 'new', 'pattern', 'none') | Where-Object { $cnt.ContainsKey($_) } | ForEach-Object { "$($cnt[$_]) $_" }) -join ' · ')
             }
+        }
+    }
+
+    # ---------- 38 · a régua no plano (v3.69.1; standards/implementation-principles.md §2.4, §4.4, §4.8, §4.9) ----------
+    # O plano decide antes da construção o que fazer com o arquivo acima do limite (dividir aqui, depender da Task que divide,
+    # ou o DT que o cobre), põe o arquivo novo na pasta do seu módulo, diz a responsabilidade de cada peça nova e por que a
+    # peça de nome parecido não serve. Os passos declaram o anel e o standard (regras 8 e 10, antes só no texto do modelo).
+    $r38Sm = [regex]::Match(($path -replace '\\', '/'), 'sprints/(\d+)/plan/')
+    $r38Old = $r38Sm.Success -and (Test-QmSprintBefore $Root $r38Sm.Groups[1].Value)
+    $qctx = Get-QmContext $Root
+    $s2aTxt = ([regex]::Match($text, '(?ms)^##\s+2a\.[^\r\n]*\r?\n(.*?)(?=^##\s|\z)')).Groups[1].Value
+    $s2aLines = @(($s2aTxt -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^-\s*[\w-]+\s*:' })
+    $newOf = { param($ln) ConvertTo-QmPath ([regex]::Match($ln, '`([^`]+)`')).Groups[1].Value }
+    if ($light) { foreach ($rn in 'régua', 'responsabilidade', 'passos') { Add-Result $rn 'n-a' 'trilha leve (vale para o plano pleno)' } }
+    elseif ($r38Old) { foreach ($rn in 'régua', 'responsabilidade', 'passos') { Add-Result $rn 'n-a' "sprint com o ③ aprovado antes da v3.69.1 ($script:QmPhasesSince): vale a partir do próximo sprint" } }
+    else {
+        # 38a · arquivo acima do limite
+        $myId = ([regex]::Match((Split-Path $path -Leaf), '^' + $script:TaskIdRe)).Value
+        $prodF = @(@($files) | Where-Object { $_ -and $_ -notmatch $testRe -and (Test-QmProdCode $Root $_) })
+        $overF = @($prodF | ForEach-Object { Get-QmFileFacts $Root $qctx $_ } | Where-Object { $_.Exists -and $_.Over })
+        $iss = @(); $okL = @()
+        $me38 = $null
+        if ($r38Sm.Success -and $myId) { $sb38 = Join-Path $Root ".team-project/sprints/$($r38Sm.Groups[1].Value)"; if (Test-Path -LiteralPath (Join-Path $sb38 'sprint-backlog.md')) { try { $me38 = @(Get-SprintTasks $sb38 | Where-Object { $_.Id -eq $myId }) | Select-Object -First 1 } catch { } } }
+        $pbp = Join-Path $Root '.team-project/product-owner/product-backlog.md'; $pbTxt = if (Test-Path -LiteralPath $pbp) { Read-Text $pbp } else { '' }
+        $excAll = @(QmArr (Get-QmProp $qctx.Base 'exceptions'))
+        foreach ($f in $overF) {
+            $esc = [regex]::Escape($f.Path)
+            $sp = @($s2aLines | Where-Object { $_ -match ('^-\s*split\s*:\s*`' + $esc + '`') })
+            $sb = @($s2aLines | Where-Object { $_ -match ('^-\s*split-by\s*:\s*`' + $esc + '`') })
+            $db = @($s2aLines | Where-Object { $_ -match ('^-\s*debt\s*:\s*`' + $esc + '`') })
+            $what = "$($f.Path) tem $($f.Loc) linhas (limite $($f.Limit)$(if ($f.Cap) { ", régua $($f.Cap)" }))"
+            if ($sp.Count) {
+                $news = @([regex]::Matches(($sp[0] -replace ('^-\s*split\s*:\s*`' + $esc + '`'), ''), '`([^`]+)`') | ForEach-Object { ConvertTo-QmPath $_.Groups[1].Value })
+                $notIn = @($news | Where-Object { @($files) -notcontains $_ })
+                if (-not $news.Count) { $iss += "${what}: 'split:' sem o arquivo novo — '- split: ``$($f.Path)`` → ``<novo>`` — <o que sai>'" }
+                elseif ($notIn.Count) { $iss += "${what}: 'split:' cita $($notIn -join ', ') fora de **Arquivos tocados:**" }
+                else { $okL += "$($f.Path) dividido nesta Task ($($news -join ', '))" }
+            } elseif ($sb.Count) {
+                $tid = ([regex]::Match(($sb[0] -replace '^-\s*split-by\s*:\s*`[^`]+`', ''), $script:TaskIdRe)).Value
+                if (-not $tid) { $iss += "${what}: 'split-by:' sem a Task de divisão — '- split-by: ``$($f.Path)`` — T-<nnn>'" }
+                elseif ($me38 -and @($me38.Deps) -notcontains $tid) { $iss += "${what}: 'split-by:' cita $tid, que não está em **Depende de:** da $myId no quadro — a Task de divisão vem antes (dentro da História, a sessão acerta o quadro; fora dela, o Arquiteto pede ao PO o DT, regra 9)" }
+                else { $okL += "$($f.Path) dividido pela $tid (Depende de)" }
+            } elseif ($db.Count) {
+                $dt = ([regex]::Match($db[0], 'DT-\d+')).Value
+                $inBase = $dt -and @($excAll | Where-Object { [string]$_.dt -eq $dt -and [string]$_.path -eq $f.Path }).Count
+                $inPb = $dt -and $pbTxt -and @(($pbTxt -split "`r?`n") | Where-Object { $_.Contains($dt) -and $_.Contains($f.Path) }).Count
+                if (-not $dt) { $iss += "${what}: 'debt:' sem o DT — '- debt: ``$($f.Path)`` — DT-<nnn>'" }
+                elseif (-not ($inBase -or $inPb)) { $iss += "${what}: 'debt:' cita $dt, que não cobre o arquivo (nem exceção da régua nem linha do Product Backlog com o DT e o caminho) — o PO lança o DT antes" }
+                else { $okL += "$($f.Path) coberto pelo $dt" }
+            } else { $iss += "${what}: o plano não diz o que fazer — na §2a, '- split: ``$($f.Path)`` → ``<novo>`` — <o que sai>' (passo de divisão nesta Task), '- split-by: ``$($f.Path)`` — T-<nnn>' (Task de divisão em **Depende de:**; fora da História, o Arquiteto a pede ao PO como DT) ou '- debt: ``$($f.Path)`` — DT-<nnn>' (o débito que já o cobre)" }
+        }
+        # 38b · arquivo novo de código na pasta do seu módulo (§Módulos do 03, sem o Mapa provisório — decisão 10)
+        $defMap = @($qctx.Map | Where-Object { -not $_.provisional })
+        $newCode = @($s2aLines | Where-Object { $_ -match '^-\s*new\s*:' } | ForEach-Object { & $newOf $_ } | Where-Object { $_ -and (Test-QmProdCode $Root $_) -and -not (Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf) })
+        if ($defMap.Count) {
+            foreach ($nc in $newCode) { if (-not (Get-QmModuleOf $nc $defMap)) { $iss += "new: $nc fora da pasta de todo módulo do $($qctx.Doc) §Módulos — o arquivo novo nasce na pasta do seu módulo (§2.4; pastas: $((@($defMap | ForEach-Object { $_.path } | Select-Object -Unique | Select-Object -First 8)) -join ', '))" } }
+        }
+        if ($iss.Count) { Add-Result 'régua' 'falhou' (($iss -join '; ') + ' (regra 38)') }
+        else { Add-Result 'régua' 'ok' ("$($prodF.Count) arquivo(s) de produção, $($overF.Count) acima de $($qctx.Limits.fileLoc) linhas" + $(if ($okL.Count) { ': ' + ($okL -join '; ') } else { '' }) + $(if ($defMap.Count -and $newCode.Count) { "; $($newCode.Count) arquivo(s) novo(s) na pasta do módulo" } elseif (-not $defMap.Count -and $newCode.Count) { '; sem §Módulos no 03: a pasta não se confere aqui (Q26 no portão)' } else { '' })) }
+
+        # 36+ · responsabilidade de cada new: de código e o inventário (§4.8; peça parecida pede o porquê)
+        $iss = @(); $nResp = 0; $nSim = 0
+        $inv = $null
+        foreach ($ln in @($s2aLines | Where-Object { $_ -match '^-\s*new\s*:' })) {
+            $np = & $newOf $ln
+            if (-not $np -or -not (Test-QmProdCode $Root $np)) { continue }
+            $rm = [regex]::Match($ln, '·\s*responsabilidade\s*:\s*(\S.{9,})$')
+            if (-not $rm.Success) { $iss += "'new: ``$np``' sem '· responsabilidade: <o que só esta peça faz, em uma frase>' (§4.8)" } else { $nResp++ }
+            if ($null -eq $inv) { $inv = @(Get-QmInventory $Root $qctx) }
+            $sim0 = @(Find-QmSimilarPieces $np $inv)
+            $cited = @($sim0 | Where-Object { $bare = ([string]$_.Name) -replace '\.[^.]+$', ''; $ln.Contains([string]$_.Path) -or $ln -match ('\b' + [regex]::Escape($bare) + '\b') } | ForEach-Object { [string]$_.Path })
+            $sim = @($sim0 | Where-Object { $cited -notcontains [string]$_.Path })
+            if ($sim.Count) { $iss += "'new: ``$np``' tem nome parecido com $((@($sim | ForEach-Object { "$($_.Name) ($($_.Path))" })) -join ', ') — reaproveite ('reuses:'/'extends:') ou diga na linha por que a existente não serve, citando-a" } else { $nSim++ }
+        }
+        if ($iss.Count) { Add-Result 'responsabilidade' 'falhou' (($iss -join '; ') + ' (regra 36)') }
+        elseif (-not $nResp) { Add-Result 'responsabilidade' 'n-a' 'nenhum new: de código de produção na §2a' }
+        else { Add-Result 'responsabilidade' 'ok' "$nResp new: com responsabilidade; nenhum com nome parecido a uma peça do código sem o porquê" }
+
+        # 8 e 10 · todo passo com o anel e o standard
+        $s4b = Get-Section $text '^##\s+4\.'
+        if ($null -eq $s4b) { Add-Result 'passos' 'n-a' 'sem §4 (passos)' }
+        else {
+            $iss = @(); $nst = 0
+            foreach ($st in [regex]::Matches($s4b, '(?ms)^#{3,4}\s+(Passo\s+[\w.]+)(.*?)(?=^#{2,4}\s|\z)')) {
+                $nst++; $nm = $st.Groups[1].Value; $body = $st.Groups[2].Value
+                if ($body -notmatch '\*\*Anel:\*\*\s*(dom[íi]nio|aplica[çc][ãa]o|adaptador(?:/infraestrutura)?|infraestrutura|borda)\b') { $iss += "$nm sem **Anel:** domínio | aplicação | adaptador/infraestrutura | borda (regra 8)" }
+                $sa = [regex]::Match($body, '\*\*Standard aplic[áa]vel:\*\*\s*([^\r\n]*)')
+                if (-not $sa.Success -or ($sa.Groups[1].Value -notmatch '§\s*\d' -and $sa.Groups[1].Value -notmatch '(?i)^\s*`?n/a\b')) { $iss += "$nm sem **Standard aplicável:** ``standards/<arquivo>.md`` §<n> — <obrigação> (ou n/a) (regra 10)" }
+            }
+            if ($iss.Count) { Add-Result 'passos' 'falhou' ($iss -join '; ') }
+            elseif (-not $nst) { Add-Result 'passos' 'n-a' 'a §4 sem ### Passo' }
+            else { Add-Result 'passos' 'ok' "$nst passo(s) com **Anel:** e **Standard aplicável:**" }
         }
     }
 

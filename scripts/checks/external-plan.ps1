@@ -255,6 +255,7 @@ function New-PlanPack([string]$Story, $Items, [int]$Round, [string]$Kind = 'stor
         # v3.60.0: os trechos da ficha já nas linhas de hoje (mapa pelo git, como no Arquiteto interno) — os arquivos em files/
         # são de hoje e as linhas da ficha, da Planning (no garden, S6, migracoes.ts:1131 tinha descido 80 linhas).
         if ($f) { $card += Get-FichaExcerpts $Root $f (Get-FichaBase $S $t.Id) }
+        if ($f -and (Get-Command Get-QmFichaDigest -ErrorAction SilentlyContinue)) { try { $card += Get-QmFichaDigest $Root $f } catch { } }   # v3.69.1 (B1)
         $tf = Join-Path $dir "tasks/$($t.Id)-ficha.md"; New-Item -ItemType Directory -Force (Split-Path $tf) | Out-Null
         [System.IO.File]::WriteAllText($tf, $card, $utf8)
         if ($f) { foreach ($r in @(@($f.Read) + @($f.Sources) | Where-Object { $_ } | Select-Object -Unique)) { if (-not $copied.ContainsKey($r)) { $copied[$r] = Copy-PackFile $r $dir } } }

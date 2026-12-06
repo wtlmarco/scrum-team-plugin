@@ -124,3 +124,17 @@ Uma regra sem medida (chave vazia em `guards.json → quality` e nada no `measur
 | 27 | `edges` → ciclos | só ciclos que passam pelos módulos dos arquivos dados |
 | 28 | `clones` × limite | clones com uma ponta nos arquivos dados; sem `-Files`, os que não estão na régua |
 | 29 | tudo × `baseline.json` | só os arquivos e módulos dados |
+
+## 7. A régua no plano, na Task, no fix e no portão (v3.69.1)
+
+A mesma medida, lida em três momentos — quem lê cada fase não precisa medir de novo à mão:
+
+| Fase | Quem | O que a régua faz |
+|---|---|---|
+| **Plano** | o `run.ps1 next` (recorte da ficha) e o `plan.ps1` | o recorte traz **Medidas — régua de qualidade**: linhas × limite, maior complexidade, módulo, dependências do módulo e débito de cada arquivo da ficha. O `plan.ps1` reprova arquivo acima do limite sem saída na §2a (`split:`, `split-by: T-<nnn>`, `debt: DT-<nnn>` — regra 38), `new:` fora da pasta de um módulo definitivo, `new:` sem `· responsabilidade:` ou com nome parecido a uma peça do inventário sem o porquê (regra 36), e passo sem anel ou sem standard (regras 8 e 10) |
+| **Task** | o `verify.ps1` full e o `close.ps1` (R7-qualidade) | com o verify verde, mede **só os arquivos de produção do plano** contra a régua (`quality.json` ao lado do `result.json`); violação medida no diff não fecha a Task — o dev corrige dentro do plano, ou abre 🔺 GAP se a correção muda o desenho. Regra sem medida na Task fica para o portão. Com a régua em aviso (`enforceFrom`), vira aviso. Plano sem código de produção (só teste, documento, ferramenta) é n-a |
+| **Correção (fix)** | o `fix.ps1` (C4) | a C9 (arquivo acima do limite não cresce) no `-PlanOnly`; no fechamento, o item 11 barra a F-ID que passou da régua, e o arquivo que diminuiu grava o número novo |
+| **Portão** | o `quality.ps1 -Id S<n>` e o QA | o `growth.md` mostra o que escapou às Tasks (duplicação entre Tasks, módulo que cresceu somando várias); o QA julga o que a ferramenta não mede — a peça nova contra a frase de responsabilidade, substituição e segregação de interface (`implementation-principles.md` §4.8) e nomes (§4.1) |
+
+- **Inventário:** `scripts/checks/inventory.ps1` grava `.team-project/architect/inventory.md` (peças por módulo, gerado — nunca à mão); `-Name <nome>` lista as peças de nome parecido, a mesma conferência do `plan.ps1` (distância de edição até 20 % do nome, nomes de 6 letras ou mais).
+- **Sprint antigo:** o sprint com o ③ aprovado antes da v3.69.1 fica n-a nas regras novas do plano e da Task; o portão já mede desde a v3.69.0.
