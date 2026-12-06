@@ -28,6 +28,15 @@
 #   -Measure          só a medida e as linhas dela (sem os comandos de quality nem as buscas Q9/Q17)
 #   -Baseline         mostra a régua; com -Init grava a primeira (recusa se já existe: só o portão aprovado e o fix a atualizam)
 #   -EnforceFrom <n>  com -Init: o sprint a partir do qual a régua reprova (padrão: projeto novo, já; senão, o seguinte ao atual)
+# v3.69.2 (sprint 0 e débito — plano v3.69 §5.1 e §6; quality-debt.ps1):
+#   -Diagnose         a medição inteira (-Id S0 por padrão) e o sprints/0/quality-diagnosis.md: resumo, gates ausentes, mapa por
+#                     módulo, pontos críticos (violação × mudanças nos últimos 6 meses de git log), a seção do QA e o sem medida
+#   -Adequacy         sem medir de novo (lê a última medição S0): os pacotes DT-<nnn> por módulo e tipo de ação, com dependências
+#                     e a estimativa de partida (guards.json → quality.effort), em sprints/0/quality-adequacy.md e .json
+#   -Debt <DT-nnn> -Rule <Qnn> -Path <arquivo|módulo> [-Value <n>]   o achado tardio (§6.1, momento 4): a exceção da régua com o
+#                     DT — a linha do Product Backlog é do PO. Sem -Value, a Q25 mede as linhas do arquivo agora.
+#   -Repeated         o achado com a mesma causa e a mesma regra em 2 sprints ou mais (validation.md dos 4 últimos): proposta de
+#                     verificação automática para a retrospectiva (plano v3.69 §6.4)
 
 param(
     [string]$Id = '',
@@ -38,13 +47,56 @@ param(
     [switch]$Baseline,
     [switch]$Init,
     [int]$EnforceFrom = -1,
+    [switch]$Diagnose,
+    [switch]$Adequacy,
+    [string]$Debt = '',
+    [string]$Rule = '',
+    [string]$Path = '',
+    [double]$Value = -1,
+    [switch]$Repeated,
     [string]$Root = (Get-Location).Path
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 . (Join-Path $PSScriptRoot 'quality-lib.ps1')
+. (Join-Path $PSScriptRoot 'quality-debt.ps1')
 $utf8 = New-Object System.Text.UTF8Encoding($false)
+if ($Debt) {
+    if ($Debt -notmatch '^DT-\d+$' -or $Rule -notmatch '^Q\d+$' -or -not $Path) { [Console]::Error.WriteLine('quality -Debt: use -Debt DT-<nnn> -Rule Q<nn> -Path <arquivo ou módulo> [-Value <n>].'); exit 2 }
+    if (-not (Read-QmBaseline $Root)) { [Console]::Error.WriteLine('quality -Debt: sem régua (.team-project/quality/baseline.json) — não há o que excetuar; grave-a antes (quality.ps1 -Baseline -Init ou o sprint 0).'); exit 2 }
+    $rel0 = ($Path -replace '\\', '/') -replace '^\./', ''
+    $val = $Value
+    if ($val -lt 0) {
+        $full0 = Join-Path $Root $rel0
+        if ($Rule -eq 'Q25' -and (Test-Path -LiteralPath $full0 -PathType Leaf)) { $val = Get-QmLoc $full0 }
+        else { [Console]::Error.WriteLine("quality -Debt: -Value é obrigatório para $Rule (só a Q25 de um arquivo existente se mede sozinha)."); exit 2 }
+    }
+    $lims0 = Get-QmLimits $(if (Test-Path -LiteralPath (Join-Path $Root '.team-project/guards.json')) { $g0 = Read-Text (Join-Path $Root '.team-project/guards.json') | ConvertFrom-Json; Get-QmProp $g0 'quality' } else { $null })
+    $limv = switch ($Rule) { 'Q25' { $lims0.fileLoc } 'Q26' { $lims0.fanOut } 'Q6' { $lims0.complexity } 'Q28' { $lims0.cloneLines } default { 0 } }
+    [void](Add-QmException $Root $Debt $Rule $rel0 $val $limv "S$(Get-QmCurrentSprint $Root)")
+    [Console]::Out.WriteLine("quality -Debt: exceção da régua gravada — $Debt · $Rule · $rel0 · $val × $limv (o valor não pode crescer; a linha do DT no Product Backlog, seção ## Débito técnico, é do PO)")
+    exit 0
+}
+if ($Repeated) {
+    $rp = @(Get-QmRepeatedFindings $Root)
+    if (-not $rp.Count) { [Console]::Out.WriteLine('quality -Repeated: nenhum achado com a mesma causa e a mesma regra em dois sprints (validation.md dos 4 últimos)'); exit 0 }
+    [Console]::Out.WriteLine("quality -Repeated: $($rp.Count) achado(s) repetido(s) — cada um vira proposta de verificação automática (regra de lint, teste de arquitetura, conversor), aplicada como Task própria:")
+    foreach ($x in $rp) { [Console]::Out.WriteLine("  causa $($x.Cause) · $($x.Rule) · sprints $(@($x.Sprints | Sort-Object { [int]$_ }) -join ', ') · $((@($x.Ids) | Select-Object -First 4) -join '; ')") }
+    exit 0
+}if ($Adequacy) {
+    $s0d = Find-QmS0Dir $Root
+    if (-not $s0d -or -not (Test-Path -LiteralPath (Join-Path $s0d 'result.json'))) { [Console]::Error.WriteLine('quality -Adequacy: sem a medição do sprint 0 (quality/<…>/S0/measure.json e result.json) — rode antes quality.ps1 -Diagnose.'); exit 2 }
+    $g0 = if (Test-Path -LiteralPath (Join-Path $Root '.team-project/guards.json')) { Read-Text (Join-Path $Root '.team-project/guards.json') | ConvertFrom-Json } else { $null }
+    Set-QmRoot $Root
+    $m0 = Read-Text (Join-Path $s0d 'measure.json') | ConvertFrom-Json
+    $r0 = @((Read-Text (Join-Path $s0d 'result.json') | ConvertFrom-Json).rows)
+    $pk0 = @(Get-QmDebtPackages $Root $m0 $r0 (Get-QmProp $g0 'quality') (Get-QmHotspots $Root) (Read-QmAdequacyJson $Root))
+    $w0 = Write-QmAdequacy $Root $pk0 (ConvertTo-QmRel (Join-Path $s0d 'measure.json'))
+    [Console]::Out.WriteLine("quality -Adequacy: $($w0.Count) pacote(s) DT, $(Format-QmUn $w0.Units) un de partida$(if ($w0.Hours) { " ($(Format-QmUn ($w0.Units * $w0.Hours)) h)" }) → .team-project/sprints/0/quality-adequacy.md — o Arquiteto revisa cada DT (Revisada e Motivo)")
+    exit 0
+}
+if ($Diagnose -and -not $Id) { $Id = 'S0' }
 if ($Baseline -and -not $Init) {
     $b0 = Read-QmBaseline $Root
     if (-not $b0) { [Console]::Out.WriteLine("quality -Baseline: sem régua em .team-project/quality/baseline.json — $((Get-QmEnforcement $Root $null).Why)"); exit 0 }
@@ -226,7 +278,13 @@ try {
     [Console]::Out.WriteLine("quality $Id · " + $(if ($envFail.Count) { 'FALHA DE AMBIENTE' } elseif ($bad.Count) { "$($bad.Count) regra(s) falharam" } else { 'regras configuradas ok' }) + $(if ($unm.Count) { " · ATENÇÃO: $(@($unm | ForEach-Object { $_.regra }) -join ', ') não medida(s) — o QA julga" } else { '' }) + $(if ($wrn.Count) { " · AVISO: $(@($wrn | ForEach-Object { $_.regra }) -join ', ') — $($enf.Why)" } else { '' }) + " · $rel/result.md")
     foreach ($r in $rows) { [Console]::Out.WriteLine("  $($r.regra) $($r.resultado): $($r.nome) — $($r.linha)") }
     [Console]::Out.WriteLine("  régua: $($enf.Mode) — $($enf.Why) · crescimento: $rel/growth.md")
-    if ($envFail.Count) { Exit-Quality 4 }
+    # v3.69.2: o diagnóstico do sprint 0 — o produto é o relatório; violação não muda o exit (só ambiente e erro).
+    if ($Diagnose) {
+        $dg = Write-QmDiagnosis $Root $mj $rows (Get-QmHotspots $Root) $enf (ConvertTo-QmRel $qmRes.Path)
+        [Console]::Out.WriteLine("  diagnóstico: .team-project/sprints/0/quality-diagnosis.md — $($dg.Missing) gate(s) ausente(s), $($dg.Hot) arquivo(s) nos pontos críticos; a seção 5 e o veredito são do QA. Depois: quality.ps1 -Adequacy")
+        if ($envFail.Count) { Exit-Quality 4 }
+        Exit-Quality 0
+    }    if ($envFail.Count) { Exit-Quality 4 }
     if ($bad.Count) { Exit-Quality 1 }
     Exit-Quality 0
 } catch {

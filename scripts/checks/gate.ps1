@@ -27,6 +27,7 @@
 # Sai com exit quando há o que fazer; volta sem sair com o portão passado (✅, ou ⚠️ com a decisão do PO).
 
 . (Join-Path $PSScriptRoot 'quality-lib.ps1')
+. (Join-Path $PSScriptRoot 'quality-debt.ps1')   # v3.69.2: o debt do portão vira exceção da régua com o DT
 
 function Invoke-GateStep {
     $sid = "S$n"
@@ -97,6 +98,8 @@ function Invoke-GateStep {
     if ($vv -eq $E.Done -or $poDebt) {
         # v3.69.0: a medida que o portão aprovou vira a régua (uma vez por medida; a falha aqui não segura o sprint).
         try { $rg = Update-QmBaselineOnGate $Root $n; if ($rg) { Add-RunLog $S $n $sid "portão: $rg (standards/implementation-principles.md §4.9)" "medida de quality/$n/$sid/measure.json" 'quality/baseline.json' } } catch { }
+        # v3.69.2 (C3): o achado aceito como débito (Resolution: debt com DT-<nnn> e a regra da régua) vira exceção com o DT.
+        try { $dbt = @(Add-QmGateDebts $Root $S $n); if ($dbt.Count) { Add-RunLog $S $n $sid "portão: exceção da régua para o débito aceito — $($dbt -join '; ')" 'gate/<ID>.md (Resolution: debt)' 'quality/baseline.json' } } catch { }
         return
     }
     $short = { param($t) $x = (([string]$t -replace '["|]', "'") -replace '\s+', ' ').Trim(); if ($x.Length -gt 200) { $x.Substring(0, 200) + '…' } else { $x } }

@@ -13,6 +13,23 @@
 
 ---
 
+## v3.69.2 — 2026-12-05
+**Branch:** `feat/v3.69.2` a partir de `develop` (`257f33e`, com a v3.69.1) · **Origem:** pedido do stakeholder (05/12): "vire para develop e faça o pull e pode começar branch seguinte" · **Processo:** v3.69 (addendum v3.69.2) · **Plano:** [melhorias/plano-v3.69.0-regua-de-qualidade.md](melhorias/plano-v3.69.0-regua-de-qualidade.md) §5.1 e §6 (terceira de quatro entregas)
+
+**O caso.** O projeto existente entrava na régua sem saber quanto estava fora dela nem quanto custava adequar. O débito técnico não tinha lugar no Product Backlog, e a exceção da régua só se gravava à mão.
+
+- **Sprint 0, frente `qualidade`** (`foundation.ps1`): na retomada, o `init` cria QUA-medida, QUA-diagnóstico e QUA-adequação, com a régua no `check`. O `next` conduz Arquiteto → sessão → operator → QA → Arquiteto e roda o `-Adequacy` sozinho (de novo quando a medida é mais nova). O `close` pede `-Strategy adequação|reserva|gates`, sem distinguir acento nem caixa. Ele grava a estratégia no quadro e a exceção de cada DT das ações 3–5 no `baseline.json`. O projeto que já passou pelo sprint 0 recebe a frente pelo `/sm sprint0 quality` (`foundation.ps1 quality`, com QUA-módulos primeiro). Ao fechar, a régua passa a reprovar a partir do sprint seguinte.
+- **Diagnóstico** (`quality.ps1 -Diagnose`; modelo `quality-diagnosis.md` do QA): seis seções — resumo, gates ausentes, mapa por módulo, pontos críticos (violação × mudanças em 6 meses), o que ferramenta não mede e sem medida. A seção 5 e o veredito são do QA e sobrevivem à regeração; com ❌, o item volta ao Arquiteto.
+- **Adequação** (`quality.ps1 -Adequacy`; modelo `quality-adequacy.md` do Arquiteto): os DT em cinco ações (gate, rede de testes, camadas e ciclos, tamanho e complexidade, duplicação), com as dependências. A estimativa de partida vem da tabela `quality.effort`, com faixa de −30 % a +50 % e conversão em horas pela linha **Valor da unidade** do README §2a. A revisão do Arquiteto sobrevive à regeração; acima de 50 % pede motivo.
+- **Débito técnico:** seção `## Débito técnico` no Product Backlog (PO). No portão, o achado da régua resolvido como `debt` com o DT vira exceção (`gate.ps1`). Fora dele vale `quality.ps1 -Debt -Id DT-<n> -Rule Q<n> -Path <…>`. O DT pago (arquivo da Q25 ou módulo da Q26 de volta ao limite) sai das exceções na próxima gravação da régua. A Planning reserva `quality.debtReserve` (20 %) e põe no topo o DT com mais de 2 sprints.
+- **Achado repetido** (`quality.ps1 -Repeated`; retrospectiva): a mesma causa e a mesma regra em dois sprints viram proposta de verificação automática.
+- **Documentos:** `workflow-sprint0.md` (frente de qualidade, estratégia na review, `/sm sprint0 quality`), `workflow-sprint.md` (prepare e Planning), `working-rules.md` R35, `standards/quality-measure.md` §8, os modelos do quadro do sprint 0, do contexto do projeto, do Product Backlog e da retrospectiva, `artifact-ownership.md` e `guards.json` (`quality.effort`, `quality.debtReserve`).
+- **Testes:** 20 casos de conferência novos. Cobrem a frente de qualidade ponta a ponta, o diagnóstico regerado, a adequação com ajuste sem motivo, o close com e sem estratégia, a reabertura pelo `quality`, `-Debt`, o débito do portão, o DT pago e `-Repeated`.
+
+**Como verificar:** num projeto retomado, `foundation.ps1 init` cria 13 itens. Depois de medir, `quality.ps1 -Diagnose` grava `sprints/0/quality-diagnosis.md`, e `quality.ps1 -Adequacy` grava `quality-adequacy.md` com os DT e os totais. `foundation.ps1 close -By <quem> -Strategy reserva` grava a estratégia e as exceções.
+
+---
+
 ## v3.69.1 — 2026-12-05
 **Branch:** `feat/v3.69.1` a partir de `develop` (`fb76e10`, com a v3.69.0) · **Origem:** pedido do stakeholder (05/12): "vire para develop e faça o pull e pode começar branch seguinte" · **Processo:** v3.69 (addendum v3.69.1) · **Plano:** [melhorias/plano-v3.69.0-regua-de-qualidade.md](melhorias/plano-v3.69.0-regua-de-qualidade.md) §5.2–§5.5 e §7 (segunda de quatro entregas)
 

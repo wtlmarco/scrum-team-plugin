@@ -4422,7 +4422,7 @@ $r = Invoke-Check 'foundation.ps1' @('gate', '-Root', $f0)
 Check 'v3.61.0 gate sem a linha Sprint 0 (projeto anterior): ok' $r 0 @('gate: ok .*anterior à v3\.61\.0')
 $r = Invoke-Check 'foundation.ps1' @('init', '-Root', $f0)
 $rd = [System.IO.File]::ReadAllText((Join-Path $f0 '.team-project/README.md'), $utf8)
-Check 'v3.61.0 init: 7 documentos + ambiente no quadro; README §2 → exigido logo abaixo do Sprint corrente' @{ Code = $r.Code; Out = "$($r.Out)`nRD=$rd" } 0 @('criado com 10 item\(ns\) \(retomada\)', 'Sprint corrente\*\* \| \*\*<n>\*\* — x \|\r?\n\| \*\*Sprint 0 \(fundação\)\*\* \| exigido — em andamento')
+Check 'v3.61.0 init: 7 documentos + ambiente no quadro (v3.69.2: + a frente de qualidade); README §2 → exigido logo abaixo do Sprint corrente' @{ Code = $r.Code; Out = "$($r.Out)`nRD=$rd" } 0 @('criado com 13 item\(ns\) \(retomada\)', 'Sprint corrente\*\* \| \*\*<n>\*\* — x \|\r?\n\| \*\*Sprint 0 \(fundação\)\*\* \| exigido — em andamento')
 $r = Invoke-Check 'foundation.ps1' @('gate', '-Root', $f0)
 Check 'v3.61.0 gate com o sprint 0 exigido: exit 1' $r 1 @('gate: bloqueado — sprint 0 exigido')
 $r = Invoke-Check 'foundation.ps1' @('next', '-Root', $f0)
@@ -4448,7 +4448,7 @@ Put $f0 'docs/sdd/02-flows-and-roles.md' "# 02`n`n# 2. Papéis`n`n## 2.1 Jardine
 Put $f0 'docs/sdd/03-architecture.md' "# 03`n`n## Índice`n- x`n`n## P-001 — Offline primeiro`nRegra.`n**Consequência observável:** sem chamada de rede.`n`n# 2b. Ficha de Vinculação de Stack`n`n| # | Item | Valor |`n|---|---|---|`n$($ficha -replace '\| V7 \| item \| valor 7 \|', '| V7 | item | <ferramenta + comando> |')`n"
 $r = Invoke-Check 'foundation.ps1' @('check', '-Root', $f0)
 Check 'v3.61.0 check completo: Ficha com marcador do modelo reprova o 03; ambiente e conformidade pendentes' $r 1 @('\| SDD-00 \| ok', '\| SDD-03 \| falhou \| .*Ficha com linha sem valor .*V7', '\| SDD-05 \| ok', '\| AMB-verify \| falhou', '\| QA-conformidade \| falhou', '\| itens \| falhou')
-Put $f0 'docs/sdd/03-architecture.md' "# 03`n`n## Índice`n- x`n`n## P-001 — Offline primeiro`nRegra.`n**Consequência observável:** sem chamada de rede.`n`n# 2b. Ficha de Vinculação de Stack`n`n| # | Item | Valor |`n|---|---|---|`n$ficha`n"
+Put $f0 'docs/sdd/03-architecture.md' "# 03`n`n## Índice`n- x`n`n## P-001 — Offline primeiro`nRegra.`n**Consequência observável:** sem chamada de rede.`n`n## Módulos`n`n| Módulo | Pasta | Responsabilidade |`n|---|---|---|`n| app | ``src/`` | o app |`n`n# 2b. Ficha de Vinculação de Stack`n`n| # | Item | Valor |`n|---|---|---|`n$ficha`n"
 $r = Invoke-Check 'foundation.ps1' @('next', '-Root', $f0)
 Check 'v3.61.0 next: régua do item ok → 🟪 e o QA disparado com o modelo da conformidade' $r 0 @("S0-01 → $($e.qa)", 'team:quality-assurance', 'templates/conformance\.md')
 Put $f0 '.team-project/sprints/0/evidence/conformance.md' "# Conformidade`n`n| Documento | Régua | Fidelidade | Veredito |`n|---|---|---|---|`n| 00-overview-objectives.md | ok | RF-001 sem código | $([char]::ConvertFromUtf32(0x274C)) |`n"
@@ -4472,12 +4472,55 @@ Check 'v3.61.0 next: AMB-verify ok → S0-08 ✅, escopo do dev apagado, baselin
 Put $f0 '.team-project/quality-assurance/baseline.md' "# Baseline`n"
 Put $f0 '.team-project/quality-assurance/scenarios/SC-001.md' "# SC-001`n`n## Histórico de execuções`n| Data | Task/Sprint | Resultado | Forma | Evidência |`n|---|---|---|---|---|`n| 2026-11-16 | S0-10 / sprint 0 | $($e.ok) passou | script | npm test |`n"
 $r = Invoke-Check 'foundation.ps1' @('next', '-Root', $f0); $r = Invoke-Check 'foundation.ps1' @('next', '-Root', $f0)
-Check 'v3.61.0 next: baseline e cenário do sprint 0 → todos prontos, review' $r 0 @('todos os itens prontos — /clear e /sm sprint0 review')
+Check 'v3.69.2 next: baseline e cenário prontos → a frente de qualidade (retomada) começa pelo plano da medida do Arquiteto' $r 0 @("S0-11 → $($e.plan) — o Arquiteto escreve o bloco quality\.measure", 'team:architect', 'quality-measure\.md')
+# v3.69.2 (plano v3.69 §5.1): a frente de qualidade do projeto existente — medida, diagnóstico, adequação em DT, estratégia no close.
+Put $f0 'src/big.ts' ("import { a } from './app';`n" + ((1..305 | ForEach-Object { "export const v$_ = $_;" }) -join "`n") + "`n")
+Put $f0 '.team-project/sprints/0/plan/S0-11-qualidade.md' "# Plano — S0-11`n`n## guards.json proposto`n`n{ }`n"
+$r = Invoke-Check 'foundation.ps1' @('next', '-Root', $f0)
+Check 'v3.69.2 next: com o plano, a sessão grava o guards.json e o operator mede (medida, régua inicial, inventário)' $r 0 @("S0-11 → $($e.build) — a sessão grava", 'team:operator', 'quality\.ps1 -Id S0 -Measure', 'quality\.ps1 -Baseline -Init', 'inventory\.ps1')
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S0', '-Measure', '-Root', $f0)
+$r = Invoke-Check 'quality.ps1' @('-Baseline', '-Init', '-Root', $f0)
+$r = Invoke-Check 'inventory.ps1' @('-Root', $f0)
+$r = Invoke-Check 'foundation.ps1' @('next', '-Root', $f0)
+Check 'v3.69.2 next: QUA-medida ok → S0-11 pronto e o operator gera o diagnóstico' $r 0 @("S0-11 $($e.ok) — measure\.json com \d+ arquivo", "S0-12 → $($e.build) — o operator gera o diagnóstico", 'quality\.ps1 -Diagnose')
+$r = Invoke-Check 'quality.ps1' @('-Diagnose', '-Root', $f0)
+$dg0 = Join-Path $f0 '.team-project/sprints/0/quality-diagnosis.md'
+Check 'v3.69.2 -Diagnose: as seis seções, o gate ausente, o arquivo grande nos pontos críticos; seção 5 e veredito em aberto para o QA' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($dg0, $utf8) } 0 @('diagnóstico: \.team-project/sprints/0/quality-diagnosis\.md', '## 1\. Resumo', '## 2\. Gates ausentes[\s\S]*- \*\*Q\d+\*\*', '## 3\. Mapa por módulo[\s\S]*\| app \|', '## 4\. Pontos críticos[\s\S]*src/big\.ts', '## 5\. O que ferramenta não mede \(QA\)\r?\n\r?\n<Amostra', '## 6\. Sem medida', '\*\*Veredito do QA:\*\* <')
+$r = Invoke-Check 'foundation.ps1' @('next', '-Root', $f0)
+Check 'v3.69.2 next: diagnóstico gerado → o QA escreve a seção 5 e o veredito' $r 0 @('S0-12 — o QA completa o diagnóstico', 'team:quality-assurance', 'quality-diagnosis\.md')
+$dgT = [System.IO.File]::ReadAllText($dg0, $utf8)
+$dgT = [regex]::Replace($dgT, '(?m)^<Amostra[^\r\n]*', '- `src/big.ts:1` — constantes soltas sem responsabilidade (§4.8).')
+[System.IO.File]::WriteAllText($dg0, $dgT.Replace('**Veredito do QA:** <✅ conforme ao que se mediu | ⚠️ com ressalva | ❌ a medida não retrata o projeto — data>', "**Veredito do QA:** $([char]::ConvertFromUtf32(0x274C)) a medida não retrata o projeto — 2026-12-05"), $utf8)
+$r = Invoke-Check 'foundation.ps1' @('next', '-Root', $f0)
+Check 'v3.69.2 next: o QA reprovou o diagnóstico → volta ao Arquiteto (a medida)' $r 0 @('S0-12 devolvido \(1/3\)', 'team:architect', 'quality\.measure')
+$dgT = [System.IO.File]::ReadAllText($dg0, $utf8)
+[System.IO.File]::WriteAllText($dg0, [regex]::Replace($dgT, '(?m)^\*\*Veredito do QA:\*\*[^\r\n]*', "**Veredito do QA:** $($e.ok) conforme ao que se mediu — 2026-12-05"), $utf8)
+$r = Invoke-Check 'quality.ps1' @('-Diagnose', '-Root', $f0)
+$r = Invoke-Check 'foundation.ps1' @('next', '-Root', $f0)
+$ad0 = Join-Path $f0 '.team-project/sprints/0/quality-adequacy.md'
+Check 'v3.69.2 diagnóstico de novo mantém a seção 5 e o veredito; S0-12 pronto e o next gera a adequação para o Arquiteto revisar' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($dg0, $utf8) + "`n" + [System.IO.File]::ReadAllText($ad0, $utf8) } 0 @("S0-12 $($e.ok) — diagnóstico com as seis seções", "S0-13 → $($e.build) — o Arquiteto revisa a estimativa de cada DT · quality -Adequacy: \d+ pacote\(s\) DT", 'team:architect', 'src/big\.ts:1. — constantes soltas', '\| DT-001 \| 1 · Ligar gate ausente \|', '\| DT-\d+ \| 4 · Tamanho e complexidade \| Q25 \| app \| .src/big\.ts. \| [^|]*306', 'Faixa \(un\)', '## Totais', 'não declarada')
+$adT = [System.IO.File]::ReadAllText($ad0, $utf8)
+$adT = [regex]::Replace($adT, '(?m)^(\| DT-\d+ \|(?:[^|]*\|){7}\s*([\d,]+)\s*\|[^|]*\|)\s*<un>\s*\|\s*\|', { param($m) "$($m.Groups[1].Value) $($m.Groups[2].Value) | |" })
+$adT = [regex]::Replace($adT, '(?m)^(\| DT-001 \|(?:[^|]*\|){9})[^|]*\|[^|]*\|', '$1 9 | |')
+[System.IO.File]::WriteAllText($ad0, $adT, $utf8)
+$r = Invoke-Check 'foundation.ps1' @('check', '-Item', 'S0-13', '-Root', $f0)
+Check 'v3.69.2 QUA-adequação: revisada acima de 50 % da partida sem motivo reprova' $r 1 @('\| QUA-adequação \| falhou \| .*DT-001')
+[System.IO.File]::WriteAllText($ad0, [regex]::Replace($adT, '(?m)^(\| DT-001 \|(?:[^|]*\|){9}) 9 \| \|', '$1 9 | o projeto não tem lint nenhum |'), $utf8)
+$r = Invoke-Check 'foundation.ps1' @('next', '-Root', $f0)
+Check 'v3.69.2 next: adequação revisada → S0-13 pronto, todos prontos, review' $r 0 @("S0-13 $($e.ok)", 'todos os itens prontos — /clear e /sm sprint0 review')
 $r = Invoke-Check 'foundation.ps1' @('close', '-Root', $f0)
 Check 'v3.61.0 close sem -By: erro de uso, nada gravado' $r 2 @('close exige -By')
 $r = Invoke-Check 'foundation.ps1' @('close', '-By', 'Stakeholder', '-Root', $f0)
+Check 'v3.69.2 close sem -Strategy com a frente de qualidade: recusado' $r 2 @('a frente de qualidade pede a estratégia')
+$r = Invoke-Check 'foundation.ps1' @('close', '-By', 'Stakeholder', '-Strategy', 'Adequacao', '-Root', $f0)
 $rd = [System.IO.File]::ReadAllText((Join-Path $f0 '.team-project/README.md'), $utf8)
+$fb0 = [System.IO.File]::ReadAllText((Join-Path $f0 '.team-project/sprints/0/foundation.md'), $utf8)
+$bx0 = [System.IO.File]::ReadAllText((Join-Path $f0 '.team-project/quality/baseline.json'), $utf8) | ConvertFrom-Json
+$exc0 = (@($bx0.exceptions) | ForEach-Object { "$($_.dt) $($_.rule) $($_.path) $($_.value)" }) -join '; '
 Check 'v3.61.0 close: régua completa ok, aceite gravado e README §2 → concluído com as áreas' @{ Code = $r.Code; Out = "$($r.Out)`nRD=$rd" } 0 @('\| QA-conformidade \| ok', '\| itens \| ok \| todos', 'RD=[\s\S]*\| \*\*Sprint 0 \(fundação\)\*\* \| concluído em \d{4}-\d{2}-\d{2} — áreas documentadas: Canteiros')
+Check 'v3.69.2 close -Strategy (sem acento): estratégia no quadro e exceção só para o DT da ação 4 (o gate não vira exceção)' @{ Code = $r.Code; Out = "$($r.Out)`nFB=$fb0`nEXC=$exc0" } 0 @('\| QUA-adequação \| ok', '\| \*\*Estratégia de adequação\*\* \| adequação — sprint de adequação antes', 'EXC=DT-\d+ Q25 src/big\.ts 306$')
+$r = Invoke-Check 'quality.ps1' @('-Debt', 'DT-050', '-Rule', 'Q6', '-Path', 'src/app.ts', '-Value', '12', '-Root', $f0)
+Check 'v3.69.2 quality -Debt: o achado tardio grava a exceção com o DT' $r 0 @('exceção da régua gravada — DT-050 · Q6 · src/app\.ts · 12 × \d+')
 $r = Invoke-Check 'foundation.ps1' @('gate', '-Root', $f0)
 Check 'v3.61.0 gate depois do aceite: ok' $r 0 @('gate: ok — sprint 0 concluído')
 $r = Invoke-Check 'foundation.ps1' @('area', '-Add', 'Alertas', '-By', 'Stakeholder', '-Root', $f0)
@@ -4501,6 +4544,52 @@ Check 'v3.61.0 C2: sprint 1 com pacote aprovado e o sprint 0 exigido → R35 fal
 $r = Invoke-Check 'foundation.ps1' @('dispense', '-By', 'Stakeholder', '-Because', 'documentação do cliente já auditada', '-Root', $f1)
 $r = Invoke-Check 'project.ps1' @('-Root', $f1)
 Check 'v3.61.0 C2: sprint 0 dispensado pelo stakeholder → R35 ok com o risco aceito' $r 0 @('\| R35 \| ok \| sprint 0 dispensado em .* por Stakeholder — documentação do cliente já auditada')
+
+# v3.69.2 (plano v3.69 §5.1.7): o projeto que já passou pelo sprint 0 recebe a frente de qualidade pelo /sm sprint0 quality.
+$fq = Join-Path $tmp 'sprint0-qualidade'
+Put $fq '.team-project/README.md' "# Ctx`n`n## 2. Situação atual`n`n| | |`n|---|---|`n| **Sprint corrente** | **3** — x |`n`n**Diretório de produto:** ``docs/```n"
+Put $fq 'src/app.ts' 'export const a = 1;'
+$r = Invoke-Check 'foundation.ps1' @('init', '-Root', $fq); $r = Invoke-Check 'foundation.ps1' @('quality', '-By', 'Stakeholder', '-Root', $fq)
+Check 'v3.69.2 quality no sprint 0 retomado em andamento: recusado (a frente já está no quadro, pelo init)' $r 2 @('a frente de qualidade já está no quadro do sprint 0')
+$fq = Join-Path $tmp 'sprint0-qualidade-antigo'   # sprint 0 dispensado antes da v3.69.2: sem quadro
+Put $fq '.team-project/README.md' "# Ctx`n`n## 2. Situação atual`n`n| | |`n|---|---|`n| **Sprint corrente** | **3** — x |`n`n**Diretório de produto:** ``docs/``
+"
+Put $fq 'src/app.ts' 'export const a = 1;'
+$r = Invoke-Check 'foundation.ps1' @('dispense', '-By', 'Stakeholder', '-Because', 'legado auditado', '-Root', $fq)
+$r = Invoke-Check 'foundation.ps1' @('quality', '-By', 'Stakeholder', '-Root', $fq)
+$fbq = [System.IO.File]::ReadAllText((Join-Path $fq '.team-project/sprints/0/foundation.md'), $utf8); $rdq = [System.IO.File]::ReadAllText((Join-Path $fq '.team-project/README.md'), $utf8)
+Check 'v3.69.2 quality depois do sprint 0: quatro itens (Módulos do 03 primeiro), estado vigente — qualidade, README em andamento' @{ Code = $r.Code; Out = "$($r.Out)`nFB=$fbq`nRD=$rdq" } 0 @('frente de qualidade aberta com 4 item\(ns\)', '\| QUA-módulos \|', '\| QUA-adequação \|', '\| \*\*Estado\*\* \| vigente — qualidade \|', 'RD=[\s\S]*qualidade em andamento')
+$r = Invoke-Check 'foundation.ps1' @('quality', '-By', 'Stakeholder', '-Root', $fq)
+Check 'v3.69.2 quality de novo: recusado (a frente já existe)' $r 2 @('a frente de qualidade já está no quadro do sprint 0')
+$r = Invoke-Check 'foundation.ps1' @('next', '-Root', $fq)
+Check 'v3.69.2 next da reabertura: o Arquiteto escreve os Módulos do 03 (com o Mapa provisório e o DT de cada linha)' $r 0 @("→ $($e.build) — o Arquiteto escreve os Módulos do 03", 'team:architect', 'Mapa provisório')
+
+# v3.69.2 (§6.4): o achado com a mesma causa e a mesma regra em dois sprints vira proposta (quality.ps1 -Repeated, na retrospectiva).
+$fr = Join-Path $tmp 'quality-repetido'; New-Project $fr
+$r = Invoke-Check 'quality.ps1' @('-Repeated', '-Root', $fr)
+Check 'v3.69.2 -Repeated sem validation.md: nenhum' $r 0 @('nenhum achado com a mesma causa e a mesma regra')
+Put $fr '.team-project/sprints/1/validation.md' "# Validação`n`n| ID | Task | Achado | Cause | State |`n|---|---|---|---|---|`n| S1-F1 | T-001 | arquivo acima do limite (Q25) | code | done |`n| S1-F2 | T-002 | tela sem rótulo | screen | done |`n"
+Put $fr '.team-project/sprints/2/validation.md' "# Validação`n`n| ID | Task | Achado | Cause | State |`n|---|---|---|---|---|`n| S2-F1 | T-010 | serviço cresceu além do limite, Q25 de novo | código | done |`n| S2-F2 | T-011 | ambiente caiu (Q25) | environment | done |`n"
+$r = Invoke-Check 'quality.ps1' @('-Repeated', '-Root', $fr)
+Check 'v3.69.2 -Repeated: mesma causa e regra em 2 sprints → proposta; ambiente e o achado de um sprint só ficam fora' $r 0 @('1 achado\(s\) repetido\(s\)', 'causa code · Q25 · sprints 1, 2 · S\d-F1', '^(?![\s\S]*environment)', '^(?![\s\S]*causa screen)')
+
+# v3.69.2 (§6.2): no portão, o achado da régua resolvido como débito com o DT vira exceção; de novo, não duplica. O DT pago sai da régua.
+$gd = Join-Path $tmp 'gate-debt.ps1'
+$gdSrc = "param([string]`$Checks, [string]`$Root, [string]`$N)`n`$ErrorActionPreference = 'Stop'`n. (Join-Path `$Checks 'lib.ps1'); . (Join-Path `$Checks 'quality-lib.ps1'); . (Join-Path `$Checks 'quality-debt.ps1')`n`"DEBT=[`$((Add-QmGateDebts `$Root (Join-Path `$Root `".team-project/sprints/`$N`") `$N) -join '; ')]`"`n"
+[System.IO.File]::WriteAllText($gd, $gdSrc, (New-Object System.Text.UTF8Encoding($true)))
+Put $f0 '.team-project/sprints/4/validation.md' "# Validação`n`n| ID | Task | Achado | Onde | Cause | State |`n|---|---|---|---|---|---|`n| S4-F1 | T-001 | Q25: arquivo cresceu além do limite | ``src/big.ts:1`` | code | debt |`n| S4-F2 | T-002 | Q25: nome ruim | ``src/app.ts:1`` | code | done |`n"
+Put $f0 '.team-project/sprints/4/gate/S4-F1.md' "# S4-F1`n`n**Resolution:** debt — DT-077 no Product Backlog`n"
+$og = & powershell -NoProfile -ExecutionPolicy Bypass -File $gd -Checks $checks -Root $f0 -N 4 2>&1 | Out-String
+$og2 = & powershell -NoProfile -ExecutionPolicy Bypass -File $gd -Checks $checks -Root $f0 -N 4 2>&1 | Out-String
+Check 'v3.69.2 portão: débito com DT vira exceção da régua (Q25 do arquivo); o achado done não; de novo, nada' @{ Code = $LASTEXITCODE; Out = "$og`n2:$og2" } 0 @('DEBT=\[DT-077 Q25 src/big\.ts \(306 × 300\)\]', '2:DEBT=\[\]')
+Put $f0 'src/big.ts' "export const v = 1;`n"
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S5', '-Measure', '-Root', $f0)
+$pd = Join-Path $tmp 'paid-debt.ps1'
+$pdSrc = "param([string]`$Checks, [string]`$Root, [string]`$M)`n`$ErrorActionPreference = 'Stop'`n. (Join-Path `$Checks 'lib.ps1'); . (Join-Path `$Checks 'quality-lib.ps1')`n`$b = New-QmBaseline (Get-Content -Raw -Encoding UTF8 `$M | ConvertFrom-Json) (Read-QmBaseline `$Root) '5' 1 'teste'`n`"EXC=[`$((@(`$b.exceptions) | ForEach-Object { `"`$(`$_.dt) `$(`$_.path)`" }) -join '; ')]`"`n"
+[System.IO.File]::WriteAllText($pd, $pdSrc, (New-Object System.Text.UTF8Encoding($true)))
+$m5 = @(Get-ChildItem -LiteralPath (Join-Path $f0 '.team-project/quality') -Recurse -Filter 'measure.json' | Where-Object { $_.Directory.Name -eq 'S5' })[0].FullName
+$op = & powershell -NoProfile -ExecutionPolicy Bypass -File $pd -Checks $checks -Root $f0 -M $m5 2>&1 | Out-String
+Check 'v3.69.2 régua: o DT pago (arquivo de volta ao limite) sai das exceções; o que segue acima fica' @{ Code = $LASTEXITCODE; Out = $op } 0 @('EXC=\[DT-050 src/app\.ts\]', '^(?![\s\S]*big\.ts)')
 
 # v3.62.3 (sprint 6 do projeto piloto, Q-S6d): o executor de cenários do projeto roda PELO accept.ps1 — "**Aceite:** comando"
 # no plano. Executor falso neutro (tools/fake.ps1): imprime "<SC-ID> PASSOU|FALHOU <detalhe>" e grava a captura em {out}.

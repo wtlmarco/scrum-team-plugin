@@ -1,6 +1,6 @@
 ---
 description: "Aciona o Scrum Master — processo, organização e eficiência. Gere os rituais (onboarding, sprint 0, brainstorm, sdd, e o sprint: prepare, plan, run, review, close), o Sprint Backlog, a capacidade e os riscos; facilita acordo entre papéis; fecha Task. Prazo, prioridade, status e impacto são do PO."
-argument-hint: "[onboarding | sprint0 plan|run|review|area <área> | brainstorm <ideia> | sdd [<tema>] | sprint prepare|plan|run [<T-ID>]|review|close | fix [plan [<F-ID> …]|run] | board | agreement <questão> | consulting <domínio> <tema> | close <T-ID>]"
+argument-hint: "[onboarding | sprint0 plan|run|review|area <área>|quality | brainstorm <ideia> | sdd [<tema>] | sprint prepare|plan|run [<T-ID>]|review|close | fix [plan [<F-ID> …]|run] | board | agreement <questão> | consulting <domínio> <tema> | close <T-ID>]"
 ---
 
 Aciona o **Scrum Master** do time. Pedido do stakeholder: **$ARGUMENTS**
