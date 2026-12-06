@@ -2079,6 +2079,14 @@ Check 'item 3: next com dev vivo da Task em 🟨: esperar, exit 3 (v3.57.0: e a 
 Put $p '.team-project/.active-agents' ('[{"type":"team:developer","desde":"' + $n0 + '","session":"sOutra","parent":"","agent_id":"devmor1","work":"T-041","last":"x","at":"' + $n0 + '","host_pid":999999,"host_start":"2001-01-01 00:00:00"}]')
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 Check 'item 3: processo hospedeiro encerrado: o next segue com o executor' $r 0 @('PRÓXIMA AÇÃO: construir T-041')
+# v3.69.4 (garden S8, T-111, S8-I43): a decisão do stakeholder sobre a MESMA Task segue sem resposta → formulário, a rota fica.
+Put $p '.team-project/.ask-route' ('{"rota":"ambiente","task":"T-041","motivo":"| R7-verify | falhou | verify full com falha: suite exit 124 |","at":"' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '"}')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+$ar694 = if (Test-Path -LiteralPath (Join-Path $p '.team-project/.ask-route')) { 'rota=fica' } else { 'rota=apagada' }
+Check 'v3.69.4: next com a decisão do stakeholder sobre a mesma Task pendente → formulário e mark blocked; não constrói nem apaga a rota (antes: "superado: a fila andou")' @{ Code = $r.Code; Out = $r.Out + "`n$ar694" } 3 @('PRÓXIMA AÇÃO: formulário ao stakeholder antes de construir T-041', 'mark\.ps1 -Task T-041 -To blocked .* -Cause environment', 'rota=fica', '^(?![\s\S]*PRÓXIMA AÇÃO: construir)')
+Put $p '.team-project/.ask-route' ('{"rota":"ambiente","task":"T-099","motivo":"outra","at":"' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '"}')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+Check 'v3.69.4: rota de OUTRA Task → a fila anda (construir T-041)' $r 0 @('PRÓXIMA AÇÃO: construir T-041')
 # v3.59.1 (sprint 6 do garden, T-069b 19:27–19:47): executor "aguardando filho" de um dev que já parou há mais de 3 min — o
 # next mandava esperar os 20 min do prazo de sinal de vida; agora segue. Com o filho parado há menos de 3 min, espera (o aviso
 # do filho está acordando o executor).
@@ -5444,6 +5452,48 @@ Put $p66 'src/b.ts' "export const b = 2`n"
 Put $p66 '.team-project/sprints/1/delivery/T-041.md' "## Entrega — T-041`n`nx`n`n### Documentos vivos (R12)`n**Estado:** a consolidar`n"
 $r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p66)
 Check 'v3.64.0 item 6 D: "a árvore mudou depois do verify" diz o arquivo que mudou' $r 1 @('\| R7-verify \| falhou \| a árvore mudou depois do verify full de 2026-11-18 11:00:00 \(\S+ → \S+\): src/b\.ts — se não é da Task')
+# ----- v3.69.4 (garden S8, T-111): o verify full velho não vale como falha da árvore de agora -----
+Put $p66 '.team-project/guards.json' '{ "verify": { "suite": "echo ok", "timeoutMinutes": 60 }, "treeIgnore": ["*.zip"] }'
+$t66d = (& powershell -NoProfile -Command ". '$(Join-Path $checks 'lib.ps1')'; Get-WorkTree '$p66'" | Out-String).Trim()
+$c124 = @{ key = 'suite'; command = 'echo ok'; exit = 124; environment = 'tempo esgotado (40 min): o comando não devolveu o controle' }
+$vr66 = '.team-project/verify/1/T-041/result.json'
+Put $p66 $vr66 (@{ task = 'T-041'; full = @{ at = '2026-12-04 23:26:13'; tree = $t66c; commands = @($c124) } } | ConvertTo-Json -Depth 6)
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p66)
+Check 'v3.69.4: verify full com falha de OUTRA árvore → "a árvore mudou" (rode de novo), não "verify full com falha" (antes a falha velha ia à rota de ambiente)' $r 1 @('\| R7-verify \| falhou \| a árvore mudou depois do verify full de 2026-12-04 23:26:13', '^(?![\s\S]*verify full com falha)')
+Put $p66 $vr66 (@{ task = 'T-041'; full = @{ at = '2026-12-04 23:26:13'; tree = $t66d; commands = @($c124) } } | ConvertTo-Json -Depth 6)
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p66)
+Check 'v3.69.4: tempo esgotado gravado antes da v3.68.0 (sem limits) na mesma árvore → regra que já não vale, rode de novo' $r 1 @('\| R7-verify \| falhou \| verify full de 2026-12-04 23:26:13 medido com regra que já não vale \(suite: tempo esgotado com o teto fixo de antes do prazo pela projeção \(v3\.68\.0\)\) — rode -Mode full de novo', '^(?![\s\S]*verify full com falha)')
+$c40 = @{ key = 'suite'; command = 'echo ok'; exit = 124; cause = 'ceiling'; environment = 'o comando andava nas 2 rodadas e chegou ao teto duro'; limits = @{ kind = 'counted'; config = 40; start = 40; final = 40; hard = 80; extended = 0 } }
+Put $p66 $vr66 (@{ task = 'T-041'; full = @{ at = '2026-12-05 10:00:00'; tree = $t66d; commands = @($c40) } } | ConvertTo-Json -Depth 6)
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p66)
+Check 'v3.69.4: teto atingido com o prazo de 40 min e o guards.json hoje em 60 → regra que já não vale, rode de novo' $r 1 @('regra que já não vale \(suite: tempo esgotado com o prazo de 40 min; o guards\.json hoje diz 60 min\)', '^(?![\s\S]*verify full com falha)')
+$c60 = @{ key = 'suite'; command = 'echo ok'; exit = 124; cause = 'ceiling'; environment = 'o comando andava nas 2 rodadas e chegou ao teto duro'; limits = @{ kind = 'counted'; config = 60; start = 60; final = 60; hard = 120; extended = 0 } }
+Put $p66 $vr66 (@{ task = 'T-041'; full = @{ at = '2026-12-05 10:00:00'; tree = $t66d; commands = @($c60) } } | ConvertTo-Json -Depth 6)
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p66)
+Check 'v3.69.4: teto atingido com o prazo de hoje (60) → segue falha que vale' $r 1 @('\| R7-verify \| falhou \| verify full com falha: suite exit 124', '^(?![\s\S]*regra que já não vale)')
+Put $p66 $vr66 (@{ task = 'T-041'; full = @{ at = '2026-12-04 23:26:13'; tree = $t66d; commands = @($c124, @{ key = 'lint'; command = 'echo ok'; exit = 1; environment = $null }) } } | ConvertTo-Json -Depth 6)
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p66)
+Check 'v3.69.4: tempo esgotado antigo junto com teste vermelho → a falha vermelha vale (não é só regra antiga)' $r 1 @('verify full com falha: suite exit 124, lint exit 1', '^(?![\s\S]*regra que já não vale)')
+# done: o resultado velho com 4 quedas contadas e a mesma assinatura antiga → operator roda o verify; quedas zeradas; sem stakeholder.
+$p694 = Join-Path $tmp 'v3694-stale'; New-Project $p694
+Remove-Item -LiteralPath (Join-Path $p694 '.team-project/sprints/1/evidence/T-041.md') -Force
+Edit-File (Join-Path $p694 '.team-project/sprints/1/sprint-backlog.md') "| $($e.qa) T-041 |" "| $($e.build) T-041 |"
+Edit-File (Join-Path $p694 '.team-project/sprints/1/burndown.md') "| T-041 | $($e.build) → $($e.qa) | 2026-09-03 15:00 | QA |" ''
+Remove-Line (Join-Path $p694 '.team-project/sprints/1/burndown.md') "| 2 | 2026-09-03 15:00 | T-041 $($e.build) → $($e.qa) | 2 | 2 |"
+Put $p694 '.team-project/guards.json' '{ "verify": { "suite": "echo ok", "timeoutMinutes": 60 } }'
+Put $p694 'src/a.ts' "export const a = 1`n"
+$ErrorActionPreference = 'Continue'; & git -C $p694 init -q 2>$null; Put $p694 '.gitignore' ".team-project/`n"; & git -C $p694 add -A 2>$null; & git -C $p694 -c user.email=t@t -c user.name=t commit -qm i 2>$null; $ErrorActionPreference = 'Stop'
+$pl694 = Join-Path $p694 '.team-project/sprints/1/plan/T-041-export.md'
+[System.IO.File]::WriteAllText($pl694, [System.IO.File]::ReadAllText($pl694, $utf8).Replace("## 3. Ambiente", "**Verificação:** comando — ``npm test```n**Aceite:** não roda — sem alvo neste projeto`n**Documentos vivos:** ``docs/api.md```n`n## 3. Ambiente"), $utf8)
+$t694 = (& powershell -NoProfile -Command ". '$(Join-Path $checks 'lib.ps1')'; Get-WorkTree '$p694'" | Out-String).Trim()
+Put $p694 '.team-project/verify/1/T-041/result.json' (@{ task = 'T-041'; full = @{ at = '2026-12-04 23:26:13'; tree = $t694; commands = @($c124) } } | ConvertTo-Json -Depth 6)
+Put $p694 '.team-project/sprints/1/delivery/T-041.md' "## Entrega — T-041`n`nrodei a suíte`n"
+Put $p694 '.team-project/sprints/1/handoff/T-041-env.json' '{"task":"T-041","asked":"2026-12-06 02:50:08","ambiente":0,"drops":4}'
+Put $p694 '.team-project/sprints/1/handoff/T-041-evidencia.json' ('{"tree":"' + $t694 + '","sig":"| R7-verify | falhou | verify full com falha: suite exit 124 |","at":"2026-12-06 02:47:59"}')
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'ok', '-Root', $p694)
+$env694 = [System.IO.File]::ReadAllText((Join-Path $p694 '.team-project/sprints/1/handoff/T-041-env.json'), $utf8)
+$rl694 = [System.IO.File]::ReadAllText((Join-Path $p694 '.team-project/sprints/1/run-log.md'), $utf8)
+Check 'v3.69.4: done com o verify full de regra antiga e 4 quedas contadas → operator roda o verify, quedas zeradas, sem formulário (antes: "2ª vez" → stakeholder sem a suíte rodar)' @{ Code = $r.Code; Out = $r.Out + "`nENV=$env694`nLOG=$rl694" } 0 @('falta RODAR a prova', 'team:operator', 'verify\.ps1 -Task T-041 -Mode full', 'ENV=.*"drops":0', 'quedas de ambiente zeradas \(4\)', '^(?![\s\S]*reprovou IGUAL)', '^(?![\s\S]*formulário ao stakeholder)')
 $r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p64b)
 Check 'v3.64.0 item 5 B: plano com **Aceite:** não roda → o R7 pede só a saída do verify e cita o plano; R12 "n/a" no modo dev vale como a consolidar' $r 1 @('\| R7 \| falhou \| delivery/T-041\.md sem a saída colada do verify na seção mais recente \(`## [^`]*`\) \(plano: \*\*Aceite:\*\* não roda\)', '\| R12 \| ok \| Estado: n/a')
 # v3.67.3 (garden S7, T-099): verify dispensado E aceite "não roda" — a mensagem não pede accept; pede o bloco com "> comando"
