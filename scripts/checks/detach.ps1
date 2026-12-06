@@ -54,7 +54,7 @@ try {
                 $u = Get-TargetUsers $Root; $hd = ''
                 $cur = @($u.Accepts | Where-Object { $_.Pid -eq $u.LockPid }) | Select-Object -First 1
                 for ($i = 0; $i -lt 4 -and $cur -and -not $hd; $i++) { $par = @($u.Wrappers | Where-Object { $_.Pid -eq $cur.Parent }) | Select-Object -First 1; if ($par -and $par.Dir) { $hd = $par.Dir }; $cur = $par }
-                & $out "detach: OCUPADO — o alvo $($tb.Target) já está com $($tb.Text). Não abro outra rodada de accept: dois no mesmo aparelho quebram os dois. $(if ($hd) { "A rodada dele roda em $hd — o MESMO comando com -Dir nessa pasta volta a acompanhá-la." } else { 'Espere ele terminar.' }) Quem usa o alvo: target.ps1 -Target $($tb.Target) -Who$(if ($tb.Pulse.Stalled) { "; parado: target.ps1 -Target $($tb.Target) -Kill (decisão do stakeholder)" })."
+                & $out "detach: OCUPADO — o alvo $($tb.Target) já está com $($tb.Text). Não abro outra rodada de accept: dois no mesmo aparelho quebram os dois. $(if ($hd) { "A rodada dele roda em $hd — o MESMO comando com -Dir nessa pasta volta a acompanhá-la." } else { 'Espere ele terminar.' }) Quem usa o alvo: target.ps1 -Target $($tb.Target) -Who$(if ($tb.Pulse.Stalled) { "; parado: target.ps1 -Target $($tb.Target) -Kill (o run.ps1 next diz quando)" })."
                 exit 5
             }
         }

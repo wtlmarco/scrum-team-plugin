@@ -1501,7 +1501,7 @@ function Enter-TargetLock([string]$Root, [string]$Target, [string]$Owner, [int]$
     $h = Enter-LockFile $lp $bytes $StaleHours { param($x) Get-TargetLockDir $Root $x }
     if ($h -and $h.Busy) {
         $l = $h.Lock; $pu = $h.Pulse
-        return "o alvo $([string]$l.target) está em uso por '$([string]$l.owner)' (PID $([int]$l.pid), desde $([string]$l.desde); $($pu.Text)): " + $(if ($pu.Stalled) { "o processo parece travado — encerre com target.ps1 -Target $([string]$l.target) -Kill (encerra o dono da trava e a árvore dele; decisão do stakeholder)" } else { 'espere terminar — dois automatizadores no mesmo alvo quebram os dois (quem usa o alvo: target.ps1 -Target ' + [string]$l.target + ' -Who)' })
+        return "o alvo $([string]$l.target) está em uso por '$([string]$l.owner)' (PID $([int]$l.pid), desde $([string]$l.desde); $($pu.Text)): " + $(if ($pu.Stalled) { "o processo parece travado — encerre com target.ps1 -Target $([string]$l.target) -Kill (encerra o dono da trava e a árvore dele; o run.ps1 next diz quando — do time no próprio projeto, v3.69.7)" } else { 'espere terminar — dois automatizadores no mesmo alvo quebram os dois (quem usa o alvo: target.ps1 -Target ' + [string]$l.target + ' -Who)' })
     }
     if ($h) { return "a trava do alvo ($lp) foi tomada por outro executor ao mesmo tempo — rode de novo" }
     # v3.63.2: a trava do APARELHO, comum a todos os projetos da máquina. A do projeto (.team-project/.target-lock) não via outro
@@ -1664,7 +1664,7 @@ function Get-TargetBusy([string]$Root) {
     $lp = Join-Path $Root '.team-project/.target-lock'
     $l = $null; if (Test-Path -LiteralPath $lp) { try { $l = Read-Text $lp | ConvertFrom-Json } catch { } }
     if ($l -and [int]$l.pid -ne $PID -and (Get-Process -Id ([int]$l.pid) -ErrorAction SilentlyContinue)) {
-        $own = Test-TargetLockOwnerProcess $l
+        $own = Test-TargetLockOwnerProcess $l $Root
         $pu = Get-WaitPulse ([int]$l.pid) ([string]$l.desde) (Get-TargetLockDir $Root $l)
         return [pscustomobject]@{ Owner = [string]$l.owner; Target = [string]$l.target; Pid = [int]$l.pid; Desde = [string]$l.desde; Pulse = $pu; Plugin = $own; Foreign = $false; Project = [string]$Root
             Text = "'$([string]$l.owner)' (PID $([int]$l.pid), desde $([string]$l.desde)) — $($pu.Text)" }
@@ -1750,12 +1750,33 @@ function Get-MachineLoad([string]$Root) {
 }
 # O processo da trava é mesmo o script do plugin que a tomou: a hora de criação bate (quando gravada) e a linha de comando é
 # do accept.ps1 ou do target.ps1. PID reaproveitado pelo Windows ou processo de fora → $false (não é tocado).
-function Test-TargetLockOwnerProcess($Lock) {
+function Test-TargetLockOwnerProcess($Lock, [string]$Root = '') {
     if (-not $Lock -or [int]$Lock.pid -le 0) { return $false }
     $c = $null; try { $c = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$Lock.pid)" -ErrorAction Stop } catch { }
     if (-not $c) { return $false }
-    if ($Lock.PSObject.Properties['created'] -and $Lock.created -and $c.CreationDate -and $c.CreationDate.ToString('o') -ne [string]$Lock.created) { return $false }
-    return ((Get-ProcessCommandText ([string]$c.CommandLine)) -match '(?i)[\\/](accept|target)\.ps1\b')
+    $hasCreated = $Lock.PSObject.Properties['created'] -and $Lock.created
+    if ($hasCreated -and $c.CreationDate -and $c.CreationDate.ToString('o') -ne [string]$Lock.created) { return $false }
+    if ((Get-ProcessCommandText ([string]$c.CommandLine)) -match '(?i)[\\/](accept|target)\.ps1\b') { return $true }
+    # v3.69.7 (garden S8, 06/12 14:58–15:18): o Arquiteto rodou o accept DENTRO do shell do agente (& accept.ps1 no PowerShell
+    # do Claude Code, cuja linha de comando é só o Invoke-Expression do lançador). O PID da trava era o do shell, a linha de
+    # comando não citava o accept e o portão levou ao stakeholder, duas vezes, um aceite que passava cenários. Com a hora de
+    # criação gravada e batendo, o processo é o mesmo que tomou a trava; vale como do plugin quando o accept deixou prova de
+    # que roda nele — o progress.json da pasta da trava com esse PID, ou um filho que é script do plugin (o android-cdp.js,
+    # um accept/target.ps1). Sem a hora de criação, só a linha de comando conta (PID reaproveitado não é tocado).
+    if (-not $hasCreated) { return $false }
+    $dir = if ($Lock.PSObject.Properties['dirAbs'] -and $Lock.dirAbs) { [string]$Lock.dirAbs } elseif ($Root) { Get-TargetLockDir $Root $Lock } else { '' }
+    if ($dir) {
+        $pf = Join-Path $dir 'progress.json'
+        if (Test-Path -LiteralPath $pf) { try { if ([int](Read-Text $pf | ConvertFrom-Json).pid -eq [int]$Lock.pid) { return $true } } catch { } }
+    }
+    $all = @(); try { $all = @(Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object ProcessId, ParentProcessId, CommandLine, CreationDate) } catch { }
+    $front = @([int]$Lock.pid)
+    for ($d = 0; $d -lt 6 -and $front.Count; $d++) {
+        $kids = @($all | Where-Object { $front -contains [int]$_.ParentProcessId -and (-not $c.CreationDate -or -not $_.CreationDate -or $_.CreationDate -ge $c.CreationDate) })
+        foreach ($k in $kids) { if ((Get-ProcessCommandText ([string]$k.CommandLine)) -match '(?i)[\\/]scripts[\\/]checks[\\/](targets[\\/]android-cdp\.js|accept\.ps1|target\.ps1)') { return $true } }
+        $front = @($kids | ForEach-Object { [int]$_.ProcessId })
+    }
+    return $false
 }
 # v3.63.1: a linha de comando legível — o PowerShell com -EncodedCommand (a rodada desacoplada, o Invoke-ProjectCommand) leva o
 # comando em Base64; aqui ele volta a texto, para reconhecer o accept que roda dentro do invólucro.
@@ -1853,7 +1874,7 @@ function Stop-TargetLockHolder([string]$Root) {
         Remove-Item -LiteralPath $lp -Force -ErrorAction SilentlyContinue
         return [pscustomobject]@{ Stopped = $false; Text = "trava de '$([string]$l.owner)' (PID $([int]$l.pid)) sem processo vivo — removida" }
     }
-    if (-not (Test-TargetLockOwnerProcess $l)) { return [pscustomobject]@{ Stopped = $false; Text = "a trava é de '$([string]$l.owner)' (PID $([int]$l.pid)), que não é um script do plugin reconhecível (hora de criação ou linha de comando não batem) — não tocado" } }
+    if (-not (Test-TargetLockOwnerProcess $l $Root)) { return [pscustomobject]@{ Stopped = $false; Text = "a trava é de '$([string]$l.owner)' (PID $([int]$l.pid)), que não é um script do plugin reconhecível (hora de criação ou linha de comando não batem) — não tocado" } }
     $k = Stop-ProcessTree ([int]$l.pid)
     Remove-Item -LiteralPath $lp -Force -ErrorAction SilentlyContinue
     return [pscustomobject]@{ Stopped = $true; Text = "encerrado o dono da trava '$([string]$l.owner)' (PID $([int]$l.pid), desde $([string]$l.desde)) e $([int]$k) processo(s) da árvore dele; trava removida" }
@@ -4044,7 +4065,8 @@ function Get-GateState([string]$S) {
             if ($j.PSObject.Properties['proof']) { $st.proof = [int]$j.proof }
             if ($j.PSObject.Properties['routed'] -and $j.routed) { foreach ($pp in $j.routed.PSObject.Properties) { $st.routed[$pp.Name] = [int]$pp.Value } }
             if ($j.PSObject.Properties['stall']) { $st.stall = [int]$j.stall }   # v3.65.8
-            if ($j.PSObject.Properties['staleApp'] -and $j.staleApp) { $st.staleApp = [ordered]@{ app = [string]$j.staleApp.app; at = [string]$j.staleApp.at; times = [int]$j.staleApp.times; asked = $(if ($j.staleApp.PSObject.Properties['asked']) { [string]$j.staleApp.asked } else { '' }); arc = $(if ($j.staleApp.PSObject.Properties['arc']) { [string]$j.staleApp.arc } else { '' }) } }   # v3.65.10; v3.65.12: asked/arc
+            if ($j.PSObject.Properties['staleApp'] -and $j.staleApp) { $st.staleApp = [ordered]@{ app = [string]$j.staleApp.app; at = [string]$j.staleApp.at; times = [int]$j.staleApp.times; asked = $(if ($j.staleApp.PSObject.Properties['asked']) { [string]$j.staleApp.asked } else { '' }); arc = $(if ($j.staleApp.PSObject.Properties['arc']) { [string]$j.staleApp.arc } else { '' }); rerun = $(if ($j.staleApp.PSObject.Properties['rerun']) { [string]$j.staleApp.rerun } else { '' }) } }   # v3.65.10; v3.65.12: asked/arc; v3.69.7: rerun
+            if ($j.PSObject.Properties['stuckKill'] -and $j.stuckKill) { $st['stuckKill'] = [string]$j.stuckKill; $st['stuckKillN'] = $(if ($j.PSObject.Properties['stuckKillN']) { [int]$j.stuckKillN } else { 1 }) }   # v3.69.7: dono parado do alvo encerrado pelo time
             if ($j.PSObject.Properties['noop'] -and $j.noop) { $st.noop = [string]$j.noop }   # v3.65.11: Q-S sem mudança já medidas de novo
             foreach ($mk in 'routedAt', 'routedFail', 'escalated') { if ($j.PSObject.Properties[$mk] -and $j.$mk) { foreach ($pp in $j.$mk.PSObject.Properties) { $st[$mk][$pp.Name] = [string]$pp.Value } } }   # v3.65.9
             if ($j.PSObject.Properties['redSent'] -and $j.redSent) { foreach ($pp in $j.redSent.PSObject.Properties) { $st.redSent[$pp.Name] = [int]$pp.Value } }   # v3.68.2: Task 🔴 levada ao dono da causa
@@ -4126,12 +4148,13 @@ function Read-ValidationFindings([string]$Path) {
         $ii = & $col $t 'ID'; $ci = & $col $t 'Cause'
         if ($ii -lt 0 -or ($ci -lt 0 -and $si -lt 0)) { continue }
         if ($ci -ge 0) { $out.HasTable = $true }
-        $ti = & $col $t 'Task'; $ai = & $col $t 'Achado'
+        $ti = & $col $t 'Task'; $ai = & $col $t 'Achado'; $oi = & $col $t 'Onde'
         foreach ($row in $t.Rows) {
             $id = Clean-Cell (Get-Cell $row $ii); if ($id -notmatch '^S\d+-F\d+$') { continue }
-            if (-not $out.Findings.Contains($id)) { $out.Findings[$id] = @{ id = $id; task = ''; text = ''; cause = ''; state = 'open' } }
+            if (-not $out.Findings.Contains($id)) { $out.Findings[$id] = @{ id = $id; task = ''; text = ''; cause = ''; state = 'open'; where = '' } }
             $f = $out.Findings[$id]
             if ($ti -ge 0 -and (Clean-Cell (Get-Cell $row $ti))) { $f.task = Clean-Cell (Get-Cell $row $ti) }
+            if ($oi -ge 0 -and (Clean-Cell (Get-Cell $row $oi))) { $f.where = Clean-Cell (Get-Cell $row $oi) }   # v3.69.7: o achado da régua se reconhece pelo onde
             if ($ai -ge 0 -and (Clean-Cell (Get-Cell $row $ai))) { $f.text = Clean-Cell (Get-Cell $row $ai) }
             if ($ci -ge 0) { $cv = Clean-Cell (Get-Cell $row $ci); if ($cv) { $f.cause = ConvertTo-Cause $cv; if (-not $f.cause) { $f.cause = "?$cv" } } }
             if ($si -ge 0) { $sv = (Clean-Cell (Get-Cell $row $si)).ToLowerInvariant(); if ($sv) { $f.state = ($sv -split '[\s·—–(]')[0] } }

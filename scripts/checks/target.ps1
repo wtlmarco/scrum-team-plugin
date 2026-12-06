@@ -106,7 +106,7 @@ try {
             $l = $null; try { $l = Read-Text $lp | ConvertFrom-Json } catch { }
             if ($l -and [int]$l.pid -ne $PID -and (Test-TargetLockHolderAlive $l)) {
                 $pu = Get-WaitPulse ([int]$l.pid) ([string]$l.desde) (Get-TargetLockDir $Root $l)
-                [Console]::Out.WriteLine("target ${Target}: trava NÃO removida — o dono '$([string]$l.owner)' (PID $([int]$l.pid), desde $([string]$l.desde)) está vivo ($($pu.Text)). Sem a trava, o próximo accept entraria ao lado dele no mesmo aparelho. $(if ($pu.Stalled) { "Parado: target.ps1 -Target $Target -Kill (encerra o dono e a árvore dele; decisão do stakeholder)" } else { 'Ele ainda anda: espere terminar' }) · quem usa o alvo: target.ps1 -Target $Target -Who")
+                [Console]::Out.WriteLine("target ${Target}: trava NÃO removida — o dono '$([string]$l.owner)' (PID $([int]$l.pid), desde $([string]$l.desde)) está vivo ($($pu.Text)). Sem a trava, o próximo accept entraria ao lado dele no mesmo aparelho. $(if ($pu.Stalled) { "Parado: target.ps1 -Target $Target -Kill (encerra o dono e a árvore dele; o run.ps1 next diz quando — do time no próprio projeto, v3.69.7)" } else { 'Ele ainda anda: espere terminar' }) · quem usa o alvo: target.ps1 -Target $Target -Who")
                 exit 4
             }
             Remove-Item -LiteralPath $lp -Force; [Console]::Out.WriteLine('target: trava removida')
