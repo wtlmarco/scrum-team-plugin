@@ -5261,6 +5261,24 @@ $lk64 = { param($procId, $created) Put $pg64 '.team-project/.target-lock' ('{"ta
 & $lk64 $orf.Id $orfC
 $r = & $g63 $pg64
 Check 'v3.63.1 pedido 7: alvo em uso pelo accept do plugin que anda → esperar (watcher), sem reparo nem outro aceite' $r 3 @('PRÓXIMA AÇÃO: esperar — o alvo web está em uso por .accept S1. \(PID \d+', 'WATCHER-LINE', '^(?![\s\S]*reparar o alvo)')
+# v3.69.7 (garden S8, 06/12): o accept rodou DENTRO do shell do agente (& accept.ps1 no PowerShell do Claude Code): a linha
+# de comando do dono da trava não cita o accept. Com a hora de criação batendo e o progress.json dele (ou um filho que é
+# script do plugin), é do plugin: o portão espera, sem stakeholder.
+$sh697 = Start-Process powershell -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 90') -PassThru -WindowStyle Hidden
+Start-Sleep -Milliseconds 800
+& $lk64 $sh697.Id (& $lib63 "Get-ProcessCreated $($sh697.Id)")
+Put $pg64 '.team-project/accept/1/S1/progress.json' ('{"task":"S1","pid":' + $sh697.Id + ',"at":"' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '","total":1,"passed":0,"failed":0,"results":[]}')
+$r = & $g63 $pg64
+Check 'v3.69.7: accept dentro do shell do agente (linha de comando sem accept.ps1, progress.json com o PID e a hora de criação batendo) → esperar, sem stakeholder' $r 3 @('PRÓXIMA AÇÃO: esperar — o alvo web está em uso por .accept S1.', '^(?![\s\S]*formulário ao stakeholder)')
+Remove-Item -LiteralPath (Join-Path $pg64 '.team-project/accept/1/S1/progress.json') -Force
+$o697 = & $lib63 "`$l = Read-Text '$(Join-Path $pg64 '.team-project/.target-lock')' | ConvertFrom-Json; 'P=' + (Test-TargetLockOwnerProcess `$l '$pg64')"
+try { $sh697.Kill() } catch { }
+$sh697b = Start-Process powershell -ArgumentList @('-NoProfile', '-Command', "& powershell -NoProfile -Command 'Start-Sleep -Seconds 90 # C:\x\scripts\checks\targets\android-cdp.js'") -PassThru -WindowStyle Hidden
+Start-Sleep -Milliseconds 2500
+$o697b = & $lib63 "`$l = [pscustomobject]@{ pid = $($sh697b.Id); created = (Get-ProcessCreated $($sh697b.Id)); owner = 'accept S1'; target = 'web' }; 'F=' + (Test-TargetLockOwnerProcess `$l '$pg64')"
+$o697c = & $lib63 "`$l = [pscustomobject]@{ pid = $($sh697b.Id); created = ''; owner = 'accept S1'; target = 'web' }; 'N=' + (Test-TargetLockOwnerProcess `$l '$pg64')"
+Stop-Process -Id $sh697b.Id -Force -ErrorAction SilentlyContinue; Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $sh697b.Id } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Check 'v3.69.7: dono da trava sem accept na linha de comando — sem progress.json não é do plugin; com filho que é script do plugin (android-cdp.js) é; sem a hora de criação, nunca' @{ Code = 0; Out = "$o697`n$o697b`n$o697c" } 0 @('P=False', 'F=True', 'N=False')
 $fora = Start-Process powershell -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 90') -PassThru -WindowStyle Hidden
 Start-Sleep -Milliseconds 800
 & $lk64 $fora.Id ''
@@ -5748,6 +5766,32 @@ Check 'v3.65.12: nova recusa, 1ª vez → operator reconstrói e repete o aceite
 Check 'v3.65.12: recusado de novo por um aceite novo depois do pedido → Arquiteto, não o stakeholder' $r 0 @('/arc question', 'team:architect', '^(?![\s\S]*formulário)')
 & $st10 '2026-11-21 11:00:00'; $r = & $g63 $pg10
 Check 'v3.65.12: recusado ainda depois do Arquiteto (aceite novo) → formulário ao stakeholder' $r 0 @('formulário ao stakeholder — o Arquiteto já tratou a geração do app', '^(?![\s\S]*team:operator)')
+# v3.69.7 (garden S8, 06/12 15:18): o APK foi regerado depois da recusa e o aceite que o mediria foi encerrado no meio — o
+# result.json é o da recusa antiga. Não é "recusado depois do Arquiteto": o operator repete o aceite, uma vez por APK.
+Put $pg10 '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x", "apk": "dist/app.apk" } } }'
+Put $pg10 'dist/app.apk' 'APK-NOVO'; Add-Content -LiteralPath (Join-Path $pg10 '.git/info/exclude') "dist/"   # o APK é saída do build, não produção
+$r = & $g63 $pg10
+Check 'v3.69.7: recusado depois do Arquiteto, mas o APK do projeto é mais novo que a recusa → operator repete o aceite, sem stakeholder' $r 0 @('repetir o aceite com o APK regerado depois da recusa', 'team:operator', 'accept\.ps1 -Task S1 -Resume', 'dist/app\.apk', '^(?![\s\S]*formulário)', 'RUNLOG: S1 \| portão: o APK foi regerado depois da recusa')
+$r = & $g63 $pg10
+Check 'v3.69.7: o mesmo APK já mandado medir e o result.json não mudou → aí sim o stakeholder (sem laço de operator)' $r 0 @('formulário ao stakeholder — o Arquiteto já tratou a geração do app', '^(?![\s\S]*team:operator)')
+Put $pg10 '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x" } } }'
+Remove-Item -LiteralPath (Join-Path $pg10 'dist') -Recurse -Force
+# v3.69.7 (garden S8, 06/12): o achado de ambiente da MEDIÇÃO (a régua de qualidade nunca gravada) ia ao reparo do alvo e ao
+# aceite, três vezes; e a régua gravada depois da medição não a tornava velha. Agora: medir contra a régua, sem reparo.
+Put $pg10 '.team-project/accept/1/S1/result.json' (@{ task = 'S1'; target = 'android'; at = '2026-11-21 12:00:00'; prod = $prod10; scenariosHash = $scn10; app = 'apk:e355e522de83'; environment = $null; passed = 1; total = 1; results = @(@{ id = 'SC-1'; status = 'PASSOU'; detail = '' }) } | ConvertTo-Json -Depth 5)
+Put $pg10 '.team-project/quality/1/S1/result.json' (@{ id = 'S1'; at = '2026-11-21 12:00:00'; prod = $prod10; rows = @() } | ConvertTo-Json)
+Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/sprints/1/gate.json') -Force -ErrorAction SilentlyContinue
+Put $pg10 '.team-project/sprints/1/validation.md' "# Validação`n`n| ID | Task | Achado | Onde | Cause | Owner | State | Evidência |`n|---|---|---|---|---|---|---|---|`n| S1-F1 | S1 | Régua nunca gravada: Q6, Q8, Q26–Q29 sem medida | proof/S1/round-1/quality/result.md (Q25–Q29) | environment | operator | open | baseline.json ausente |`n`n**Veredito (rodada 1):** ⚠️ aprovado com ressalva — falta a régua`n"
+$r = & $g63 $pg10
+Check 'v3.69.7: achado de ambiente da régua de qualidade, sem régua → gravar a régua e medir a qualidade (operator), sem reparo do alvo nem aceite' $r 0 @('S1-F1 de ambiente da medição: gravar a régua e medir a qualidade contra ela', 'quality\.ps1 -Baseline -Init e depois .*quality\.ps1 -Id S1', '^(?![\s\S]*target\.ps1 -Target android -Repair)', 'RUNLOG: S1 \| portão: S1-F1 de ambiente da medição')
+Put $pg10 '.team-project/quality/baseline.json' '{ "sprint": 1, "by": "quality.ps1 -Baseline -Init" }'
+$r = & $g63 $pg10
+Check 'v3.69.7: a régua gravada depois da medição torna a qualidade velha → medir de novo (operator), mesmo com a produção igual' $r 0 @('medir \(operator', 'qualidade: a régua \(quality/baseline\.json\) foi gravada depois da medição', 'quality\.ps1 -Id S1', '^(?![\s\S]*accept\.ps1 -Task S1)')
+Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/quality/baseline.json') -Force
+Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/sprints/1/validation.md') -Force
+Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/quality/1/S1/result.json') -Force
+Put $pg10 '.team-project/quality/1/S1/result.json' (@{ id = 'S1'; at = '2026-11-21 08:00:00'; prod = $prod10; rows = @() } | ConvertTo-Json)
+Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/sprints/1/gate.json') -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/accept') -Recurse -Force
 $r = & $g63 $pg10
 Check 'v3.65.10 B: portão que vai medir o aceite com alvo android sem APK local → o aviso da declaração junto do pedido de medir' $r 0 @('atenção \(guards\.json, do stakeholder; v3\.65\.10\): nenhum APK local', 'medir \(operator')

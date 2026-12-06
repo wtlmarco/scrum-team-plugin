@@ -13,6 +13,27 @@
 
 ---
 
+## v3.69.7 — 2026-12-06
+**Branch:** `fix/v3.69.7` a partir de `develop` (`35a047e`, com a v3.69.6) · **Origem:** portão do sprint 8 do garden (06/12, 14:57–15:19), duas perguntas ao stakeholder que eram do time · **Processo:** v3.69 (addendum v3.69.7)
+
+**O caso.** O APK tinha sido regerado às 12:12. O portão mandou o Arquiteto (14:57), e ele rodou o `accept.ps1 -Resume` dentro do shell do agente. O PID da trava era o do shell, cuja linha de comando é só o lançador (`Invoke-Expression`), e a trava não o reconheceu como do plugin. Às 15:02 (4 min de rodada) e às 15:17 (cenários passando) o portão levou ao stakeholder um "teste preso". Encerrado à mão, o aceite não gravou resultado. Às 15:18 o portão leu o `result.json` das 08:15 (APK de 05/12 20:21) como "recusado depois do Arquiteto" e perguntou de novo. A rodada seguinte deu 64 de 64.
+
+- **Dono da trava** (`lib.ps1` `Test-TargetLockOwnerProcess`): além da linha de comando, vale como do plugin o processo com a hora de criação batendo e prova do accept: o `progress.json` da pasta da trava com o PID dele, ou um filho que é script do plugin (`android-cdp.js`, `accept.ps1`, `target.ps1`). Sem a hora de criação, só a linha de comando conta.
+- **Alvo preso** (`gate.ps1`): o script do plugin do próprio projeto parado → `PRÓXIMA AÇÃO: encerrar o dono parado do alvo e retomar` (`target.ps1 -Kill` e `run.ps1 next`, o aceite retoma com `-Resume`), sem formulário. Até 2 vezes no portão. O mesmo dono vivo depois do `-Kill`, o 3º parado, o aparelho com outro projeto ou o processo de fora seguem ao stakeholder.
+- **App recusado depois do Arquiteto** (`gate.ps1`): o APK do projeto mais novo que a recusa → o operator repete o aceite (uma vez por APK, `staleApp.rerun` no `gate.json`). Ao stakeholder só o APK que não mudou, ou o mesmo APK já mandado medir com o resultado igual.
+- **Mensagens** do `-Kill` (`lib.ps1`, `target.ps1`, `detach.ps1`) e `sprint-run.md` §Portão item 2: o `run.ps1 next` diz quando encerrar, não "decisão do stakeholder".
+- **Achado de ambiente da medição** (`gate.ps1`; mesmo portão, 16:43–17:10). O S8-F7 era a régua de qualidade nunca gravada (Cause `environment`, dono operator). O portão mandava reparar o alvo e repetir o aceite, três vezes, com o aceite já 64/64. A régua gravada às 16:51 também não tornava velha a medição das 11:58, porque a produção era a mesma. O QA a chamou de prova velha, e o executor parou sem saber o `-Id` da medição. Agora:
+  - a régua (`quality/baseline.json`) mais nova que a medição da qualidade a torna velha, e o operator mede de novo (`quality.ps1 -Id S<n>`);
+  - o achado `environment` sobre a medição (régua, `quality/`, `growth.md`, Q-nn no achado ou na coluna Onde) vai ao operator para gravar a régua, se falta, e medir. Não passa por reparo do alvo nem por aceite. Voltando depois de 2 medições, vai ao Arquiteto (degrau 1).
+  - O leitor dos achados guarda a coluna Onde.
+- **Testes:** 6 casos novos (accept dentro do shell → esperar; dono com e sem prova; APK regerado → operator; o mesmo APK de novo → stakeholder; achado da régua → medir; régua mais nova que a medição → medir de novo).
+
+**Como verificar:** `run-all-tests.ps1 -Suites check -Only 'v3\.69\.7|v3\.65\.1[02]|v3\.63\.1'`. No campo, no garden S8:
+- um accept rodado pelo agente com `& accept.ps1` faz o `run.ps1 next` esperar (watcher), não perguntar;
+- o `run.ps1 next` manda medir a qualidade (`quality.ps1 -Id S8`) e não reparar o alvo.
+
+---
+
 ## v3.69.6 — 2026-12-06
 **Branch:** `fix/v3.69.6` a partir de `develop` (`a95b7b8`, com a v3.69.5) · **Origem:** ensaio da medida da régua sobre o código do SunScape (benchmark, braço N-forte-r1), sem custo de modelo; pedido do stakeholder (06/12): "pode corrigir o plugin primeiro" · **Processo:** v3.69 (addendum v3.69.6)
 

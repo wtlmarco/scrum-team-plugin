@@ -44,6 +44,12 @@ function Invoke-GateStep {
     # Base de um result.json: a árvore de produção (v3.63.0); o result.json anterior a ela compara a árvore inteira, como antes.
     $sameBase = { param($j) if (-not $j) { return $false }; if ($j.PSObject.Properties['prod'] -and $j.prod) { return ([string]$j.prod -eq [string]$prodNow) }; return (-not $tree -or -not $j.tree -or [string]$j.tree -eq $tree) }
     $qFresh = & $sameBase $qj
+    # v3.69.7 (garden S8, 06/12 16:51): a régua foi gravada (quality.ps1 -Baseline -Init) depois da medição das 11:58. Com a
+    # mesma produção, a medição seguia "fresca", o QA a chamou de prova velha e o portão não media de novo. A régua mais nova
+    # que a medição da qualidade a torna velha (a Q25–Q29 e o growth.md comparam com ela).
+    $qBaseP = Join-Path $Root '.team-project/quality/baseline.json'
+    $qBaseNew = $false
+    if ($qFresh -and $qj -and (Test-Path -LiteralPath $qBaseP)) { try { if ((Get-Item -LiteralPath $qBaseP).LastWriteTime -gt [datetime]::Parse([string]$qj.at)) { $qFresh = $false; $qBaseNew = $true } } catch { } }
     $aCfg = if ($aj -and $aj.PSObject.Properties['configuration'] -and $aj.configuration) { [string]$aj.configuration } else { '' }
     $aEnv = if ($aj -and -not $aCfg -and $aj.environment) { [string]$aj.environment } else { '' }
     $aScnOk = (-not $aj) -or -not ($aj.PSObject.Properties['scenariosHash'] -and $aj.scenariosHash) -or ([string]$aj.scenariosHash -eq $scnNow)
@@ -250,6 +256,24 @@ function Invoke-GateStep {
             Out (Get-WatcherLine)
             exit 3
         }
+        # v3.69.7 (garden S8, 06/12): o script do plugin deste projeto, parado, é do time — a sessão o encerra (target.ps1 -Kill,
+        # a árvore dele) e o aceite retoma com -Resume, que reaproveita os cenários que passaram. Ao stakeholder só o mesmo dono
+        # parado de novo depois do -Kill, o aparelho de outro projeto ou o processo que não é do plugin.
+        if ($tb -and $tb.Plugin -and -not $tb.Foreign -and -not ($tb.PSObject.Properties['Heavy'] -and $tb.Heavy)) {
+            $kk = "$($tb.Pid)|$($tb.Desde)"
+            $prevK = if ($gate.Contains('stuckKill')) { [string]$gate['stuckKill'] } else { '' }
+            $killN = if ($gate.Contains('stuckKillN')) { [int]$gate['stuckKillN'] } else { 0 }
+            # o mesmo dono ainda vivo depois do -Kill (não encerrou) ou o terceiro dono parado no portão → stakeholder
+            if ($prevK -ne $kk -and $killN -lt 2) {
+                $gate['stuckKill'] = $kk; $gate['stuckKillN'] = $killN + 1; Set-GateState $S $gate
+                $whyK = & $short "alvo $($tb.Target) preso por $($tb.Text)"
+                Add-RunLog $S $n $sid "portão: o script do plugin parado no alvo é do time → a sessão encerra (target.ps1 -Kill) e retoma; sem stakeholder (v3.69.7)" $whyK "accept/$n/$sid/"
+                Out "PRÓXIMA AÇÃO: encerrar o dono parado do alvo e retomar — $plugin/target.ps1 -Target $($tb.Target) -Kill (encerra o dono da trava e a árvore dele; o aceite retoma com -Resume e reaproveita o que passou), depois run.ps1 next. Não leve ao stakeholder (v3.69.7)."
+                Say 'A revisão final ficou parada num teste preso no aparelho. Estou encerrando esse teste e retomando de onde parou; você não precisa fazer nada.'
+                Out "  preso: $whyK"
+                exit 0
+            }
+        }
         if ($tb) {
             $whyB = & $short "alvo $($tb.Target) preso por $($tb.Text)"
             Set-AskRoute $Root 'ambiente' $sid $whyB
@@ -280,6 +304,28 @@ function Invoke-GateStep {
         $again = $times -ge 2 -or $asked -eq $at   # recusado de novo, ou o pedido deste aceite já foi feito e nada mudou
         $whyS = & $short $aStale
         if ($again -and $arc) {
+            # v3.69.7 (garden S8, 06/12 15:18): a recusa era de um result.json das 08:15 (APK de 05/12 20:21); o APK já tinha sido
+            # regerado às 12:12 e o aceite que o Arquiteto disparou foi encerrado no meio (o alvo "preso"), sem gravar resultado
+            # novo. O portão leu "o mesmo aceite recusado depois do Arquiteto" e perguntou ao stakeholder — e a rodada seguinte deu
+            # 64/64. O APK do projeto mais novo que a recusa é trabalho do time ainda não medido: o operator repete o aceite (uma
+            # vez por APK); ao stakeholder só quando o APK não mudou, ou o mesmo APK já foi medido de novo e segue recusado.
+            $apkNow = Get-ProjectApk $Root
+            $apkAt = $null; if ($apkNow -and (Test-Path -LiteralPath $apkNow)) { $apkAt = (Get-Item -LiteralPath $apkNow).LastWriteTime }
+            $atD = $null; try { $atD = [datetime]::Parse($at) } catch { }
+            $apkH = if ($apkAt) { Get-FileHash12 $apkNow } else { '' }
+            $prevRerun = if ($same -and $prevSa.Contains('rerun')) { [string]$prevSa['rerun'] } else { '' }
+            if ($apkAt -and $atD -and $apkAt -gt $atD -and $apkH -and $prevRerun -ne $apkH) {
+                $gate['staleApp'] = [ordered]@{ app = $sa; at = $at; times = $times; asked = $asked; arc = $arc; rerun = $apkH }; Set-GateState $S $gate
+                $apkRel = ([string]$apkNow).Replace($Root, '').TrimStart('\', '/') -replace '\\', '/'
+                Add-RunLog $S $n $sid "portão: o APK foi regerado depois da recusa ($apkRel, $($apkAt.ToString('yyyy-MM-dd HH:mm:ss'))) e o aceite não mediu ele → operator repete o aceite; sem stakeholder (v3.69.7)" $whyS "accept/$n/$sid/result.md"
+                Out "PRÓXIMA AÇÃO: validação do sprint $n — repetir o aceite com o APK regerado depois da recusa (operator; a recusa é do app anterior, o APK novo ainda não foi medido — v3.69.7). Não leve ao stakeholder."
+                Say 'A revisão final vai rodar de novo com a versão nova do app, que o time já gerou. Você não precisa fazer nada.'
+                Out "  recusado antes: $whyS"
+                Out "  $(Get-AgentLine 'operator')"
+                Out "  prompt: `"Chamador: sessão $sid — O aceite do portão recusou o app anterior ($whyS); o APK do projeto foi regerado depois ($apkRel, hash $apkH). Rode $plugin/accept.ps1 -Task $sid -Resume (ele instala o APK declarado e recusa sozinho o app velho; não decida por ele). Devolva o hash do APK, o caminho do result.md e a linha de resumo.`""
+                Out "  depois: run.ps1 next"
+                exit 0
+            }
             if ($arc -eq $at -or $times -ge 3) {
                 $gate['staleApp'] = [ordered]@{ app = $sa; at = $at; times = $times; asked = $asked; arc = $arc }; Set-GateState $S $gate
                 Set-AskRoute $Root 'ambiente' $sid $whyS
@@ -398,7 +444,7 @@ function Invoke-GateStep {
             }
             if ($inpS -and -not $realS) { $cmds += "$plugin/verify.ps1 -Task $sid -Mode full -Fresh"; $whyM += 'suíte: só reaproveitada por inputs nesta árvore (a revisão final roda de fato)' }
         }
-        if (-not $qFresh) { $cmds += "$plugin/quality.ps1 -Id $sid"; $whyM += $(if ($qj) { 'qualidade: o código de produção mudou' } else { 'qualidade: sem medição' }) }
+        if (-not $qFresh) { $cmds += "$plugin/quality.ps1 -Id $sid"; $whyM += $(if ($qBaseNew) { 'qualidade: a régua (quality/baseline.json) foi gravada depois da medição' } elseif ($qj) { 'qualidade: o código de produção mudou' } else { 'qualidade: sem medição' }) }
         if (-not $aFresh) {
             $cmds += "$plugin/accept.ps1 -Task $sid -Resume"
             $whyM += $(if (-not $aj) { 'aceite: sem medição' } elseif (-not $aScnOk) { 'aceite: os cenários mudaram' } elseif ($aBehind -and (& $sameBase $aj)) { "aceite: o app mudou desde a medição — a $($aBehind.Q) provou $($aBehind.Sc -join ', ') com o app $($aBehind.App) ($($aBehind.At)), e o aceite do portão ($([string]$aj.at)) rodou com $([string]$aj.app), da mesma produção (v3.65.11)" } elseif ($aNoop.Count) { "aceite: a $($aNoop -join ', ') fechou sem mudar nada desde a medição ($([string]$aj.at)) — a falha pode não se reproduzir; medir de novo uma vez, sem QA sobre a mesma prova (v3.65.11)" } else { 'aceite: o código de produção mudou' })
@@ -624,6 +670,32 @@ function Invoke-GateStep {
     }
     # Ambiente que o QA ainda registrou (A): reparo e repetição do aceite — nunca Q-S<n>.
     $envF = @($open | Where-Object { $_.cause -eq 'environment' -and -not (& $resolved $_.id) })
+    # v3.69.7 (garden S8, 06/12): o S8-F7 era a régua de qualidade nunca gravada (Cause environment, dono operator). O portão
+    # mandava reparar o alvo e repetir o aceite — três vezes, o aceite 64/64 e o achado aberto. O ambiente da MEDIÇÃO (a régua,
+    # o quality.ps1, o growth.md) se resolve medindo: gravar a régua se falta e medir a qualidade contra ela.
+    $isQm = { param($f) "$($f.text) $($f.where)" -match '(?i)quality[\\/]|baseline\.json|\br[ée]gua\b|growth\.md|quality\.ps1|\bQ\d{1,2}\b' }
+    $envQ = @($envF | Where-Object { & $isQm $_ })
+    if ($envQ.Count) {
+        $idsQ = ($envQ | ForEach-Object { $_.id }) -join ', '
+        foreach ($it in $envQ) { & $bumpRouted $it.id $it }; Set-GateState $S $gate
+        $hasBase = Test-Path -LiteralPath $qBaseP
+        if (@($envQ | Where-Object { [int]$gate.routed[$_.id] -gt 2 }).Count) {
+            Add-RunLog $S $n $sid "portão: $idsQ (régua de qualidade) voltou depois de 2 medições → Arquiteto (degrau 1), antes do stakeholder (v3.69.7)" (& $short (($envQ | ForEach-Object { "$($_.id): $($_.text)" }) -join '; ')) "sprints/$n/gate.json"
+            Out "PRÓXIMA AÇÃO: validação do sprint $n — $idsQ (régua de qualidade) voltou depois de 2 medições → /arc question (degrau 1, instância nova; v3.69.7)"
+            Say 'Revisão final: a medição da qualidade continua com um ponto aberto. O arquiteto vai olhar a causa antes de qualquer pergunta a você.'
+            Out "  $(Get-AgentLine 'architect')"
+            Out "  prompt: `"/arc question — degrau 1 do portão do sprint ${n}: $idsQ (ambiente da medição de qualidade) seguem abertos depois de 2 medições. Leia os achados em .team-project/sprints/$n/validation.md, .team-project/quality/baseline.json, .team-project/quality/$n/$sid/result.md e o quality.measure do guards.json. Decida: a régua ou a medida estão erradas (conserte a configuração e rode $plugin/quality.ps1 -Id $sid), ou o achado é outra causa. Grave **Resolution:** done|debt — <a decisão> em cada gate/<ID>.md. Volte em até 10 linhas.`""
+            Out "  depois: run.ps1 next"
+            exit 0
+        }
+        Add-RunLog $S $n $sid "portão: $idsQ de ambiente da medição (régua de qualidade) → operator mede a qualidade$(if (-not $hasBase) { ' depois de gravar a régua' }); sem reparo do alvo nem aceite (v3.69.7)" (& $short (($envQ | ForEach-Object { "$($_.id): $($_.text)" }) -join '; ')) "quality/$n/$sid/"
+        Out "PRÓXIMA AÇÃO: validação do sprint $n — $idsQ de ambiente da medição: $(if (-not $hasBase) { 'gravar a régua e ' })medir a qualidade contra ela (operator); sem reparo do alvo nem aceite, não abre Q-S$n (v3.69.7)"
+        Say 'Revisão final: falta medir a qualidade do código contra a régua do projeto. O time está fazendo isso; você não precisa fazer nada.'
+        Out "  $(Get-AgentLine 'operator')"
+        Out "  prompt: `"Chamador: sessão $sid — Rode na raiz: $(if (-not $hasBase) { "$plugin/quality.ps1 -Baseline -Init e depois " })$plugin/quality.ps1 -Id $sid (passa de 2 min: rode-o pelo $plugin/detach.ps1 -Dir .team-project/operator/$n/$sid-quality -Command com o quality entre aspas escapadas por crase; exit 3 = ainda roda: chame o MESMO comando de novo). Depois grave .team-project/sprints/$n/gate/<ID>.md para $idsQ com a linha **Resolution:** done — <a régua usada e a linha de resumo da medição>. Devolva o caminho do result.md e a linha de resumo.`""
+        Out "  depois: run.ps1 next"
+        exit 0
+    }
     if ($envF.Count -and $hasTarget) {
         Out "PRÓXIMA AÇÃO: validação do sprint $n — $(($envF | ForEach-Object { $_.id }) -join ', ') de ambiente: reparar o alvo e repetir o aceite (operator); não abre Q-S$n"
         Out "  $(Get-AgentLine 'operator')"
