@@ -27,7 +27,7 @@
   "sourceRoots": ["src/main/java"],
   "measure": [
     { "tool": "sarif", "command": "pmd check -d src/main/java -R category/java/design.xml/CyclomaticComplexity,category/java/design.xml/NcssCount -f sarif -r {out} --no-fail-on-violation" },
-    { "tool": "pmd-cpd", "command": "pmd cpd --language java --minimum-tokens 100 --dir src/main/java --format xml --report-file {out} --no-fail-on-violation" },
+    { "tool": "pmd-cpd", "command": "pmd cpd --language java --minimum-tokens 100 --dir src/main/java --format xml --no-fail-on-violation > {out}" },
     { "tool": "jdeps", "command": "mvn -q -DskipTests compile; jdeps -verbose:class -dotoutput {dir} target/classes" }
   ]
 }

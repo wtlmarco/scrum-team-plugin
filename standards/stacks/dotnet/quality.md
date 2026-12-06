@@ -31,7 +31,7 @@ A medida no formato comum ([`quality-measure.md`](../../quality-measure.md)) dá
 ```
 
 - **Funções (Q6):** `roslyn-metrics` lê o XML do pacote `Microsoft.CodeAnalysis.Metrics` (o mesmo de §3): complexidade ciclomática, linhas e parâmetros de cada método. Cada projeto grava o seu `*.Metrics.xml`; o comando copia todos para `{dir}` e o conversor junta. Quem já roda os analisadores com SARIF (`-p:ErrorLog=build.sarif%2Cversion=2.1`, CA1502 com o limite de §4.4) pode usar `{ "tool": "sarif", … }` no lugar; o SARIF só traz o método **acima** do limite.
-- **Duplicação (Q8, Q28):** jscpd (com o percentual do projeto) ou o CPD do PMD (`pmd cpd --language cs --minimum-tokens 100 --dir src --format xml --report-file {out}`, conversor `pmd-cpd`, sem percentual).
+- **Duplicação (Q8, Q28):** jscpd (com o percentual do projeto) ou o CPD do PMD (`pmd cpd --language cs --minimum-tokens 100 --dir src --format xml --no-fail-on-violation > {out}`, conversor `pmd-cpd`, sem percentual).
 - **Arestas (Q1, Q26, Q27):** sem ferramenta, o plugin lê os `using` de cada arquivo e resolve o namespace pela pasta (`Acme.Vendas.Domain` → `src/Acme.Vendas/Domain/`). O teste de arquitetura de §5 continua valendo; a medida é a verificação comum a todas as stacks.
 - **Módulos:** da seção **Módulos** do SDD técnico (`03`), um por projeto ou por pasta de funcionalidade, como o desenho declarar.
 
