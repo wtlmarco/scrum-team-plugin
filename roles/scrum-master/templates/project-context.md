@@ -91,6 +91,7 @@ Este é o modelo do **diretório de contexto** que o time lê para trabalhar num
 | **Duração do sprint** | <n dias / semanas — fixa; não muda dentro do sprint> |
 | **Unidade de estimativa** | <sessões de trabalho / pontos / dias — usada pelo time na Planning> |
 | **Capacidade do sprint** | <n na unidade acima — média entregue nos 3 sprints anteriores, não o desejo> |
+| **Valor da unidade** | <1 un = <n> h — declarada no onboarding; recalibrada pelo SM com o /team-usage (`medida`). O `quality.ps1 -Adequacy` converte a estimativa da adequação em tempo por esta linha> |
 | **Capacidade de dev** | <quantos desenvolvedores; com um só, o Sprint Backlog é fila (R1)> |
 | **Limite de arquivos por Correção (N)** | 5 |
 | **Teto de Correções por bloco** | 5 |

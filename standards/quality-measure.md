@@ -138,3 +138,10 @@ A mesma medida, lida em três momentos — quem lê cada fase não precisa medir
 
 - **Inventário:** `scripts/checks/inventory.ps1` grava `.team-project/architect/inventory.md` (peças por módulo, gerado — nunca à mão); `-Name <nome>` lista as peças de nome parecido, a mesma conferência do `plan.ps1` (distância de edição até 20 % do nome, nomes de 6 letras ou mais).
 - **Sprint antigo:** o sprint com o ③ aprovado antes da v3.69.1 fica n-a nas regras novas do plano e da Task; o portão já mede desde a v3.69.0.
+
+## 8. Projeto existente e débito técnico (v3.69.2)
+
+- **Sprint 0, frente `qualidade`** (retomada, ou depois pelo `/sm sprint0 quality`): QUA-medida (adaptador, `-Measure`, `-Baseline -Init`, inventário) → QUA-diagnóstico (`quality.ps1 -Diagnose`, seis seções; a 5 e o veredito são do QA) → QUA-adequação (`quality.ps1 -Adequacy`: DT em cinco ações, estimativa pela tabela `quality.effort`, faixa −30 %/+50 %, conversão pela linha **Valor da unidade** do README §2a; o Arquiteto revisa). O `close -Strategy adequação|reserva|gates` grava a estratégia e a exceção de cada DT das ações 3–5 em `exceptions`.
+- **No portão:** o achado da régua resolvido como `debt` com o DT na resolução vira exceção pelo `gate.ps1`; fora do portão, `quality.ps1 -Debt -Id DT-<n> -Rule Q<n> -Path <arquivo|módulo> [-Value <n>]`. Exceção nunca se escreve à mão.
+- **No sprint:** a Planning reserva `quality.debtReserve` % da capacidade para o `## Débito técnico` do Product Backlog (estratégia `reserva`) e põe no topo o DT com mais de 2 sprints. Pago o DT (o arquivo da Q25 ou o módulo da Q26 de volta ao limite), a exceção sai na próxima gravação da régua.
+- **Na retrospectiva:** `quality.ps1 -Repeated` — o achado com a mesma causa e a mesma regra em dois sprints vira proposta de verificação automática.
