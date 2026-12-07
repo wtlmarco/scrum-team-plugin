@@ -99,6 +99,10 @@ function Say([string]$Text) {
     # v3.70.0 (porta única): a rota retida no degrau 1 não pede nada ao stakeholder — a fala diz que o time está resolvendo; o
     # texto original fica na .ask-route (plain) para o formulário, se o degrau 1 concluir que só ele pode fazer o que resta.
     $heldSay = Get-HeldSayText
+    if ($heldSay -and $script:NextLoopHeld -and $script:NextLoopHeld.Level -lt 3) {
+        Out "PARA O STAKEHOLDER: $($script:RunNews)$heldSay"; $script:RunNews = ''   # v3.70.1 (R-B): o laço fica no time, sem formulário
+        return
+    }
     if ($heldSay) {
         if (-not $script:AskRouteHeld.Shown) { Out '' }   # a rota retida sem linha antes: o disparo do Arquiteto sai aqui
         if ($script:AskRouteNew) { Add-AskRoutePlain $Text }
@@ -1855,6 +1859,7 @@ try {
     # v3.53.5: a decisão de esperar vale só até o next seguinte — ele a regrava se a espera continua (G20 lê .next-verdict).
     Set-NextVerdict $Root ''
     $script:InNext = $true   # v3.65.7: daqui em diante, toda linha de disparo grava a ação pendente (Get-AgentLine)
+    $script:NextLoopRoot = $Root   # v3.70.1 (R-B): a primeira PRÓXIMA AÇÃO deste next passa pelo histórico (Convert-RunOutLine)
     $script:RunNews = Get-RunNews   # v3.59.0: o que ficou pronto ou parou desde o next anterior abre a fala ao stakeholder
     # v3.66.0 (projeto piloto, sprint 7: o kanban.md escrito à mão na Planning saiu sem "## Série", o mark.ps1 parou o executor
     # e a sessão estourou o contexto): sem Série no kanban.md nem no consumption.md, o run não parte — o próprio script repara.

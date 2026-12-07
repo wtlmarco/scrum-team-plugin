@@ -13,6 +13,33 @@
 
 ---
 
+## v3.70.1 — 2026-12-07
+**Branch:** `feat/v3.70.1` a partir de `develop` (`4afbbc5`, com a v3.70.0) · **Origem:** plano `melhorias/plano-v3.70.0-portao-por-regras.md`, entrega 2 (R-B, o laço geral) · **Processo:** v3.70 (addendum v3.70.1) · **Regra nova:** sim — a regra geral do laço, que substitui os contadores de cada caso na v3.70.3
+
+**O caso.** No garden (S7–S8), 249 de 833 linhas do run-log (30%) eram o `next` mandando a mesma ação sem que nada mudasse. Exemplos: o reparo pedido de novo com o mesmo `result.json`, a medição da régua que não regravava, o dono parado do alvo. Cada caso ganhou um contador próprio (73 linhas), e o caso sem contador não parava.
+
+- **Laço geral** (`lib.ps1` `Test-NextLoop`, chamado pelo `Convert-RunOutLine` na primeira PRÓXIMA AÇÃO do `next`):
+  - **chave:** o texto da ação sem horas, PIDs, hashes e durações (`Get-NextLoopKey`). O item continua na chave;
+  - **retrato:** o conteúdo dos `.md`/`.json` do `.team-project` e o tamanho e a hora do resto, fora os voláteis (marcadores com ponto, `run-log.md`, `*.jsonl`, `*.log`, `gate.json`), mais o HEAD, o diff e os arquivos novos do projeto (`Get-NextLoopState`);
+  - a mesma chave com o mesmo retrato sai no máximo 2 vezes. A 3ª dispara o Arquiteto, a 4ª o PO e a 5ª a porta única (rota `sem-avanco` retida, v3.70.0);
+  - histórico em `.team-project/next-history.jsonl` (as últimas 400 linhas).
+- **Depois do laço** (`Convert-LoopContextLine`): o disparo que o `next` mandaria de novo vira "contexto do laço — não repita". A ação pendente que a G20 lê passa a ser a do degrau.
+- **Fala** (`Get-HeldSayText`, `Say` do `run.ps1`): "Um passo se repetiu sem avançar…", sem formulário nos degraus do time.
+- **run-log:** cada subida grava a linha "laço: a mesma ação N vezes sem mudar o estado → <degrau>".
+- **Isentas:** espera, reinício da sessão, fim da fila, formulário e o próprio degrau.
+- **Testes:**
+  - degraus 3ª, 4ª e 5ª;
+  - o resultado regravado zera a contagem;
+  - o volátil não muda o retrato;
+  - espera isenta;
+  - chave sem hora, PID e hash.
+
+**Como verificar:** `run-all-tests.ps1 -Suites check -Only 'v3\.70\.1'`. `-Full`: 1533 casos, 1 falha intermitente (v3.65.5, 63/0 na repetição). Dois casos antigos que chamavam o `next` três vezes no mesmo estado limpam o histórico antes, porque conferem o ramo e não a repetição. No garden, a próxima ação repetida mostra "PRÓXIMA AÇÃO: laço: Arquiteto em instância nova" na 3ª vez, não a mesma ação de novo.
+
+**Medida (plano §5):** linhas de laço no run-log do próximo sprint do garden. Meta: nenhuma ação com mais de 2 repetições.
+
+---
+
 ## v3.70.0 — 2026-12-06
 **Branch:** `feat/v3.70.0` a partir de `develop` (`7aa67c3`, com a v3.69.7) · **Origem:** plano `melhorias/plano-v3.70.0-portao-por-regras.md` (o portão por regras, não por casos), pedido do stakeholder em 06/12 · **Processo:** v3.70 · **Regra nova:** sim — é a própria regra geral (R-A porta única e R-D desconhecido é do time) que as próximas entregas usam no lugar de ramos
 
