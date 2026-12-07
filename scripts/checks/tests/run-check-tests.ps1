@@ -2103,12 +2103,14 @@ $ua = Join-Path $p '.team-project/usage.jsonl'; $uaOld = if (Test-Path -LiteralP
 $wrU = { param([string]$devTs, [string]$extra = '') [System.IO.File]::WriteAllText($ua, ('{"ts":"' + $tA.Replace(' ', 'T') + '","agent_id":"run591","role":"task-runner","description":"Executor T-041","children":["dev591"]}' + "`n" + '{"ts":"' + $devTs + '","agent_id":"dev591","role":"developer","description":"Dev T-041","children":[]' + $extra + '}' + "`n"), $utf8) }
 & $wrU $tB.Replace(' ', 'T')
 Put $p '.team-project/.active-agents' ('[{"type":"team:task-runner","description":"Executor T-041","desde":"' + $tA + '","session":"s1","parent":"","agent_id":"run591","work":"T-041","last":"aguardando filho","at":"' + (Get-Date).AddMinutes(-2).ToString('yyyy-MM-dd HH:mm:ss') + '","host_pid":' + $PID + ',"host_start":"' + $hs + '"},{"type":"team:developer","description":"Dev T-041","desde":"' + $tA + '","session":"s1","parent":"run591","agent_id":"dev591","work":"T-041","last":"Add-Content","at":"' + $tA + '","host_pid":' + $PID + ',"host_start":"' + $hs + '"}]')
+Remove-Item -LiteralPath (Join-Path $p '.team-project/next-history.jsonl') -Force -ErrorAction SilentlyContinue   # v3.70.1: o caso confere o ramo, não a repetição (R-B)
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 Check 'v3.59.1 item 1: executor aguardando filho de dev que parou há 6 min (e o registro do dev, resto) → o next segue' $r 0 @('PRÓXIMA AÇÃO: construir T-041')
 & $wrU (Get-Date).AddMinutes(-1).ToString('yyyy-MM-ddTHH:mm:ss')
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 Check 'v3.59.1 item 1: dev parou há 1 min → o executor está sendo acordado: esperar' $r 3 @('PRÓXIMA AÇÃO: esperar — a T-041 já tem task-runner vivo')
 & $wrU $tB.Replace(' ', 'T') ',"waiting":true'
+Remove-Item -LiteralPath (Join-Path $p '.team-project/next-history.jsonl') -Force -ErrorAction SilentlyContinue   # v3.70.1: o caso confere o ramo, não a repetição (R-B)
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 # v3.62.2 (garden, Q-S6d): o Claude Code encerra o comando do agente com o turno — o ESPERANDO sem comando vivo da Task não
 # espera nada (antes: esperar, e o run parava). Com um comando da Task vivo (o verify da trava), continua esperando.
@@ -6710,6 +6712,28 @@ Put $c3p 'scripts/checks/y.ps1' "[System.IO.File]::WriteAllText((Join-Path `$Roo
 $c3o = & $lib63 "`$Root = '$c3p'; `$pbad = @(); foreach (`$pf in @(Get-ChildItem -LiteralPath (Join-Path `$Root 'scripts') -Recurse -File -Filter '*.ps1')) { `$ln = 0; foreach (`$pl in [System.IO.File]::ReadAllLines(`$pf.FullName)) { `$ln++; if (`$pl -match 'ask-route' -and `$pl -match '(WriteAllText|Set-Content)' -and `$pl -notmatch 'porta-única:') { `$pbad += `$pf.Name } } }; 'BAD=' + (`$pbad -join ',')"
 $rel700 = Get-Content -LiteralPath (Join-Path $checks 'release.ps1') -Raw -Encoding UTF8
 Check 'v3.70.0 C3 porta: a linha que grava a .ask-route fora da lib reprova; a marcada com porta-única passa; a regra está na C3' @{ Code = 0; Out = "$c3o`nC3=$($rel700 -match "Add-Result 'porta' 'falhou'")" } 0 @('(?m)^BAD=x\.ps1\r?$', 'C3=True')
+# ======================= v3.70.1 · laço geral (R-B) =======================
+# Garden S7–S8: 30% do run-log era o next mandando a mesma ação sem que nada mudasse. A regra: a mesma ação (sem horas, PIDs,
+# hashes) com o mesmo retrato do estado sai no máximo 2 vezes; a 3ª vai ao Arquiteto, a 4ª ao PO, a 5ª à porta única.
+$p701 = Join-Path $tmp 'v3701-laco'
+Put $p701 '.team-project/README.md' "| | |`n|---|---|`n| **Sprint corrente** | **1** — x |`n"
+Put $p701 '.team-project/sprints/1/sprint-backlog.md' "# SB`n"
+$lp701 = { param($act) & $lib63 "`$script:NextLoopRoot = '$p701'; 'O=' + ((Convert-RunOutLine '$act') -join ' §§ '); 'A=' + ((Convert-RunOutLine '  Agent: team:operator') -join ''); 'SAY=' + (Get-HeldSayText); `$ar = Get-AskRoute '$p701'; 'R=' + [string]`$ar.rota + '|wf=' + [string]`$ar.waitsFor" }
+$o701 = @(for ($i = 1; $i -le 5; $i++) { "#${i}: " + (((& $lp701 "PRÓXIMA AÇÃO: validação do sprint 1 — reparar o alvo e repetir o aceite (operator) — desde 2026-12-07 10:0$i, pid 424$i, app apk:731dfab5b3f$i") -join ' ¦ ') -replace '\r?\n', ' ¦ ') })
+Check 'v3.70.1 R-B: a mesma ação com o mesmo estado (horas, PID e hash à parte) sai 2 vezes; a 3ª vai ao Arquiteto, a 4ª ao PO, a 5ª à porta única — e o disparo original vira contexto' @{ Code = 0; Out = ($o701 -join "`n") } 0 @('(?m)^#1: O=PRÓXIMA AÇÃO: validação do sprint 1', '(?m)^#2: O=PRÓXIMA AÇÃO: validação do sprint 1', '(?m)^#3: O=PRÓXIMA AÇÃO: laço: Arquiteto em instância nova — o next mandou a mesma ação 3 vezes[^\r\n]*team:architect[^\r\n]*/arc question — laço de S1[^\r\n]*A=  contexto do laço \(o que o next mandaria de novo — não repita\): Agent: team:operator[^\r\n]*SAY=Um passo se repetiu sem avançar\. O arquiteto', '(?m)^#4: O=PRÓXIMA AÇÃO: laço: PO decide[^\r\n]*team:product-owner[^\r\n]*mark\.ps1 -Task <ID> -To blocked[^\r\n]*SAY=Um passo se repetiu sem avançar, mesmo depois do arquiteto', '(?m)^#5: O=PRÓXIMA AÇÃO: degrau 1 — /arc question[^\r\n]*nem depois do Arquiteto e do PO[^\r\n]*R=sem-avanco\|wf=ladder', '(?m)^#1:(?![^\r\n]*contexto do laço)')
+# o estado que muda (o resultado do aceite regravado) zera a contagem; o volátil (run-log, .next-verdict) não
+$null = & $lib63 "Set-AskRoute '$p701' '' -Because 't'"
+Put $p701 '.team-project/sprints/1/accept/S1/result.json' '{"verdict":"PASSOU"}'
+$o701b = & $lp701 'PRÓXIMA AÇÃO: validação do sprint 1 — reparar o alvo e repetir o aceite (operator) — desde 2026-12-07 11:00, pid 9'
+$o701c = & $lib63 "`$a = Get-NextLoopState '$p701'; [IO.File]::AppendAllText('$p701/.team-project/sprints/1/run-log.md', 'x'); [IO.File]::WriteAllText('$p701/.team-project/.next-verdict', 'y'); [IO.File]::AppendAllText('$p701/.team-project/sprints/1/x.jsonl', 'z'); `$b = Get-NextLoopState '$p701'; [IO.File]::AppendAllText('$p701/.team-project/sprints/1/sprint-backlog.md', 'w'); `$c = Get-NextLoopState '$p701'; 'VOL=' + (`$a -eq `$b) + ' MUDOU=' + (`$b -ne `$c)"
+Check 'v3.70.1 R-B: o resultado regravado conta como avanço (a ação volta a sair); run-log, marcadores e .jsonl não mudam o retrato; o quadro muda' @{ Code = 0; Out = "$o701b`n$o701c" } 0 @('O=PRÓXIMA AÇÃO: validação do sprint 1 — reparar', 'VOL=True MUDOU=True', '^(?![\s\S]*laço:)')
+# a espera, o fim da fila e o formulário repetem de propósito: nunca são laço
+$o701d = @(for ($i = 1; $i -le 4; $i++) { & $lp701 'PRÓXIMA AÇÃO: esperar — o dev trabalha na T-041' })
+$o701e = & $lib63 "'K=' + ((Get-NextLoopKey 'reparar — desde 2026-12-07 10:01:22, pid 4241, apk:731dfab5b3f1, há 12 min, 40 s') -eq (Get-NextLoopKey 'reparar — desde 2026-12-08 09:00:00, PID 77, apk:0000000aaaa2, há 3 min, 7 s')) + ' T=' + ((Get-NextLoopKey 'medir T-041') -ne (Get-NextLoopKey 'medir T-042')) + ' X=' + (Test-NextLoopExempt 'fim da fila — nada a fazer') + (Test-NextLoopExempt 'formulário ao stakeholder — x') + (Test-NextLoopExempt 'reparar o alvo')"
+Check 'v3.70.1 R-B: a espera repetida não é laço; a chave ignora horas, PID, hash e duração, mas não o item; fim da fila e formulário isentos' @{ Code = 0; Out = (($o701d -join "`n") + "`n$o701e") } 0 @('^(?![\s\S]*laço:)', 'K=True T=True X=TrueTrueFalse')
+# o run.ps1 liga a regra no next (a primeira PRÓXIMA AÇÃO) e o Say fala do laço sem formulário
+$run701 = [System.IO.File]::ReadAllText((Join-Path $checks 'run.ps1'), $utf8)
+Check 'v3.70.1 R-B: o next do run.ps1 liga o histórico e o Say do laço não abre formulário' @{ Code = 0; Out = "N=$($run701.Contains('$script:NextLoopRoot = $Root'))`nS=$($run701.Contains('$script:NextLoopHeld.Level -lt 3'))" } 0 @('N=True', 'S=True')
 # ==== fim dos casos ====
 try { Stop-Process -Id $script:watchdog.Id -Force -ErrorAction SilentlyContinue } catch { }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
