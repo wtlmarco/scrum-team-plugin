@@ -150,6 +150,13 @@ if ($Action -eq 'ladder') {
         if (-not $nt -or -not (Test-ImpasseEscalates $nt) -or $nt.scriptOnly) { Fail "-Type '$Type' não é um tipo que sobe ao stakeholder pelo degrau 1 — use $((@($mx.Types) | Where-Object { (Test-ImpasseEscalates $_) -and -not $_.scriptOnly -and $_.type -ne 'stakeholder-request' } | ForEach-Object { $_.type }) -join ' · ')." }
         if ([string]$nt.evidence -in 'detail', 'ladder' -and -not $Detail.Trim()) { Fail "o tipo '$($nt.type)' pede -Detail: $($nt.detailLabel)." }
     }
+    # v3.70.0 (porta única): a rota técnica que o run gravou em espera (ambiente, travamento, sem avanço, vaivém) não sobe com o
+    # tipo dela — ao stakeholder só o que nenhum papel do time pode fazer, dito pelo tipo da lista: external-action (ação física
+    # ou fora da máquina), configuration (chave dele), accepted-risk (conviver sem a prova).
+    $curT = Get-ImpasseType $mx ([string]$ar.rota)
+    if (-not $nt -and $curT -and $curT.scriptOnly -and [string]$curT.reachesStakeholder -eq 'afterLadder') {
+        Fail "a rota '$([string]$ar.rota)' é técnica: o time resolve (v3.70.0, porta única). Se o que resta só o stakeholder pode fazer, diga qual tipo: -Type external-action (ação física ou fora da máquina), configuration (chave do guards.json dele) ou accepted-risk (conviver sem a prova), com -Detail `"<o que ele faz ou o que muda para o usuário>`"."
+    }
     if ($team.Count -and -not $nt) {
         $lst = ($team | ForEach-Object { "$($_.Id): causa $($_.C.Cause) → $(Get-ImpasseOwnerName $_.C.Owner) ($($_.C.Label))" }) -join '; '
         $plg = @($team | Where-Object { $_.C.Type.type -eq 'plugin-failure' -or $_.C.Cause -eq 'executor' })
@@ -251,7 +258,7 @@ if (-not $escal) {
 }
 
 # Sobe ao stakeholder: a rota da G24, com o texto simples de onde o formulário parte.
-Set-AskRoute $Root $t.type $P $Text.Trim() -NoRegister
+Set-AskRoute $Root $t.type $P $Text.Trim() -NoRegister -Evidence "impasse.ps1 raise ($iid) com a evidência do tipo ($([string]$t.evidence))"   # v3.70.0: a evidência já conferida acima — a porta única não retém de novo
 Add-AskRoutePlain "$($Text.Trim())$(if ($Detail) { " — $($Detail.Trim())" })" -NoPending   # v3.68.1: a pendência é a do raise, acima
 try {
     $arp = Join-Path $tp '.ask-route'; $arj = Read-Text $arp | ConvertFrom-Json

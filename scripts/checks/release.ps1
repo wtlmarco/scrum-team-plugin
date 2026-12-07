@@ -147,7 +147,9 @@ try {
         $routes = @{}
         # v3.68.2 (F1 · F4): a rota de tipo afterLadder (bloqueio, gap-produto) gravada por script leva -WaitsFor (espera o
         # degrau) ou -Evidence (o degrau já aconteceu) — sem um dos dois, ela subia ao stakeholder sem o degrau 1.
-        $ladderR = @{}; foreach ($t in @($ij.types | Where-Object { [string]$_.reachesStakeholder -eq 'afterLadder' })) { foreach ($l in @($t.legacyRoutes)) { $ladderR[[string]$l] = 1 }; $ladderR[[string]$t.type] = 1 }
+        # v3.70.0: os tipos técnicos do run (scriptOnly) o Set-AskRoute retém sozinho no degrau (porta única) — a conferência
+        # por chamada vale para os outros (bloqueio, lacuna de produto), em que -Evidence diz que o degrau já passou.
+        $ladderR = @{}; foreach ($t in @($ij.types | Where-Object { [string]$_.reachesStakeholder -eq 'afterLadder' -and -not $_.scriptOnly })) { foreach ($l in @($t.legacyRoutes)) { $ladderR[[string]$l] = 1 }; $ladderR[[string]$t.type] = 1 }
         $scDir = Join-Path $Root 'scripts/checks'
         foreach ($sf in @(if (Test-Path -LiteralPath $scDir) { Get-ChildItem -LiteralPath $scDir -Filter '*.ps1' -File })) {
             foreach ($mm in [regex]::Matches((Read-Text $sf.FullName), 'Set-AskRoute\s+\$Root\s+(\$\(if[^\r\n]*?\}\s*\)|''[^'']*'')([^\r\n]*)')) {
@@ -163,6 +165,21 @@ try {
         if ($ibad.Count) { Add-Result 'impasses' 'falhou' ($ibad -join '; ') }
         else { Add-Result 'impasses' 'ok' "$($jtypes.Count) tipo(s) iguais na matriz e no JSON; $($routes.Count) rota(s) dos scripts com tipo" }
     } else { Add-Result 'impasses' 'falhou' 'hooks/impasses.json ou roles/scrum-master/process/impasse-matrix.md ausente (R36)' }
+
+    # ---------- porta única (v3.70.0) ----------
+    # Só o Set-AskRoute (lib.ps1) grava a .ask-route: é nele que mora a regra de quem chega ao stakeholder. A v3.68.2 tinha a
+    # matriz, mas 36 pontos gravavam a rota e cada ramo novo fez o mesmo. Apagar a rota é livre; a linha que grava fora da lib
+    # só passa com o marcador "porta-única:" e o motivo (o gancho que marca o uso do formulário).
+    $pbad = @()
+    foreach ($pf in @(Get-ChildItem -LiteralPath (Join-Path $Root 'scripts'), (Join-Path $Root 'hooks') -Recurse -File -Filter '*.ps1' | Where-Object { $_.FullName -notmatch '[\\/]tests[\\/]' -and $_.Name -ne 'lib.ps1' })) {
+        $ln = 0
+        foreach ($pl in [System.IO.File]::ReadAllLines($pf.FullName)) {
+            $ln++
+            if ($pl -match 'ask-route' -and $pl -match '(WriteAllText|Set-Content|Out-File|Add-Content|AppendAllText)' -and $pl -notmatch 'porta-única:') { $pbad += "$($pf.FullName.Substring($Root.Length + 1)):$ln" }
+        }
+    }
+    if ($pbad.Count) { Add-Result 'porta' 'falhou' "a .ask-route gravada fora do Set-AskRoute (lib.ps1): $($pbad -join ', ') — passe pelo Set-AskRoute, ou marque a linha com # porta-única: <motivo> se ela só anota o uso" }
+    else { Add-Result 'porta' 'ok' 'a .ask-route só é gravada pelo Set-AskRoute (lib.ps1)' }
 
     # ---------- Modelos órfãos (aviso) ----------
     $templates = @(Get-ChildItem -Path (Join-Path $Root 'roles') -Recurse -File -Filter '*.md' | Where-Object { $_.Directory.Name -eq 'templates' })
@@ -181,7 +198,7 @@ try {
     else { Add-Result 'órfãos' 'ok' "$($templates.Count) modelos, todos referenciados" }
 
     Write-Results "C3 · entrega v$v1"
-    if (@($script:Results | Where-Object { $_.Regra -in 'R17', 'R18', 'ps1-5.1', 'ownership', 'impasses' -and $_.Resultado -eq 'falhou' }).Count) { exit 1 }
+    if (@($script:Results | Where-Object { $_.Regra -in 'R17', 'R18', 'ps1-5.1', 'ownership', 'impasses', 'porta' -and $_.Resultado -eq 'falhou' }).Count) { exit 1 }
     exit 0
 } catch {
     [Console]::Error.WriteLine("C3: erro — $($_.Exception.Message)")
