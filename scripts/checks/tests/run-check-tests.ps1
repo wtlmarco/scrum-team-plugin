@@ -344,8 +344,9 @@ $ErrorActionPreference = 'Stop'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $n = '1'; $S = Join-Path $Root '.team-project/sprints/1'; $plugin = '${CLAUDE_PLUGIN_ROOT}/scripts/checks'; $todoMk = [char]::ConvertFromUtf32(0x2B1C)
 $tasks = @(); if (Test-Path -LiteralPath (Join-Path $S 'sprint-backlog.md')) { $tasks = @(Get-SprintTasks $S) }
-function Out([string]$s) { [Console]::Out.WriteLine($s) }
-function Say([string]$s) { [Console]::Out.WriteLine("PARA O STAKEHOLDER: $s") }
+function Out([string]$s) { foreach ($l in @(Convert-RunOutLine $s $script:LastAct)) { if ($l.StartsWith('PRÓXIMA AÇÃO:')) { $script:LastAct = $l }; [Console]::Out.WriteLine($l) } }
+function Say([string]$s) { $hs = Get-HeldSayText; if ($hs) { if (-not $script:AskRouteHeld.Shown) { Out '' }; $s = $hs }; [Console]::Out.WriteLine("PARA O STAKEHOLDER: $s") }
+$script:LastAct = ''
 function Get-AgentLine([string]$Role) { return "Agent: team:$Role" }
 function Get-VerdictOf([string]$Path) { if (-not (Test-Path -LiteralPath $Path)) { return $null }; $ms = @([regex]::Matches((Read-Text $Path), '(?m)^\*\*Veredito[^*\r\n]*:\*\*(.*)$')); if (-not $ms.Count) { return '' }; $mk = Get-VerdictMark $ms[$ms.Count - 1].Groups[1].Value; if ($mk) { return $mk } else { return '' } }
 function Test-PoDebt([string]$Path) { return $false }
@@ -685,9 +686,9 @@ Check 'v3.68.1: "Permission denied" do sistema e a negação numa seção antiga
 $pq = Join-Path $tmp 'v3681-pend'
 Put $pq '.team-project/README.md' "# Contexto`n`n## 1. O produto`n**Identificador remoto:** GRD`n`n## 2. Estado`n`n| Campo | Valor |`n|---|---|`n| **Sprint corrente** | **8** — construção |`n`n## 7. Decisões pendentes do stakeholder`n`n1. [RESOLVIDO em 2026-12-01 — ok] antiga`n`n## 8. Outra`n"
 Put $pq '.team-project/sprints/8/kanban.md' "# Quadro`n"
-$o681 = & powershell -NoProfile -Command ". '$(Join-Path $checks 'lib.ps1')'; Set-AskRoute '$pq' 'bloqueio' 'T-115' 'sem Task elegível' -NoRegister; Add-AskRoutePlain 'O teste parou; escolha. Exemplo: hoje a tela fecha.'; 'F=' + (Get-AskFormLine); Set-AskRoute '$pq' 'bloqueio' 'T-115' 'de novo' -NoRegister; Add-AskRoutePlain 'O teste parou de novo.'; 'G=' + (Get-AskFormLine); Set-AskRoute '$pq' 'ambiente' 'T-116' 'queda' -NoRegister; Add-AskRoutePlain 'caiu'; 'A=' + (Get-AskFormLine); 'J=' + [IO.File]::ReadAllText('$pq\.team-project\.ask-route')" 2>&1 | Out-String
+$o681 = & powershell -NoProfile -Command ". '$(Join-Path $checks 'lib.ps1')'; Set-AskRoute '$pq' 'bloqueio' 'T-115' 'sem Task elegível' -NoRegister -Evidence 'o par concluiu'; Add-AskRoutePlain 'O teste parou; escolha. Exemplo: hoje a tela fecha.'; 'F=' + (Get-AskFormLine); Set-AskRoute '$pq' 'bloqueio' 'T-115' 'de novo' -NoRegister -Evidence 'o par concluiu'; Add-AskRoutePlain 'O teste parou de novo.'; 'G=' + (Get-AskFormLine); Set-AskRoute '$pq' 'ambiente' 'T-116' 'queda' -NoRegister; Add-AskRoutePlain 'caiu'; 'A=' + (Get-AskFormLine); 'J=' + [IO.File]::ReadAllText('$pq\.team-project\.ask-route')" 2>&1 | Out-String
 $rd681 = [System.IO.File]::ReadAllText((Join-Path $pq '.team-project/README.md'), $utf8)
-Check 'v3.68.1: a rota ao stakeholder grava a pendência na §7 uma vez só; o formulário sai com o prefixo e o formato da G3; a rota ambiente não grava' @{ Code = 0; Out = $o681 + "`n" + $rd681 } 0 @('F=formulário \(no formato da G3\): comece a pergunta com \[GRD · S8 · T-115 bloqueio\] \(pendência 2 gravada agora', "'Exemplo:'", "'Pedir mais contexto' por último", 'G=.*\[GRD · S8 · T-115 bloqueio\] \(pendência 2 já aberta', 'A=formulário \(no formato da G3\): parta do texto', 'J=\{"rota":"ambiente"(?![^\n]*prefix)', '(?m)^2\. \[GRD · S8 · T-115 bloqueio\] O teste parou; escolha\. Exemplo: hoje a tela fecha\. — material: rota bloqueio do sprint run: sem Task elegível', '^(?![\s\S]*(?m)^3\. )')
+Check 'v3.68.1: a rota ao stakeholder grava a pendência na §7 uma vez só; o formulário sai com o prefixo e o formato da G3; a rota ambiente não grava (v3.70.0: e fica retida para o Arquiteto)' @{ Code = 0; Out = $o681 + "`n" + $rd681 } 0 @('F=formulário \(no formato da G3\): comece a pergunta com \[GRD · S8 · T-115 bloqueio\] \(pendência 2 gravada agora', "'Exemplo:'", "'Pedir mais contexto' por último", 'G=.*\[GRD · S8 · T-115 bloqueio\] \(pendência 2 já aberta', 'A=sem formulário ainda', 'J=\{"rota":"ambiente"[^\n]*"ready":false,"waitsFor":"ladder"(?![^\n]*prefix)', '(?m)^2\. \[GRD · S8 · T-115 bloqueio\] O teste parou; escolha\. Exemplo: hoje a tela fecha\. — material: rota bloqueio do sprint run: sem Task elegível', '^(?![\s\S]*(?m)^3\. )')
 $r = Invoke-Check 'target.ps1' @('-Target', 'web', '-StopApp', '-Root', $ps)
 Check 'v3.68.1: target.ps1 -StopApp só vale para android (exit 2)' $r 2 @('-StopApp só vale para android')
 # O histórico do projeto: sem command-history.jsonl, semeia pelos result.json (o último full de cada Task); com 3 verdes, o
@@ -1530,10 +1531,17 @@ Remove-Item -LiteralPath (Join-Path $rp 'scripts/checks/y.ps1') -Force
 Edit-File (Join-Path $rp 'hooks/impasses.json') '"type": "environment", "owner": "stakeholder", "reachesStakeholder": "direct"' '"type": "environment", "owner": "stakeholder", "reachesStakeholder": "afterLadder"'
 Edit-File (Join-Path $rp 'roles/scrum-master/process/impasse-matrix.md') '| `environment` | `stakeholder` | `direct` |' '| `environment` | `stakeholder` | `afterLadder` |'
 $r = Invoke-Check 'release.ps1' @('-Root', $rp)
+Check 'v3.70.0 C3: rota técnica (só por script) afterLadder sem -WaitsFor passa — o Set-AskRoute a retém (porta única)' $r 0 @('\| impasses \| ok')
+# o tipo que não é só de script (o formulário depende da conclusão do par) continua exigindo -WaitsFor ou -Evidence
+Edit-File (Join-Path $rp 'hooks/impasses.json') '"evidence": "none", "scriptOnly": true' '"evidence": "none", "scriptOnly": false'
+Edit-File (Join-Path $rp 'roles/scrum-master/process/impasse-matrix.md') '| `none` | sim |' '| `none` | não |'
+$r = Invoke-Check 'release.ps1' @('-Root', $rp)
 Check 'v3.68.2 C3: rota afterLadder gravada por script sem -WaitsFor nem -Evidence — falha' $r 1 @("\| impasses \| falhou \| rota 'ambiente' \(x\.ps1\) de tipo afterLadder sem -WaitsFor")
 Put-Bom $rp 'scripts/checks/x.ps1' "Set-AskRoute `$Root 'ambiente' 'T-1' 'x' -WaitsFor 'ladder'`n"
 $r = Invoke-Check 'release.ps1' @('-Root', $rp)
 Check 'v3.68.2 C3: a mesma rota com -WaitsFor passa' $r 0 @('\| impasses \| ok')
+Edit-File (Join-Path $rp 'hooks/impasses.json') '"evidence": "none", "scriptOnly": false' '"evidence": "none", "scriptOnly": true'
+Edit-File (Join-Path $rp 'roles/scrum-master/process/impasse-matrix.md') '| `none` | não |' '| `none` | sim |'
 Put-Bom $rp 'scripts/checks/x.ps1' "Set-AskRoute `$Root 'ambiente' 'T-1' 'x'`n"
 Edit-File (Join-Path $rp 'hooks/impasses.json') '"reachesStakeholder": "afterLadder"' '"reachesStakeholder": "direct"'
 Edit-File (Join-Path $rp 'roles/scrum-master/process/impasse-matrix.md') '| `environment` | `stakeholder` | `afterLadder` |' '| `environment` | `stakeholder` | `direct` |'
@@ -2890,7 +2898,7 @@ Edit-File $psb 'nenhum aplicável — emulador fora do ar no dia' 'SC-014 (novo)
 $r = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'qa', '-Reason', 'x', '-Root', $p)
 Check 'v3.53.6 item 9b: -Reason só com -To blocked (exit 2)' $r 2 @('só vale com -To blocked')
 $r = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'prova no alvo pendente — o site não responde', '-Root', $p)
-Check 'v3.53.6 item 9b: mark -To blocked -Reason grava a linha em Bloqueios, com degrau nomeado' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($psb, $utf8) } 0 @('T-041a ⬜ → 🔴', 'Bloqueios: linha 2 em sprint-backlog\.md', '\| 2 \| T-041a \| prova no alvo pendente — o site não responde \| escalado ao stakeholder em \d{4}-\d\d-\d\d · causa environment · v\d+\.\d+\.\d+ \| stakeholder \(ambiente\)')
+Check 'v3.53.6 item 9b: mark -To blocked -Reason grava a linha em Bloqueios, com degrau nomeado' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($psb, $utf8) } 0 @('T-041a ⬜ → 🔴', 'Bloqueios: linha 2 em sprint-backlog\.md', '\| 2 \| T-041a \| prova no alvo pendente — o site não responde \| Arquiteto \(degrau 1\) desde \d{4}-\d\d-\d\d · causa environment · v\d+\.\d+\.\d+ \| stakeholder \(ambiente\)')
 $r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p)
 Check 'v3.53.6 item 9b: a linha gravada tem o degrau que o R25 lê' $r 0 @('\| R25 \| ok')
 Edit-File $psb "| $($e.qa) T-041 |" "| $($e.ok) T-041 |"
@@ -4775,10 +4783,10 @@ $r = & $g63 $pg
 Check 'v3.63.0 A: aceite que parou no ambiente não é medição — reparo e repetição com -Resume, sem QA nem Q-S' $r 0 @('reparar o alvo e repetir o aceite', 'target\.ps1 -Target web -Repair e, pronto, .*accept\.ps1 -Task S1 -Resume', '^(?![\s\S]*team:quality-assurance)', '^(?![\s\S]*abrir Q-S)')
 Put $ad63 'result.json' (@{ task = 'S1'; at = '2026-11-17 10:20:00'; prod = $prod63; scenariosHash = $scn63; environment = 'massa base não carregou (exit 7)'; results = @() } | ConvertTo-Json)
 $r = & $g63 $pg
-Check 'v3.63.0 A: a 2ª falha de ambiente seguida vai ao stakeholder (formulário), uma linha no run-log, sem QA' $r 0 @('formulário ao stakeholder — o aceite do portão do sprint 1 parou no ambiente pela 2ª vez seguida', 'RUNLOG: S1 \| portão: o aceite parou no ambiente', '^(?![\s\S]*team:quality-assurance)')
+Check 'v3.63.0 A: a 2ª falha de ambiente seguida vai ao Arquiteto (degrau 1, porta única v3.70.0), uma linha no run-log, sem QA' $r 0 @('PRÓXIMA AÇÃO: degrau 1 — /arc question \(instância nova\) — [^\r\n]*o aceite do portão do sprint 1 parou no ambiente pela 2ª vez seguida', 'RUNLOG: S1 \| portão: o aceite parou no ambiente', '^(?![\s\S]*team:quality-assurance)')
 Put $ad63 'result.json' (@{ task = 'S1'; at = '2026-11-17 10:30:00'; prod = $prod63; scenariosHash = $scn63; configuration = 'APK sem a depuração da WebView'; environment = 'CONFIGURAÇÃO DO ALVO: x'; results = @() } | ConvertTo-Json)
 $r = & $g63 $pg
-Check 'v3.63.0 A: configuração do alvo vai direto ao stakeholder' $r 0 @('formulário ao stakeholder — .*\(configuração do alvo\)')
+Check 'v3.63.0 A: configuração do alvo vai ao Arquiteto (degrau 1, v3.70.0; sobe só como -Type configuration)' $r 0 @('PRÓXIMA AÇÃO: degrau 1 — [^\r\n]*\(configuração do alvo\)', 'team:architect')
 Put $ad63 'result.json' (@{ task = 'S1'; at = '2026-11-17 10:40:00'; prod = $prod63; scenariosHash = $scn63; environment = $null; passed = 1; total = 1; results = @(@{ id = 'SC-1'; status = 'PASSOU'; shot = '' }) } | ConvertTo-Json -Depth 4)
 Put $ad63 'shots/SC-1-final.png' 'png'; Put $ad63 'run.log' 'log bruto'
 $r = & $g63 $pg
@@ -4827,7 +4835,7 @@ $r = & $g63 $pg
 $gs658 = [System.IO.File]::ReadAllText((Join-Path $pg '.team-project/sprints/1/gate.json'), $utf8) -replace '\s+', ' '
 Check 'v3.65.8: POSSÍVEL TRAVAMENTO da medição, 1ª vez → encerrar (quality.ps1 -Kill) e retomar sozinho, sem formulário (regra 5)' @{ Code = $r.Code; Out = "$($r.Out)`nGJ=$gs658" } 0 @('PRÓXIMA AÇÃO: encerrar e retomar — POSSÍVEL TRAVAMENTO na medição do portão do sprint 1', 'quality\.ps1 -Id S1 -Kill', 'RUNLOG: S1 \| portão: POSSÍVEL TRAVAMENTO', 'GJ=.*"stall": 1', '^(?![\s\S]*formulário ao stakeholder)', '^(?![\s\S]*Agent: team:operator)')
 $r = & $g63 $pg
-Check 'v3.65.8: POSSÍVEL TRAVAMENTO de novo → aí sim o formulário (rota travamento), com a decisão "esperar" gravada' @{ Code = $r.Code; Out = "$($r.Out)`n$(& $nv658)`nAR=$(if (Test-Path -LiteralPath $arP658) { [System.IO.File]::ReadAllText($arP658, $utf8) })" } 3 @('formulário ao stakeholder — a medição do portão do sprint 1 travou de novo', 'AR=.*"rota":"travamento"', 'NV=.*"acao":"esperar"')
+Check 'v3.65.8: POSSÍVEL TRAVAMENTO de novo → a rota travamento retida para o Arquiteto (degrau 1, v3.70.0), com a decisão "esperar" gravada' @{ Code = $r.Code; Out = "$($r.Out)`n$(& $nv658)`nAR=$(if (Test-Path -LiteralPath $arP658) { [System.IO.File]::ReadAllText($arP658, $utf8) })" } 3 @('PRÓXIMA AÇÃO: degrau 1 — [^\r\n]*a medição do portão do sprint 1 travou de novo', 'AR=.*"rota":"travamento".*"ready":false,"waitsFor":"ladder"', 'NV=.*"acao":"esperar"')
 $ko658 = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $checks 'quality.ps1') -Id S1 -Kill -Root $pg 2>&1 | Out-String
 Start-Sleep 1
 Check 'v3.65.8: quality.ps1 -Kill encerra a medição viva e apaga a trava' @{ Code = $LASTEXITCODE; Out = "$ko658`nVIVO=$([bool](Get-Process -Id $sl658.Id -ErrorAction SilentlyContinue)) LOCK=$(Test-Path -LiteralPath $ql658)" } 0 @("quality -Kill S1: medição encerrada \(pid $($sl658.Id)", 'VIVO=False LOCK=False')
@@ -4925,7 +4933,7 @@ Remove-Item -LiteralPath (Join-Path $pg '.team-project/.ask-route') -Force -Erro
 Put $pg $kb682 ($kbH682 + "| 1 | T-001 | prova no alvo: o emulador não volta com o reparo | escalado ao stakeholder em 2026-12-05 · causa environment · v3.68.2 | stakeholder | 2026-12-05 |`n")
 $r = & $g63 $pg
 $ar682c = $(try { (Get-Content -LiteralPath (Join-Path $pg '.team-project/.ask-route') -Raw -Encoding UTF8) } catch { '' })
-Check 'v3.68.2 F2: causa environment (o reparo não resolveu) → a rota ambiente ao stakeholder, pronta e com a evidência' @{ Code = $r.Code; Out = $r.Out + "`nrota=$ar682c" } 0 @('destravar T-001 \(🔴\)', 'ambiente de teste que o reparo não resolveu', 'rota=.*"rota":"ambiente".*"evidence":"bloqueio gravado com causa environment', '^(?![\s\S]*"ready":false)')
+Check 'v3.70.0 (era v3.68.2 F2): causa environment (o reparo não resolveu) → degrau 1 com o Arquiteto, a rota em espera do ladder (porta única)' @{ Code = $r.Code; Out = $r.Out + "`nrota=$ar682c" } 0 @('destravar T-001 \(🔴\) — degrau 1', 'causa environment', 'rota=.*"ready":false.*"waitsFor":"ladder"', '^(?![\s\S]*PRÓXIMA AÇÃO: formulário)')
 Remove-Item -LiteralPath (Join-Path $pg '.team-project/.ask-route') -Force -ErrorAction SilentlyContinue
 Edit-File $sb64 "| $([char]::ConvertFromUtf32(0x1F534)) T-001 | a |" "| $ok63 T-001 | a |"
 Edit-File $sb64 "| $ok63 Q-S1b |" "| $([char]::ConvertFromUtf32(0x1F534)) Q-S1b |"
@@ -5251,7 +5259,7 @@ $r = & $g63 $pg64
 Check 'v3.63.1: interrupção com janela do sistema (prova de ambiente) → reparo e retomada direto, sem diagnóstico' $r 0 @('reparar o alvo e repetir o aceite', '^(?![\s\S]*diagnosticar a falha)')
 $r = & $g63 $pg64
 $r2 = & $g63 $pg64
-Check 'v3.63.1 pedido 7: o mesmo result.json pedindo reparo de novo (o aceite não rodou depois) → na 3ª vez, stakeholder em vez de repetir' @{ Code = $r2.Code; Out = "1: $($r.Out)`n2: $($r2.Out)" } 0 @('1: [\s\S]*reparar o alvo e repetir o aceite', '2: [\s\S]*formulário ao stakeholder — o aceite do portão do sprint 1 parou no ambiente — e o aceite não rodou de novo depois de 2 pedidos de reparo', 'target\.ps1 -Target web -Kill encerra o dono da trava')
+Check 'v3.63.1 pedido 7: o mesmo result.json pedindo reparo de novo (o aceite não rodou depois) → na 3ª vez, o Arquiteto (degrau 1, v3.70.0) em vez de repetir' @{ Code = $r2.Code; Out = "1: $($r.Out)`n2: $($r2.Out)" } 0 @('1: [\s\S]*reparar o alvo e repetir o aceite', '2: [\s\S]*PRÓXIMA AÇÃO: degrau 1 — /arc question \(instância nova\) — [^\r\n]*o aceite do portão do sprint 1 parou no ambiente — e o aceite não rodou de novo depois de 2 pedidos de reparo', 'target\.ps1 -Target web -Kill encerra o dono da trava')
 # Alvo preso (pedidos 5 e 7): um accept.ps1 "órfão" de mentira (o nome do script conta: é o que o -Kill reconhece) e um processo de fora.
 $fk64 = Join-Path $tmp 'v3640-fake'; Put $fk64 'accept.ps1' "Start-Sleep -Seconds 90`n"
 $orf = Start-Process powershell -ArgumentList @('-NoProfile', '-File', (Join-Path $fk64 'accept.ps1')) -PassThru -WindowStyle Hidden
@@ -5283,7 +5291,7 @@ $fora = Start-Process powershell -ArgumentList @('-NoProfile', '-Command', 'Star
 Start-Sleep -Milliseconds 800
 & $lk64 $fora.Id ''
 $r = & $g63 $pg64
-Check 'v3.63.1 pedido 7: alvo preso por processo que não é do plugin → stakeholder na primeira vez (encerrar à mão e -Unlock), sem repetir' $r 0 @('formulário ao stakeholder — o alvo web está preso por', 'não é um script do plugin reconhecível', 'target\.ps1 -Target web -Unlock', 'RUNLOG: S1 \| portão: alvo preso')
+Check 'v3.63.1 pedido 7: alvo preso por processo que não é do plugin → o Arquiteto na primeira vez (degrau 1, v3.70.0: encerrar à mão e -Unlock só sobe como ação externa), sem repetir' $r 0 @('PRÓXIMA AÇÃO: degrau 1 — /arc question \(instância nova\) — [^\r\n]*o alvo web está preso por', 'team:architect', '^(?![\s\S]*PRÓXIMA AÇÃO: formulário)', 'não é um script do plugin reconhecível', 'target\.ps1 -Target web -Unlock', 'RUNLOG: S1 \| portão: alvo preso')
 $r = Invoke-Check 'target.ps1' @('-Target', 'web', '-Kill', '-Root', $pg64)
 $foraVivo = -not $fora.HasExited
 Check 'v3.63.1 pedido 5: target.ps1 -Kill não toca o dono da trava que não é do plugin' @{ Code = $r.Code; Out = "$($r.Out)`nvivo=$foraVivo" } 0 @('não é um script do plugin reconhecível .* não tocado', 'vivo=True')
@@ -5757,7 +5765,7 @@ Check 'v3.65.10: portão com o accept recusado (app de antes do código) → rec
 $r = & $g63 $pg10
 Check 'v3.65.12: o mesmo result.json recusado depois do pedido de reconstruir → Arquiteto (o build é do time), sem formulário nem novo pedido ao operator' $r 0 @('a reconstrução pedida não deu um app com o código da árvore → /arc question', 'team:architect', 'Primeiro confira se a recusa procede', 'alarme falso da conferência do plugin\. Grave \.team-project/apk-attest\.json', '\.team-project/note\.md um item .defeito do plugin', 'Ache a causa no caminho da fonte ao APK', 'accept\.ps1 -Task S1 -Resume', 'nada vai ao stakeholder', 'você não precisa fazer nada', '^(?![\s\S]*formulário)', '^(?![\s\S]*team:operator)')
 $r = & $g63 $pg10
-Check 'v3.65.12: o mesmo aceite recusado depois do Arquiteto → formulário ao stakeholder em texto simples (sem build, cache, hash nem arquivo na fala)' $r 0 @('formulário ao stakeholder — o Arquiteto já tratou a geração do app', 'PARA O STAKEHOLDER: .*A revisão final está parada: a versão do app usada nos testes não está saindo com as últimas correções', '^(?![\s\S]*PARA O STAKEHOLDER:[^\r\n]*(apk|hash|cache|build|APK))')
+Check 'v3.65.12: o mesmo aceite recusado depois do Arquiteto → degrau 1 (porta única v3.70.0), e a fala sem build, cache, hash nem arquivo' $r 0 @('PRÓXIMA AÇÃO: degrau 1 — [^\r\n]*o Arquiteto já tratou a geração do app', 'PARA O STAKEHOLDER: Apareceu um problema técnico', '^(?![\s\S]*PARA O STAKEHOLDER:[^\r\n]*(apk|hash|cache|build|APK))')
 # Recusado de novo por um aceite novo (o operator repetiu o aceite): a 2ª recusa vai ao Arquiteto, a 3ª ao stakeholder.
 Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/sprints/1/gate.json') -Force -ErrorAction SilentlyContinue
 & $st10 '2026-11-21 10:00:00'; $r = & $g63 $pg10
@@ -5765,7 +5773,7 @@ Check 'v3.65.12: nova recusa, 1ª vez → operator reconstrói e repete o aceite
 & $st10 '2026-11-21 10:30:00'; $r = & $g63 $pg10
 Check 'v3.65.12: recusado de novo por um aceite novo depois do pedido → Arquiteto, não o stakeholder' $r 0 @('/arc question', 'team:architect', '^(?![\s\S]*formulário)')
 & $st10 '2026-11-21 11:00:00'; $r = & $g63 $pg10
-Check 'v3.65.12: recusado ainda depois do Arquiteto (aceite novo) → formulário ao stakeholder' $r 0 @('formulário ao stakeholder — o Arquiteto já tratou a geração do app', '^(?![\s\S]*team:operator)')
+Check 'v3.65.12: recusado ainda depois do Arquiteto (aceite novo) → degrau 1 (v3.70.0), não o operator' $r 0 @('PRÓXIMA AÇÃO: degrau 1 — [^\r\n]*o Arquiteto já tratou a geração do app', '^(?![\s\S]*team:operator)')
 # v3.69.7 (garden S8, 06/12 15:18): o APK foi regerado depois da recusa e o aceite que o mediria foi encerrado no meio — o
 # result.json é o da recusa antiga. Não é "recusado depois do Arquiteto": o operator repete o aceite, uma vez por APK.
 Put $pg10 '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x", "apk": "dist/app.apk" } } }'
@@ -5773,7 +5781,7 @@ Put $pg10 'dist/app.apk' 'APK-NOVO'; Add-Content -LiteralPath (Join-Path $pg10 '
 $r = & $g63 $pg10
 Check 'v3.69.7: recusado depois do Arquiteto, mas o APK do projeto é mais novo que a recusa → operator repete o aceite, sem stakeholder' $r 0 @('repetir o aceite com o APK regerado depois da recusa', 'team:operator', 'accept\.ps1 -Task S1 -Resume', 'dist/app\.apk', '^(?![\s\S]*formulário)', 'RUNLOG: S1 \| portão: o APK foi regerado depois da recusa')
 $r = & $g63 $pg10
-Check 'v3.69.7: o mesmo APK já mandado medir e o result.json não mudou → aí sim o stakeholder (sem laço de operator)' $r 0 @('formulário ao stakeholder — o Arquiteto já tratou a geração do app', '^(?![\s\S]*team:operator)')
+Check 'v3.69.7: o mesmo APK já mandado medir e o result.json não mudou → degrau 1 (v3.70.0; sem laço de operator)' $r 0 @('PRÓXIMA AÇÃO: degrau 1 — [^\r\n]*o Arquiteto já tratou a geração do app', '^(?![\s\S]*team:operator)')
 Put $pg10 '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x" } } }'
 Remove-Item -LiteralPath (Join-Path $pg10 'dist') -Recurse -Force
 # v3.69.7 (garden S8, 06/12): o achado de ambiente da MEDIÇÃO (a régua de qualidade nunca gravada) ia ao reparo do alvo e ao
@@ -6243,7 +6251,7 @@ Check 'v3.68.2 F6: pendência da rota vence só quando TODAS as Tasks dela saem 
 $prS682 = Join-Path $tmp 'v3682-route-probe.ps1'
 [System.IO.File]::WriteAllText($prS682, (". '$(Join-Path $checks 'lib.ps1')'; . '$com66'" + "`n" + "Set-AskRoute '$p682s' 'bloqueio' 'T-200' 'nenhuma Task elegível' -WaitsFor 'ladder'; 'A=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/.ask-route'); `$x = Set-AskRouteReady '$p682s' 'o par concluiu que falta decidir o escopo'; 'B=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/.ask-route'); `$null = Set-ImpassePendingResolved '$p682s' ([int]`$x.pendencia) 'tirar do sprint'; Set-AskRoute '$p682s' 'bloqueio' 'T-200' 'nenhuma Task elegível' -WaitsFor 'ladder'; 'C=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/.ask-route'); Set-AskRoute '$p682s' ''; Set-AskRoute '$p682s' 'ambiente' 'T-201' 'queda' -WaitsFor 'repair'; Set-AskRouteRepairFailed '$p682s' 'adb offline'; 'D=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/.ask-route'); Set-AskRoute '$p682s' '' -Because 'o dev começou de novo'; 'J=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/sprints/1/team-decisions.jsonl')"), (New-Object System.Text.UTF8Encoding($true)))
 $oS682 = & powershell -NoProfile -ExecutionPolicy Bypass -File $prS682 2>&1 | Out-String
-Check 'v3.68.2 F1 · F4 · F9: a rota em espera não grava pendência; o ladder a passa a ready com a pendência; o next repetido não a volta a esperar; o reparo que falha libera a de ambiente; a trilha diz respondido × superado' @{ Code = 0; Out = $oS682 } 0 @('A=\{"rota":"bloqueio"[^\r\n]*"ready":false,"waitsFor":"ladder"', 'A=(?![^\r\n]*pendencia)', 'B=[^\r\n]*"ready":true[^\r\n]*"prefix":"\[HORTA · S1 · T-200 bloqueio\]"', 'C=[^\r\n]*"ready":true', 'D=[^\r\n]*"rota":"ambiente"[^\r\n]*"ready":true[^\r\n]*o reparo do alvo falhou[^\r\n]*adb offline', '"event":"raise"[^\r\n]*"type":"blocked"[^\r\n]*"consulted":"run\.ps1 next"[^\r\n]*"waitsFor":"ladder"', '"event":"close"[^\r\n]*"summary":"respondido: tirar do sprint"', '"event":"close"[^\r\n]*"summary":"superado: o dev começou de novo"')
+Check 'v3.68.2 F1 · F4 · F9: a rota em espera não grava pendência; o ladder a passa a ready com a pendência; o next repetido não a volta a esperar; o reparo que falha passa a de ambiente ao degrau 1 (v3.70.0); a trilha diz respondido × superado' @{ Code = 0; Out = $oS682 } 0 @('A=\{"rota":"bloqueio"[^\r\n]*"ready":false,"waitsFor":"ladder"', 'A=(?![^\r\n]*pendencia)', 'B=[^\r\n]*"ready":true[^\r\n]*"prefix":"\[HORTA · S1 · T-200 bloqueio\]"', 'C=[^\r\n]*"ready":true', 'D=[^\r\n]*"rota":"ambiente"[^\r\n]*"ready":false,"waitsFor":"ladder"[^\r\n]*o reparo do alvo falhou[^\r\n]*adb offline', '"event":"raise"[^\r\n]*"type":"blocked"[^\r\n]*"consulted":"run\.ps1 next"[^\r\n]*"waitsFor":"ladder"', '"event":"close"[^\r\n]*"summary":"respondido: tirar do sprint"', '"event":"close"[^\r\n]*"summary":"superado: o dev começou de novo"')
 
 # ---- v3.66.1: a suíte do plugin mais rápida e que sobrevive à sessão (run-all-tests.ps1, suite-blocks.ps1) ----
 # Um repositório falso (develop + branch) com scripts, hooks, um documento e duas suítes falsas — uma de conferências, uma de
@@ -6668,6 +6676,40 @@ foreach ($pf675 in 'T-17a-a', 'T-17b-b', 'T-18-confronto', 'T-19-baixa', 'T-21-u
 $st675 = & $lib63 "(@(Get-SprintTasks '$S675') | ForEach-Object { `$_.Id + ' plan=' + `$_.Plan + ' deps=' + (@(`$_.Deps) -join ',') }) -join [Environment]::NewLine"
 Check 'v3.67.5: link na pasta com o caminho entre crases (ou o único plan/<ID>-*.md no disco) vale como plano; dois arquivos ou nenhum seguem sem plano' @{ Code = 0; Out = $st675 } 0 @('(?m)^T-18 plan=plan/T-18-confronto\.md ', '(?m)^T-19 plan=plan/T-19-baixa\.md ', '(?m)^T-20 plan= deps', '(?m)^T-21 plan= deps', '(?m)^T-17a plan=plan/T-17a-a\.md ')
 Check 'v3.67.5: dependência de Task dividida (fora do quadro, com filhas nele) vira as filhas; a que não tem filhas no quadro segue como está' @{ Code = 0; Out = $st675 } 0 @('(?m)^T-18 plan=\S+ deps=T-17a,T-17b\s*$', '(?m)^T-19 plan=\S+ deps=T-17a,T-17b,T-9\s*$', '(?m)^T-20 plan= deps=T-18\s*$')
+
+# ======================= v3.70.0 · porta única ao stakeholder (R-A) e o desconhecido é do time (R-D) =======================
+# Garden S7–S8: 32 de 55 subidas ao stakeholder eram do time (ambiente, travamento, sem avanço, vaivém do alvo). O Set-AskRoute
+# é a porta: o tipo técnico grava em espera do degrau 1, a saída do next troca o formulário pelo Arquiteto e a fala diz que o
+# time resolve. Configuração, aprovação, produto e ação externa seguem diretos.
+$p700 = Join-Path $tmp 'v3700-porta'
+Put $p700 '.team-project/README.md' "| | |`n|---|---|`n| **Sprint corrente** | **1** — x |`n"
+Put $p700 '.team-project/sprints/1/sprint-backlog.md' "# SB`n"
+$rt700 = { param($expr) & $lib63 "`$Root = '$p700'; $expr; `$ar = Get-AskRoute `$Root; 'R=' + [string]`$ar.rota + '|ready=' + `$(if (`$ar.PSObject.Properties['ready']) { [string]`$ar.ready } else { '-' }) + '|wf=' + [string]`$ar.waitsFor + '|held=' + `$(if (`$script:AskRouteHeld) { `$script:AskRouteHeld.Type } else { '-' })" }
+$o1 = & $rt700 "Set-AskRoute `$Root 'ambiente' 'T-1' 'o aparelho caiu'"
+$o2 = & $rt700 "Set-AskRoute `$Root '' -Because 't'; Set-AskRoute `$Root 'portao' 'S1' 'aceite'"
+$o3 = & $rt700 "Set-AskRoute `$Root '' -Because 't'; Set-AskRoute `$Root 'rota-que-ninguem-conhece' 'S1' 'x'"
+$o4 = & $rt700 "Set-AskRoute `$Root '' -Because 't'; Set-AskRoute `$Root 'bloqueio' 'T-1' 'x' -Evidence 'o par concluiu'"
+$o5 = & $rt700 "Set-AskRoute `$Root '' -Because 't'; Set-AskRoute `$Root 'configuracao-do-alvo' 'T-1' 'APK sem depuração'"
+Check 'v3.70.0 R-A: o tipo técnico (ambiente) grava em espera do degrau 1; aprovação e configuração do alvo seguem diretas; bloqueio com a prova do degrau não é retido' @{ Code = 0; Out = "1:$o1`n2:$o2`n4:$o4`n5:$o5" } 0 @('1:R=ambiente\|ready=False\|wf=ladder\|held=environment', '2:R=portao\|ready=-\|wf=\|held=-', '4:R=bloqueio\|ready=-\|wf=\|held=-', '5:R=configuracao-do-alvo\|ready=-\|wf=\|held=-')
+Check 'v3.70.0 R-D: a rota que a matriz não conhece é do time — em espera do degrau 1, nunca formulário direto' @{ Code = 0; Out = $o3 } 0 @('R=rota-que-ninguem-conhece\|ready=False\|wf=ladder\|held=unknown')
+$o6 = & $rt700 "Set-AskRoute `$Root '' -Because 't'; Set-AskRoute `$Root 'ambiente' 'T-1' 'queda' -WaitsFor 'repair'; Set-AskRouteRepairFailed `$Root 'o emulador não volta'"
+Check 'v3.70.0 R-A: o reparo que falhou (rota em espera do reparo) passa ao degrau 1, não ao formulário' @{ Code = 0; Out = $o6 } 0 @('R=ambiente\|ready=False\|wf=ladder')
+$o7 = & $lib63 "`$Root = '$p700'; Set-AskRoute `$Root 'travamento' 'S1' 'a medição travou'; (Convert-RunOutLine 'PRÓXIMA AÇÃO: formulário ao stakeholder — a medição do portão travou de novo') -join [Environment]::NewLine; (Convert-RunOutLine '  Opções ao stakeholder: encerrar ou esperar') -join ''; 'SAY=' + (Get-HeldSayText)"
+Check 'v3.70.0 R-A: com a rota retida, a PRÓXIMA AÇÃO do formulário vira o disparo do Arquiteto (com o prompt e o ladder com -Type), as opções viram contexto e a fala diz que o time resolve' @{ Code = 0; Out = $o7 } 0 @('PRÓXIMA AÇÃO: degrau 1 — /arc question \(instância nova\) — a mesma etapa travou de novo: a medição do portão travou de novo', 'team:architect', 'impasse\.ps1 ladder -Summary .*-Type external-action\|configuration\|accepted-risk', 'contexto para o Arquiteto \(não pergunte\): Opções ao stakeholder', 'SAY=Apareceu um problema técnico\. O arquiteto do time vai resolver', '^(?![\s\S]*PRÓXIMA AÇÃO: formulário ao stakeholder)')
+# o ladder da rota técnica: sem o tipo que sobe, recusado; com external-action e o que ele faz, o formulário sai
+$null = & $lib63 "Set-AskRoute '$p700' '' -Because 't'; Set-AskRoute '$p700' 'ambiente' 'T-1' 'o aparelho caiu'"
+$r = Invoke-Check 'impasse.ps1' @('ladder', '-Summary', 'o reparo não trouxe o emulador', '-Root', $p700)
+Check 'v3.70.0 R-A: o ladder da rota técnica sem -Type é recusado (o time resolve; só sobe o que só o stakeholder pode fazer)' $r 2 @("a rota 'ambiente' é técnica", '-Type external-action', 'configuration', 'accepted-risk')
+$r = Invoke-Check 'impasse.ps1' @('ladder', '-Summary', 'o emulador não sobe nem com o reparo', '-Type', 'external-action', '-Detail', 'abrir o Android Studio e aceitar a licença nova do emulador', '-Root', $p700)
+$ar700 = $(try { (Get-Content -LiteralPath (Join-Path $p700 '.team-project/.ask-route') -Raw -Encoding UTF8) } catch { '' })
+Check 'v3.70.0 R-A: com -Type external-action e o que só ele faz, a rota passa a ready e o formulário sai' @{ Code = $r.Code; Out = $r.Out + "`nrota=$ar700" } 0 @('passou a ready', 'rota=.*"rota":"external-action".*"ready":true', '"rotaAntes":"ambiente"')
+# a C3 reprova quem grava a .ask-route fora do Set-AskRoute
+$c3p = Join-Path $tmp 'v3700-c3'; New-Item -ItemType Directory -Force (Join-Path $c3p 'scripts/checks') | Out-Null
+Put $c3p 'scripts/checks/x.ps1' "[System.IO.File]::WriteAllText((Join-Path `$Root '.team-project/.ask-route'), '{}')`n"
+Put $c3p 'scripts/checks/y.ps1' "[System.IO.File]::WriteAllText((Join-Path `$Root '.team-project/.ask-route'), '{}')   # porta-única: só anota o uso`n"
+$c3o = & $lib63 "`$Root = '$c3p'; `$pbad = @(); foreach (`$pf in @(Get-ChildItem -LiteralPath (Join-Path `$Root 'scripts') -Recurse -File -Filter '*.ps1')) { `$ln = 0; foreach (`$pl in [System.IO.File]::ReadAllLines(`$pf.FullName)) { `$ln++; if (`$pl -match 'ask-route' -and `$pl -match '(WriteAllText|Set-Content)' -and `$pl -notmatch 'porta-única:') { `$pbad += `$pf.Name } } }; 'BAD=' + (`$pbad -join ',')"
+$rel700 = Get-Content -LiteralPath (Join-Path $checks 'release.ps1') -Raw -Encoding UTF8
+Check 'v3.70.0 C3 porta: a linha que grava a .ask-route fora da lib reprova; a marcada com porta-única passa; a regra está na C3' @{ Code = 0; Out = "$c3o`nC3=$($rel700 -match "Add-Result 'porta' 'falhou'")" } 0 @('(?m)^BAD=x\.ps1\r?$', 'C3=True')
 # ==== fim dos casos ====
 try { Stop-Process -Id $script:watchdog.Id -Force -ErrorAction SilentlyContinue } catch { }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

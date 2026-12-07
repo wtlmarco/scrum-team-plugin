@@ -1,4 +1,4 @@
-# Changelog de Entregas
+﻿# Changelog de Entregas
 
 > Versionamento de **entrega** do plugin, no padrão `vMAJOR.MINOR.PATCH` (`v2.x.y`).
 > **Não confundir** com o [changelog do processo](roles/scrum-master/process/process-changelog.md) (`vX.Y`), que registra a evolução interna das regras de trabalho do time — esse é alimentado pelo `/review`.
@@ -10,6 +10,51 @@
 > 4. Uma entrada aqui, mais recente no topo, com **o que foi entregue**, **a branch** (e a base, se empilhada).
 >
 > `MAJOR.MINOR` acompanham a versão do changelog do processo quando a entrega inclui mudança de processo; `PATCH` (`vX.Y.1`, `vX.Y.2`…) é correção sobre a mesma linha.
+
+---
+
+## v3.70.0 — 2026-12-06
+**Branch:** `feat/v3.70.0` a partir de `develop` (`7aa67c3`, com a v3.69.7) · **Origem:** plano `melhorias/plano-v3.70.0-portao-por-regras.md` (o portão por regras, não por casos), pedido do stakeholder em 06/12 · **Processo:** v3.70 · **Regra nova:** sim — é a própria regra geral (R-A porta única e R-D desconhecido é do time) que as próximas entregas usam no lugar de ramos
+
+**O caso.** No garden, os sprints 7 e 8 tiveram 55 subidas ao stakeholder. 32 eram de tipos técnicos: ambiente, travamento, sem avanço, vaivém do aparelho, bloqueio sem degraus. A matriz de impasses (v3.66, v3.68.2) dizia quem resolve, mas não havia porta: 36 pontos do `run.ps1` e do `gate.ps1` gravavam a rota direto. Cada correção nova acrescentou outro ponto, como as três perguntas falsas do portão do S8, em 06/12.
+
+- **Porta única** (`lib.ps1` `Set-AskRoute`). Só ela grava a `.ask-route`.
+  - O tipo `afterLadder` ou `never` sem `waitsFor` grava em espera do degrau 1 (`ladder`). Exceção: `-Evidence` em tipo que não é só de script, que prova que o degrau passou (o `impasse.ps1 raise` a passa).
+  - A rota que a matriz não conhece também grava em espera (R-D).
+- **Matriz** (`impasse-matrix.md` §1 e §1d, `hooks/impasses.json`). `environment`, `environment-repeated`, `stalled`, `no-progress` e `target-flapping` passam a `afterLadder`. Continuam diretos, por decisão do stakeholder:
+  - configuração (`configuration`, `target-configuration`, `starting-state`);
+  - `commands`, `external-action` e `plugin-update`;
+  - produto e aprovação.
+- **Saída do next** (`Convert-RunOutLine`, `Get-HeldSayText`; `Out` e `Say` do `run.ps1`). Com a rota retida:
+  - a PRÓXIMA AÇÃO do formulário vira o disparo do Arquiteto, com o prompt dos instrumentos (`target.ps1 -Repair`, `-Who` ou `-Kill`, `accept -Resume`, operator, `mark.ps1`) e a consulta ao PO;
+  - as linhas com "stakeholder" ou "formulário" viram "contexto para o Arquiteto (não pergunte)";
+  - a fala diz que o time resolve.
+
+  Os 13 pontos técnicos não mudaram de texto: a regra age neles pela saída.
+- **Reparo que falhou** (`Set-AskRouteRepairFailed`): a rota técnica passa ao degrau 1, não ao formulário.
+- **`impasse.ps1 ladder`:** a rota técnica só sobe com `-Type external-action`, `configuration` ou `accepted-risk` e o `-Detail` do que só o stakeholder faz.
+- **C3** (`release.ps1`):
+  - regra **porta**: gravar a `.ask-route` fora do `Set-AskRoute` reprova a entrega; a linha que só anota o uso leva `# porta-única:` (o gancho G24);
+  - a conferência por chamada da v3.68.2 vale só para os tipos que não são de script.
+- **`run.ps1 start`:** o pré-requisito fora do ar leva ao Arquiteto, não ao stakeholder.
+- **Bloqueios do quadro** (`mark.ps1`): a causa técnica grava "Arquiteto (degrau 1) desde …" e o caminho de reabrir (`-Reopen resume` ou `replan`). A R25 do `close.ps1` aceita "degrau 1" como degrau nomeado.
+- **Limite conhecido:** a linha do run-log de alguns ramos ainda diz "→ stakeholder (formulário)". É gravada antes da retenção. Sai na v3.70.3, com a remoção dos remendos.
+- **Changelog do processo:** a v3.67 foi relocada, íntegra, para o arquivo (R17: três entradas vivas).
+- **Testes:** o auxiliar do portão usa o mesmo `Convert-RunOutLine`. Há casos novos para:
+  - rota técnica retida;
+  - aprovação e configuração diretas;
+  - bloqueio com prova;
+  - rota desconhecida;
+  - reparo que falhou;
+  - troca da saída e da fala;
+  - `ladder` sem e com `-Type`;
+  - regra porta.
+
+  Onze casos antigos que esperavam o formulário direto passam a esperar o degrau 1: ambiente, travamento, app recusado depois do Arquiteto e alvo preso. Também mudam a linha de Bloqueios e a C3 por chamada.
+
+**Como verificar:** `run-all-tests.ps1 -Suites check -Only 'v3\.70'`. `-Full`: 1529 casos, 1 falha, a paridade do CDP (intermitente: na repetição, 8/0; a rodada `-Full` anterior passou nela). No campo, no próximo ambiente que cair no garden, o `run.ps1 next` imprime "PRÓXIMA AÇÃO: degrau 1 — /arc question" e a fala "Apareceu um problema técnico", não um formulário.
+
+**Medida (plano §5):** subidas ao stakeholder fora da lista, contadas no `team-decisions.jsonl` do próximo sprint do garden. Meta: 0.
 
 ---
 
