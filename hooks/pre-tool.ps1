@@ -208,7 +208,7 @@ function Test-G24([object]$ToolInput) {
                 }
                 try {
                     $ar | Add-Member -NotePropertyName usado -NotePropertyValue (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') -Force
-                    [System.IO.File]::WriteAllText((Join-Path $script:projectDir '.team-project/.ask-route'), ($ar | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))
+                    [System.IO.File]::WriteAllText((Join-Path $script:projectDir '.team-project/.ask-route'), ($ar | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))   # porta-única: só anota o uso do formulário
                 } catch { }
                 return
             }

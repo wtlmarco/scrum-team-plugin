@@ -2126,6 +2126,17 @@ function Set-AskRoute([string]$Root, [string]$Rota, [string]$Task = '', [string]
         return
     }
     if ($Motivo.Length -gt 300) { $Motivo = $Motivo.Substring(0, 300) + '…' }
+    # v3.70.0 (porta única, R-A): esta função é a única que grava a rota ao stakeholder (a C3 confere). O tipo que a matriz
+    # marca afterLadder ou never não vai direto: a rota grava EM ESPERA do degrau 1 (o Arquiteto, que consulta o PO), e a saída
+    # do next troca o formulário pelo disparo dele (Write-HeldRoute). No garden (S7–S8), 32 de 55 subidas eram do time.
+    $held = $null; $script:AskRouteHeld = $null
+    if (-not $WaitsFor -and (Get-Command Get-ImpasseType -ErrorAction SilentlyContinue)) {
+        $ht = $null; try { $ht = Get-ImpasseType (Get-ImpasseMatrix $Root) $Rota } catch { }
+        # -Evidence é a prova de que o degrau já passou (bloqueio, lacuna de produto); no tipo técnico do run, não dispensa o degrau
+        if ($ht -and [string]$ht.reachesStakeholder -in 'afterLadder', 'never' -and -not ($Evidence -and -not $ht.scriptOnly)) { $WaitsFor = 'ladder'; $held = $ht }
+        # R-D: a rota que a matriz não conhece é estado que nenhuma regra cobre — é do time (degrau 1), nunca formulário direto
+        elseif (-not $ht) { $WaitsFor = 'ladder'; $held = [pscustomobject]@{ type = 'unknown'; plain = 'situação que a matriz de impasses não classifica'; scriptOnly = $true } }
+    }
     # a mesma rota (mesma parte) que o degrau já liberou não volta a esperar quando o next passa de novo pelo mesmo ponto
     if ($WaitsFor -and (Test-Path -LiteralPath $p)) {
         try {
@@ -2141,14 +2152,58 @@ function Set-AskRoute([string]$Root, [string]$Rota, [string]$Task = '', [string]
     if ($Evidence) { $o['evidence'] = $Evidence }
     [System.IO.File]::WriteAllText($p, ($o | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))
     $script:AskRouteNew = $p
+    if ($held) { $script:AskRouteHeld = [pscustomobject]@{ Type = [string]$held.type; Plain = [string]$held.plain; Rota = $Rota; Task = $Task; Motivo = $Motivo; Shown = $false } }
 }
 # v3.68.2: o target.ps1 -Repair que falhou passa a ready a rota de ambiente que esperava por ele (waitsFor repair).
+# v3.70.0: o tipo que não vai direto (afterLadder) passa a esperar o degrau 1, não a ready — o reparo que falhou é do time.
 function Set-AskRouteRepairFailed([string]$Root, [string]$Why) {
     $p = Join-Path $Root '.team-project/.ask-route'
     if (-not (Test-Path -LiteralPath $p)) { return }
     try { $ar = Read-Text $p | ConvertFrom-Json } catch { return }
     if ([string]$ar.waitsFor -ne 'repair' -or -not $ar.PSObject.Properties['ready'] -or $ar.ready -ne $false) { return }
+    $ht = $null; if (Get-Command Get-ImpasseType -ErrorAction SilentlyContinue) { try { $ht = Get-ImpasseType (Get-ImpasseMatrix $Root) ([string]$ar.rota) } catch { } }
+    if ($ht -and [string]$ht.reachesStakeholder -in 'afterLadder', 'never') {
+        $ar.waitsFor = 'ladder'
+        $ar | Add-Member -NotePropertyName evidence -NotePropertyValue "o reparo do alvo falhou ($(Get-Date -Format 'yyyy-MM-dd HH:mm')): $Why" -Force
+        [System.IO.File]::WriteAllText($p, ($ar | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))
+        return
+    }
     $null = Set-AskRouteReady $Root "o reparo do alvo falhou ($(Get-Date -Format 'yyyy-MM-dd HH:mm')): $Why"
+}
+# v3.70.0 (porta única, R-A): o que o next imprime no lugar do formulário quando a rota ficou retida no degrau 1. $Header:
+# a PRÓXIMA AÇÃO original (o texto depois de "formulário ao stakeholder —" vira o motivo); $AsAction: imprime como PRÓXIMA
+# AÇÃO (senão, como acréscimo à ação que já saiu). Linhas, sem imprimir.
+function Get-HeldRouteLines($Held, [string]$Header = '', [switch]$AsAction) {
+    $why = ($Header -replace '^PRÓXIMA AÇÃO:\s*', '' -replace '^formulário ao stakeholder\s*[—-]?\s*', '').Trim()
+    if (-not $why) { $why = $Held.Motivo }
+    $plugin = '${CLAUDE_PLUGIN_ROOT}/scripts/checks'
+    $lead = if ($AsAction) { 'PRÓXIMA AÇÃO: degrau 1 — /arc question (instância nova)' } else { '  e também: degrau 1 — /arc question (instância nova)' }
+    $out = @("$lead — $($Held.Plain): $why. Não leve ao stakeholder: é do time (v3.70.0, porta única; o formulário espera o degrau)")
+    $out += "  $(if (Get-Command Get-AgentLine -ErrorAction SilentlyContinue) { Get-AgentLine 'architect' } else { 'Agent: team:architect' })"
+    $out += "  prompt: `"/arc question — degrau 1 (porta única, v3.70.0)$(if ($Held.Task) { " de $($Held.Task)" }): $($Held.Plain) — $why. As linhas de contexto que o run.ps1 next imprimiu com esta são o que iria ao stakeholder. Resolva no time, com os instrumentos do plugin: $plugin/target.ps1 -Target <alvo> -Repair, -Who ou -Kill (o dono parado da trava), $plugin/accept.ps1 -Task <ID> -Resume ou o verify pelo operator (comando longo), o diagnóstico em .team-project/operator/, $plugin/mark.ps1 para a Task. Consulte o PO (/po) se a decisão for de produto. Resolvido → run.ps1 next. Só o que nenhum papel do time pode fazer sobe: ação física ou fora da máquina, chave do guards.json do stakeholder, risco que só ele aceita — aí rode $plugin/impasse.ps1 ladder -Summary `"<o que vocês tentaram e por que não fecha>`" -Type external-action|configuration|accepted-risk -Detail `"<o que só ele faz, ou o que muda para o usuário>`" e o formulário sai. Volte em até 10 linhas.`""
+    return $out
+}
+# v3.70.0 (porta única): a linha que o next ia imprimir, já com a rota retida aplicada — a primeira linha depois da rota vira
+# o disparo do Arquiteto (a PRÓXIMA AÇÃO é trocada; se a ação já saiu, o disparo entra como acréscimo) e as linhas seguintes
+# que falam em stakeholder ou formulário viram contexto para ele. $LastAction: a PRÓXIMA AÇÃO já impressa ('' se nenhuma).
+# Linhas a imprimir, na ordem. O Out do run.ps1 (e o dos testes) passa por aqui.
+function Convert-RunOutLine([string]$s, [string]$LastAction = '') {
+    $h = $script:AskRouteHeld
+    if (-not $h) { return @($s) }
+    if (-not $h.Shown) {
+        $h.Shown = $true
+        $isAct = $s.StartsWith('PRÓXIMA AÇÃO:')
+        $lines = @(Get-HeldRouteLines $h $(if ($isAct) { $s } else { '' }) -AsAction:($isAct -or -not $LastAction))
+        if ($isAct -or -not $s) { return $lines }
+        return @($lines + $s)
+    }
+    if (-not $s.StartsWith('PARA O STAKEHOLDER:') -and -not $s.StartsWith('PRÓXIMA AÇÃO:') -and $s -notmatch '^\s*(Agent:|prompt:|e também: degrau 1|sem formulário ainda)' -and $s -match '(?i)stakeholder|formulário') { return @("  contexto para o Arquiteto (não pergunte): $($s.Trim())") }
+    return @($s)
+}
+# v3.70.0: a fala ao stakeholder com a rota retida — o time resolve; $null sem rota retida.
+function Get-HeldSayText {
+    if (-not $script:AskRouteHeld) { return $null }
+    return 'Apareceu um problema técnico. O arquiteto do time vai resolver; você só será chamado se sobrar algo que só você pode fazer.'
 }
 # v3.68.2: a .ask-route lida como objeto; $null sem rota ou com o arquivo ilegível.
 function Get-AskRoute([string]$Root) {

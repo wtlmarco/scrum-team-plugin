@@ -252,9 +252,12 @@ try {
             $ver = Get-PluginVersion
             $mkC = "causa $($bc.Cause)$(if ($ver) { " · v$ver" })"
             $own = Get-ImpasseOwnerName $bc.Owner
-            $deg = switch ($bc.Reaches) { 'direct' { "escalado ao stakeholder em $day" } 'afterLadder' { "par PO+Arquiteto desde $day" } default { "$own desde $day" } }
+            # v3.70.0 (porta única): a causa técnica (tipo só de script, afterLadder) vai ao Arquiteto no degrau 1, não ao stakeholder
+            $techB = $bc.Reaches -eq 'afterLadder' -and $bc.Type -and $bc.Type.scriptOnly
+            $deg = if ($techB) { "Arquiteto (degrau 1) desde $day" } else { switch ($bc.Reaches) { 'direct' { "escalado ao stakeholder em $day" } 'afterLadder' { "par PO+Arquiteto desde $day" } default { "$own desde $day" } } }
             $quem = if ($startSt) { 'stakeholder (estado de partida do app: baseline ou cenário) — reabre com mark.ps1 -To qa' }
                 elseif ($tpTag) { 'stakeholder (ambiente) — o run.ps1 next reabre quando o alvo responder' }
+                elseif ($techB) { "Arquiteto (degrau 1, $($bc.Label)) — reparo fora do repositório: mark.ps1 -To build -Reopen resume; decisão que muda o plano: -Reopen replan -Decision `"…`"; ao stakeholder só a ação externa (v3.70.0)" }
                 elseif ($bc.Reaches -eq 'direct') { "stakeholder ($($bc.Label)) — reparo fora do repositório: mark.ps1 -To build -Reopen resume; decisão que muda o plano: -Reopen replan -Decision `"…`" (Arquiteto antes do dev)" }
                 elseif ($bc.Reaches -eq 'afterLadder') { 'PO + Arquiteto' }
                 else { "$own ($($bc.Label)) — o run.ps1 next o aciona; não sobe ao stakeholder" }

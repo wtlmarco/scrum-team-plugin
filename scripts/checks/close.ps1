@@ -555,7 +555,7 @@ try {
             $id = Find-Col $t 'Degrau'
             foreach ($row in $t.Rows) {
                 if ((Clean-Cell $row[0]) -match '^\d+$' -and -not ($row -join '' -match '<')) {
-                    if ((Get-Cell $row $id) -notmatch '(?i)par PO\s*\+\s*Arquiteto|escalado ao stakeholder|estrat[ée]gico') { $r25 += "bloqueio $($row[0]) sem degrau nomeado" }
+                    if ((Get-Cell $row $id) -notmatch '(?i)par PO\s*\+\s*Arquiteto|escalado ao stakeholder|estrat[ée]gico|degrau 1') { $r25 += "bloqueio $($row[0]) sem degrau nomeado" }
                 }
             }
         }

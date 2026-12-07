@@ -24,11 +24,11 @@
 | `stakeholder-request` | `stakeholder` | `direct` | `quote` | não | — | "apresente em formulário e eu escolho" — a frase dele, citada |
 | `blocked` | `stakeholder` | `afterLadder` | `ladder` | não | `bloqueio` | bloqueio que o par PO + Arquiteto não fechou (R25, degrau 2) |
 | `product-gap` | `stakeholder` | `afterLadder` | `ladder` | não | `gap-produto` | o PO subiu o que muda para o usuário |
-| `environment` | `stakeholder` | `direct` | `none` | sim | `ambiente` | o reparo do ambiente não resolveu |
-| `environment-repeated` | `stakeholder` | `direct` | `none` | sim | `ambiente-repetido` | ambiente diagnosticado pela 2ª vez |
-| `stalled` | `stakeholder` | `direct` | `none` | sim | `travamento` | a mesma etapa travou de novo |
-| `no-progress` | `stakeholder` | `direct` | `none` | sim | `sem-avanco` | o portão não avança |
-| `target-flapping` | `stakeholder` | `direct` | `none` | sim | `vaivem-alvo` | o aparelho cai e volta sem parar (a massa que falhou com o alvo de pé não é vaivém: §6, FERRAMENTA DO PROJETO) |
+| `environment` | `stakeholder` | `afterLadder` | `none` | sim | `ambiente` | o reparo do ambiente não resolveu |
+| `environment-repeated` | `stakeholder` | `afterLadder` | `none` | sim | `ambiente-repetido` | ambiente diagnosticado pela 2ª vez |
+| `stalled` | `stakeholder` | `afterLadder` | `none` | sim | `travamento` | a mesma etapa travou de novo |
+| `no-progress` | `stakeholder` | `afterLadder` | `none` | sim | `sem-avanco` | o portão não avança |
+| `target-flapping` | `stakeholder` | `afterLadder` | `none` | sim | `vaivem-alvo` | o aparelho cai e volta sem parar (a massa que falhou com o alvo de pé não é vaivém: §6, FERRAMENTA DO PROJETO) |
 | `starting-state` | `stakeholder` | `direct` | `none` | sim | `estado-de-partida` | a prova no aparelho não tem como começar e não há política |
 | `target-configuration` | `stakeholder` | `direct` | `none` | sim | `configuracao-do-alvo` | APK sem depuração, `cdp.pageUrl` que não casa |
 | `commands` | `stakeholder` | `direct` | `none` | sim | `comandos` | comando do plano que a G14 não libera (formulário único) |
@@ -109,6 +109,22 @@ A rota que o `run.ps1` e o `gate.ps1` gravam passa pela matriz como as outras: o
 **O degrau 1 não sobe causa do time.** Quando as Tasks da rota têm causa cujo tipo é `never` (`technical`, `proof` ou `plugin-failure`), o `ladder` só passa a rota a `ready` com `-Type` de um tipo que sobe, normalmente `accepted-risk` (conviver sem a prova), e o `-Detail` do que muda para o usuário. Sem isso, a causa fica com o dono dela, e a falha do plugin vai a `note.md`. No garden (S8, T-104), o par concluiu "decisão do PO/stakeholder" para uma falha do executor de toque, que o plugin já tinha corrigido.
 
 **A trilha diz o que houve.** A rota apagada fecha os impasses do run como "respondido" só se a pendência da §7 foi resolvida. Senão, fecha como "superado: <o que mudou>".
+
+**Porta única (v3.70.0).** O `Set-AskRoute` (`lib.ps1`) é o único que grava a `.ask-route`; a C3 reprova a entrega que a grave em outro lugar. A regra fica nele, não em cada ponto do `run.ps1` e do `gate.ps1`:
+- **Tipo `afterLadder` ou `never` sem `waitsFor`:** a rota grava em espera do degrau 1 (`ladder`).
+- **Saída do `next`:** a primeira linha depois da rota vira o disparo do Arquiteto, no lugar do formulário. As linhas seguintes viram contexto para ele.
+- **Fala:** a linha PARA O STAKEHOLDER diz que o time está resolvendo.
+
+**Os tipos técnicos do run sobem só pelo degrau.** São `environment`, `environment-repeated`, `stalled`, `no-progress` e `target-flapping`. O `ladder` deles exige `-Type` de um tipo da lista, com o `-Detail`:
+- `external-action`: ação física ou fora da máquina;
+- `configuration`: chave do stakeholder;
+- `accepted-risk`: conviver sem a prova.
+
+O reparo que falhou (`waitsFor: repair`) também passa ao degrau, não ao formulário.
+
+**Origem.** No garden (S7–S8), 32 de 55 subidas eram desses tipos. A v3.68.2 já tinha a matriz, mas os 36 pontos que gravavam a rota não passavam por ela.
+
+**Continuam diretos** (decisão do stakeholder, 06/12/2026): `configuration`, `target-configuration`, `starting-state` (a política do `guards.json`), `commands` (o que a G14 não libera), `external-action`, `plugin-update` e os de produto e aprovação.
 
 ## 2. Declarar o impasse — `impasse.ps1`
 

@@ -1,4 +1,4 @@
-# Changelog do Processo
+﻿# Changelog do Processo
 
 > **DOCUMENTO VIVO** · **Dono:** SM · Alimentado por `/review`
 > Modelo da entrada: [`../templates/process-change.md`](../templates/process-change.md)
@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.67`](process-changelog-archive.md) | Uma entrada só para o que o stakeholder pede: o `/po analyze` grava a análise e cria as Histórias, a evolução vai direto ao sprint, a mudança estrutural passa pelo ② e o SDD muda na Task do SDD (SM + PO + Arquiteto + UX + QA) — 27/11/2026 |
 | [`v3.66`](process-changelog-archive.md) | A matriz de impasses: quem trava declara, a matriz diz quem resolve, e ao stakeholder só sobe o que é dele (SM + PO + Arquiteto + UX + QA) — 23/11/2026 |
 | [`v3.65`](process-changelog-archive.md) | Revisão geral: uma fonte por regra, o plano grande com precedência escrita e o normativo sem história (SM + Arquiteto + Dev) — 19/11/2026 |
 | [`v3.64`](process-changelog-archive.md) | A evidência que o script já sabe, o cartão que só diz o que o plano diz, a árvore e a máquina com dono e o portão que não duplica correção (SM + Arquiteto + Dev + QA) — 18/11/2026 |
@@ -105,6 +106,33 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 | [`v1.2`](process-changelog-archive.md) | Evolução do processo distribuída por papel — 02/09/2026 |
 | [`v1.1`](process-changelog-archive.md) | Comando de evolução do processo — 02/09/2026 · *(substituída pela v1.2)* |
 | [`v1.0`](process-changelog-archive.md) | Linha de base do time — 01–02/09/2026 |
+
+---
+
+## v3.70 — O portão por regras, não por casos: uma porta só ao stakeholder, o técnico fica com o time e o desconhecido também (SM + Arquiteto) — 06/12/2026
+
+**Instrução:** (stakeholder, 06/12/2026) "o que me incomoda são diversos problemas que não acabam"; "isso está tornando o plugin uma colcha de retalho ou um modelo mais maduro?"; "concordo com a abordagem, pode prosseguir"; decisões em formulário (D1 perguntar sempre na atualização do plugin; D2 nenhum recurso novo até a v3.70.3 no garden; D3 ação física ou externa continua com ele); "segue com a v3.70.0". Plano em `melhorias/plano-v3.70.0-portao-por-regras.md` (quatro entregas; esta é a v3.70.0).
+**Classificação:** instrumento (`lib.ps1` `Set-AskRoute`, `Set-AskRouteRepairFailed`, `Convert-RunOutLine`, `Get-HeldSayText`; `run.ps1` `Out` e `Say`; `impasse.ps1 ladder`; `release.ps1`, regra **porta**) · regra (`impasse-matrix.md` §1 e §1d; `hooks/impasses.json`).
+
+| Onde | O que muda |
+|---|---|
+| `impasse-matrix.md` §1 · `impasses.json` | `environment`, `environment-repeated`, `stalled`, `no-progress` e `target-flapping` passam de `direct` a `afterLadder`. |
+| `Set-AskRoute` (R-A, porta única) | O tipo `afterLadder` ou `never` sem `waitsFor` grava em espera do degrau 1. Exceção: `-Evidence` em tipo que não é só de script, porque o degrau já passou. |
+| `Set-AskRoute` (R-D) | A rota que a matriz não conhece também grava em espera: o estado que nenhuma regra cobre é do time. |
+| `Out` e `Say` do `run.ps1` | Com a rota retida, a PRÓXIMA AÇÃO "formulário ao stakeholder" vira o disparo do Arquiteto, com o prompt dos instrumentos. As linhas com "stakeholder" ou "formulário" viram contexto para ele. A fala diz que o time resolve. |
+| `Set-AskRouteRepairFailed` | O reparo que falhou passa a rota técnica ao degrau 1, não ao formulário. |
+| `impasse.ps1 ladder` | A rota técnica só sobe com `-Type external-action`, `configuration` ou `accepted-risk` e o `-Detail` do que só o stakeholder faz. |
+| C3, regra **porta** | Gravar a `.ask-route` fora do `Set-AskRoute` reprova a entrega. A linha do gancho que só anota o uso leva `# porta-única:`. |
+
+**Por quê:**
+- No garden (S7–S8), 32 de 55 subidas ao stakeholder eram de tipos técnicos, e 30% do run-log repetia a mesma ação.
+- A v3.68.2 já tinha a matriz, mas não uma porta: 36 pontos gravavam a rota e cada ramo novo fez o mesmo.
+- No portão do S8 (06/12), três perguntas seguidas eram do time.
+- Agora a regra mora num lugar e a C3 a garante.
+
+**Projeto antigo:** nada a fazer. A rota técnica que já estava gravada continua como está, e a próxima passa pelo degrau.
+
+**Evidência (R19):** `run-all-tests.ps1 -Full` → 1529 casos, 1 falha intermitente (paridade do CDP, 8/0 na repetição) · `-Only 'v3\.70'` → ver a entrega no `CHANGELOG.md`.
 
 ---
 
@@ -212,118 +240,5 @@ No S8 do garden, a T-108, a T-111 e a T-122 pararam como "problema no ambiente d
 
 **Instrução:** (stakeholder, 05/12/2026) "Esse tipo de falha não é tratada o impasse para saber para onde deveria ser encaminhado?", depois "precisa identificar outros furos que podem não passar no impasse" e "implemente e destrave o garden". Plano em `melhorias/plano-v3.68.2-impasse-pela-causa.md`. **Classificação:** processo (`impasse-matrix.md` §1c causas do bloqueio e §1d rota em espera; `sprint-run.md`, Bloqueio com `-Cause`) e instrumento (`mark.ps1 -Cause`; `gate.ps1` pela causa; `impasse.ps1 ladder`; `.ask-route` com `ready`/`waitsFor`; G24 no `pre-tool.ps1`; C3 no `release.ps1`).
 **Por quê:** no portão do S8 do garden, seis Tasks em 🔴 viraram uma pergunta de "ambiente" ao stakeholder, mas as causas eram do time (teto de tempo, passo do executor, falha do plugin já corrigida). A causa agora é campo do bloqueio e decide o dono. O que é do time vai ao dono e, sem solução, ao degrau 1; só a causa do stakeholder abre o formulário. A rota que espera o reparo, o degrau 1 ou o PO não passa pela G24. A trilha distingue "respondido" de "superado", a pendência da rota vence quando as Tasks saem de 🔴, e a Task parada numa versão anterior do plugin é retomada uma vez.
-
-## v3.67 — Uma entrada só para o que o stakeholder pede: o `/po analyze` grava a análise e cria as Histórias, a evolução vai direto ao sprint, a mudança estrutural passa pelo ② e o SDD muda na Task do SDD (SM + PO + Arquiteto + UX + QA) — 27/11/2026
-
-**Instrução:** (stakeholder, 27/11/2026) "vamos unificar o /po note no /po analyze; o /sm sdd passa a existir somente após o brainstorm e a parte de prepare pega os itens do product backlog para iniciar um novo sprint; importante é que na plan tenha a task de atualizar o sdd". Depois: o `/po bug` também sai; mudança estrutural passa pelo ② técnico, num documento próprio (não ADR); capacidade nova num sistema que já existe vai pelo analyze, sem brainstorm. Plano em `melhorias/plano-v3.67.0-entrada-unica-analyze.md`.
-**Classificação:** regra (R15 reescrita; R12 com a Task do SDD) · formato de documento (análise gravada, índice de pedidos, Delta técnico, Trilha `sdd`) · instrumento (`run.ps1` fila, pré-condição, consolidação e `revert-docs`; `close.ps1` Trilha `sdd`; regra 37 do `plan.ps1`; G20 e G21) · propriedade de artefato (`demand-log.md`, `analysis/`, `architect/deltas/`).
-
-### O que mudou
-| Documento | Seção | Mudança |
-|---|---|---|
-| `commands/po.md` · `agents/product-owner.md` · `roles/product-owner/README.md` · `skills.md` §8 | modos | `/po note` e `/po bug` saem. `/po analyze [<pedido>]` é a entrada única: texto avulso ou a fila do `note.md`; um A-ID por pedido (item misto vira dois); classificação evolução · capacidade nova · defeito · ajuste · mudança em História do sprint · dúvida · negado; a triagem de defeito e ajuste segue o `fix-run.md` §Triagem |
-| `templates/functional-analysis.md` · `templates/demand-log.md` (novo) · `templates/note.md` · `product-backlog.md` · `user-story.md` · `requirement.md` | | A análise aprovada vai a `product-owner/analysis/A-<nnn>-<slug>.md` (o que muda no SDD, requisito proposto, Histórias geradas, jornada); todo A-ID ganha linha no índice; a História cita `A-<nnn>` na Origem; o `note.md` aceita pedido além de sintoma, e o item `[plugin]` fica para o `/review`; a tabela "Requisitos em elaboração" sai do backlog |
-| `process/working-rules.md` R15 · `workflow-sdd.md` · `workflow-ritos.md` §5b · `workflow.md` · `sm-modes.md` | | Brainstorm e `/sm sdd` só para produto sem SDD; o caso B do `sdd` sai. Num sistema existente, todo pedido vai por `/po analyze` ao `prepare`; a aprovação funcional da evolução é o ③; o que o brief deixa fora da primeira fatia vira A-ID |
-| `process/workflow-sprint.md` · `workflow.md` §3a · `roles/architect/*` · `templates/technical-delta.md` (novo) · `technical-decision.md` | prepare 1, 5, 6, 7 · DoR-a | Entram as Histórias com Origem `A-<nnn>`; a varredura técnica é obrigatória para elas, com a coluna "Estrutural?"; estrutural (`03`/`04`/`05`) pede o **Delta técnico** `architect/deltas/A-<nnn>.md`, aprovado no **②** no passo 7 (tabela "Portão ②", registro único); a área nova da análise vale na regra do sprint 0 |
-| `workflow-sprint.md` Planning 4 · `sprint-run.md` · R12 · `templates/sprint-backlog.md` · `docs-consolidation.md` · `breakdown.md` | Task do SDD | A História de evolução que muda o SDD ganha a **Task do SDD** (Trilha `sdd`, dono PO + Arquiteto, depende das outras), executada pela consolidação dos documentos vivos depois do portão do QA: o Arquiteto aplica o delta, o PO o funcional, cada linha cita a Task; o `run.ps1` a fecha depois do commit. A Review que rejeita a História roda `run.ps1 revert-docs` |
-| `scripts/checks/{run,lib,close,plan,gate,impasse}.ps1` · `hooks/{stop,prompt-submit}.ps1` | | Fila sem a Task `sdd` e pré-condição dela; consolidação com a análise e o delta no prompt e o fechamento da Task; `revert-docs`; `close.ps1` pela consolidação; regra 37 (migration ou `structural.paths` sem o ② reprova); G20 não conta a Task `sdd`; G21 com `/po analyze` (a fila); marcador `[plugin]` |
-| `roles/user-experience/README.md` | `/ux journey` | O mapa da jornada inteira da capacidade nova, pedido pelo PO no analyze, sem protótipo e sem portão |
-| `rituals/team-update.md` 7s · `team-init.md` · manifesto · `artifact-ownership.md` · `README.md` · `how-to.md` | | O índice de pedidos nasce no `init` e no `update`; o caso B aberto vira pendência para o PO converter; as três pastas novas com dono |
-
-### Por quê
-O pedido do stakeholder entrava por três modos que se sobrepunham, e o caminho até o sprint tinha três falhas:
-- a decisão do analyze não ficava gravada, e o `sdd` caso B a lia do disco em sessão limpa;
-- mudança de escopo achada no `note.md` saía da fila e não chegava a lugar nenhum;
-- toda evolução pagava uma sessão de `sdd` com o ① e o ②, e depois o ③ de novo: dois protótipos para a mesma mudança.
-
-Agora cada pedido tem um A-ID num índice, a evolução comum vai do analyze ao `prepare`, o ② só aparece quando ela mexe em dados, API ou arquitetura, e o SDD muda depois do QA, pela consolidação que já existia.
-
-### Quem passa a ser cobrado de forma diferente
-| Papel | O que muda para ele |
-|---|---|
-| PO | Grava a análise e cria as Histórias no analyze; mantém o `demand-log.md`; aplica o funcional na consolidação; reverte o seu na História rejeitada |
-| Arquiteto | Varredura obrigatória na evolução, com o Delta técnico quando estrutural; aplica o delta na consolidação; o `plan.ps1` reprova o plano estrutural sem o ② |
-| UX | Mapa da jornada inteira na capacidade nova; sem protótipo funcional na evolução |
-| SM | Confere a Task do SDD na Planning (o run para sem ela) e a área nova da análise no `prepare` |
-
-### Como saberemos que funcionou
-- Nenhum pedido sai do `note.md` sem A-ID no `demand-log.md`.
-- Nenhuma evolução passa pelo `/sm sdd`; a evolução não estrutural chega à Review com uma aprovação só (③).
-- Nenhuma História de evolução fecha a Review com o SDD desatualizado (Task do SDD ✅ ou pendência no formulário da Review).
-
-### Pendente do stakeholder
-Nada. A v3.67.0 não entra na virada do benchmark (`melhorias/plano-virada.md`, 3.66.2) sem decisão sua.
-
-### Addenda v3.67.1 e v3.67.2 — relocados, íntegros, para [`process-changelog-archive.md`](process-changelog-archive.md) (R17: o bloco v3.67 chegou à barreira) — 02/12/2026
-
-### Addendum v3.67.12 — o run por um caminho só: o `next` é a fonte do que a sessão faz (SM) — 03/12/2026
-
-**Instrução:** (stakeholder, 03/12/2026) "Pq o garden S8 iniciou sem a criação da branch de trabalho e construindo sobre develop?"; depois, "não seria melhor um caminho único melhor organizado e otimizado?" e "pode começar". Plano em `melhorias/plano-v3.67.12-run-caminho-unico.md`. **Classificação:** instrumento (`run.ps1`, `git-flow.ps1`, `lib.ps1`, `hooks/common.ps1`, `stop.ps1`, `session-start.ps1`, `dom-probe.js`) e processo (`sprint-run.md`, `fix-run.md`, `commands/sm.md`, `sm-modes.md`; `sprint-run-session.md` sai).
-**Por quê:** a v3.66.2 abriu o run pelo cartão da sessão, e o cartão não dizia para gravar o `.active-run` (só o roteiro dizia). No garden, o fim do S7 e o S8 inteiro rodaram sem marcador: 25 commits na `develop`, sem a `feat/sprint-8`, sem G14, G19, G20 e G22. Agora passo obrigatório da sessão é ação do script: o `next` confere a aprovação do pacote, grava o marcador, abre a branch e apaga o marcador no fim da fila; o `git-flow.ps1` faz o mesmo no fix. As regras do laço saem do `next` uma vez por sessão (`run-loop.txt`), e a citação do roteiro vem com o caminho e as linhas. No mesmo caso, a T-104 parou porque o executor de teste tocava duas vezes o `ion-button type="submit"`: ele guardava só o último clique.
-### Addendum v3.67.11 — a Task sem ficha ganha a ficha antes do plano (SM + Arquiteto) — 02/12/2026
-
-**Instrução:** (stakeholder, 02/12/2026) "Mas explique melhor o que eram as fichas e por qual motivo sumiram no S8?"; depois, "sim crie a próxima fix a partir de develop". **Classificação:** instrumento (`run.ps1`) e processo (Planning passo 4, regra 25).
-**Por quê:** no S8 do garden, a quebra veio sem ficha (o pedido da sessão não citou o modelo; "fichas de S7 mantidas" por referência), e o `next` caiu calado no plano por História: 19 planos em duas instâncias do Opus, ~US$ 38, contra ~US$ 1,3 por plano pela ficha no S7. Agora o `next` pede antes as fichas que faltam, numa instância curta; o lote só segue se o Arquiteto voltar sem elas, com a linha no `run-log.md`.
-
-### Addendum v3.67.10 — a falha do script do projeto vai ao Arquiteto, não ao stakeholder (SM) — 02/12/2026
-
-**Instrução:** (stakeholder, 02/12/2026) "Pq um erro operacional do time subiu pra mim? Não haveria como o Arquiteto resolver?"; depois, "Sim" à correção. **Classificação:** instrumento (`accept.ps1`, `run.ps1`, `lib.ps1`, `verify.ps1`, `mark.ps1`; matriz §6).
-**Por quê:** no S8 do garden, a massa de dados da T-119 falhou porque o `capturar.mjs` fixava a porta 9222, presa por um Chrome do Karma órfão. O emulador estava na tela inicial. Toda falha de massa era ambiente: o reparo reiniciou um emulador sadio, o diagnóstico só tinha AMBIENTE × PROVA, e o vaivém levou ao stakeholder "deixar bloqueado?". Agora a massa com exit diferente de 4 e o alvo de pé é FERRAMENTA DO PROJETO: vai ao Arquiteto, sem reparo, sem queda e sem formulário.
-
-### Addendum v3.67.9 — a espera depois da suspensão (SM) — 01/12/2026
-
-**Instrução:** (stakeholder, 01/12/2026) "sim, junta as quatro na v3.67.9". **Classificação:** instrumento.
-**Por quê:** no garden, a sonda disse "há 48 min" com 38 de suspensão; a sessão deu o teto de 40 min por vencido. O watcher passou 105 min sem o teto de 60: ia a segundo plano aos 180 s e voltava com a idade zerada no registro.
-
-### Addendum v3.67.8 — o APK velho na prova da Task: gerar e repetir, sem o stakeholder (SM) — 01/12/2026
-
-**Instrução:** (stakeholder, 01/12/2026) "sim, implemente a v3.67.8". **Classificação:** instrumento (`run.ps1`, `lib.ps1`, `accept.ps1`, `gate.ps1`; `guards.json` → `targets.android.build`).
-**Por quê:** no S8 do garden, o accept da T-119 recusou o APK de antes da mudança. A frase "Não é falha de ambiente" casava com a palavra ambiente: a recusa foi à rota de ambiente e, igual pela 2ª vez, ao stakeholder. Agora o operator gera o APK e repete o accept; recusado igual de novo, o Arquiteto. O cartão do dev manda gerar o APK antes do accept.
-
-### Addendum v3.67.7 — a suíte que para de contar é encerrada e repetida uma vez (SM) — 30/11/2026
-
-**Instrução:** (stakeholder, 30/11/2026) "faz a v3.67.7 com a contagem de progresso". **Classificação:** instrumento (`verify.ps1`, `lib.ps1`; `guards.json` → `verify.progress`).
-**Por quê:** no S8 do garden, a suíte parou no teste 3 de 3296 três vezes, 40 min cada até o teto, e cada uma voltou como ambiente; a sonda dizia "vivo" pela CPU do navegador. Junto: o `Get-DeviceKey` só chama o `adb devices` com um servidor do adb vivo (o servidor que ele subia herdava o pipe e prendia quem lia, e a suíte de checagem parou assim); e as suítes do plugin, chamadas sem o `run-all-tests.ps1`, recusam (a conferência desta versão foi rodada pela suíte errada), com um `CLAUDE.md` no clone dizendo como testar.
-
-### Addendum v3.67.6 — o preparo espera o agente em voo, e a medição acha o item da rodada (SM) — 30/11/2026
-
-**Instrução:** (stakeholder, 30/11/2026) "faz a v3.67.6 com os itens 1 a 3". **Classificação:** instrumento · regra (`sprint-run.md` §Disparo e espera, item 4).
-**Por quê:** no S8 do garden, o `/clear` com o Arquiteto em voo levou a um segundo Arquiteto nos mesmos planos (21,5 mi), e a medição deixou 22,9 mi em "n/a".
-
-### Addendum v3.67.5 — a coluna Plano com o link na pasta e a dependência da Task dividida (SM) — 30/11/2026
-
-**Instrução:** (stakeholder, 30/11/2026) "aplica no quadro e implementa a v3.67.5". **Classificação:** instrumento · regra (`sprint-run.md` §Plano acima de 30 KB: reapontar a dependência na divisão).
-**Por quê:** no S8 do garden, o link `(plan/)` fez o `next` pedir de novo seis planos já escritos, e quem dependia da T-117 dividida ficaria bloqueado.
-
-### Addendum v3.67.4 — o "(teste)" do cenário é declarado pelo QA no `.scn` e levado ao quadro pelo `next`; o mesmo pedido de cenários não volta ao QA (SM + QA) — 30/11/2026
-
-**Instrução:** (stakeholder, 30/11/2026) "por qual motivo o time não se resolveu?" (o run do S8 do garden parado); depois, "faça a correção no plugin 3.67.4".
-**Classificação:** instrumento (`run.ps1 next`, `lib.ps1`, `plan.ps1`) · regra (a declaração `(teste)` do QA; a rota do pedido repetido e da massa que nenhuma Task cria).
-
-| Documento | Seção | Mudança |
-|---|---|---|
-| `roles/quality-assurance/README.md` | Preparo | `# teste: SC-… — <por quê>` no `.scn`; cada cenário sai como `scenario`, `# aguarda` ou `# teste:` |
-| `process/sprint-run.md` | Passo 1 | O `next` leva a declaração ao quadro e ao run-log; o pedido repetido vai ao Arquiteto (`raise -Type technical`) |
-| `process/impasse-matrix.md` | Situações | Massa de dados ou id que nenhuma Task cria → `technical`, Arquiteto |
-
-**Por quê:** no S8, o QA classificou 8 cenários da H-AA como teste num comentário do `.scn`, e a marca na coluna Cenários era passo à mão da sessão, que não o deu. O `next` pediu os mesmos cenários três vezes, e a sessão parou e perguntou ao stakeholder.
-### Addendum v3.67.3 — a pendência do stakeholder vai à §7 pelo script, a recusa da G3 diz como corrigir, e a margem do R7 lê a isenção do arquivo certo (SM) — 29/11/2026
-
-**Instrução:** (stakeholder, sessão do plugin, 29/11/2026) "verifique pq no garden usando o plugin aparece diversos erros PreToolUse:AskUserQuestion hook error"; com o diagnóstico, "faça 1, 2 e 3" (a recusa que aponta a linha fora da §7, o script que grava a pendência, e levar para a §7 as linhas do garden que estavam fora dela).
-**Classificação:** instrumento (G3; `pending.ps1`; G14; `close.ps1` R7 e R7-margem) · regra (R34: a forma de gravar a pendência; margem do R7: o alcance do `sem prova:`).
-
-| Documento | Seção | Mudança |
-|---|---|---|
-| `process/working-rules.md` | R34 | A pendência é gravada pelo `scripts/checks/pending.ps1 add`, dentro da §7; a recusa da G3 traz o comando, ou a seção onde a linha caiu e o `repair` |
-| `templates/stakeholder-question.md` | Antes de perguntar | `pending.ps1 add` antes do formulário e `resolve` depois da decisão; o `impasse.ps1 raise` segue gravando a do impasse que sobe |
-| `rituals/team-remote.md` | Verificação, passo 1 | O formulário de teste grava a pendência pelo script (`[<ID> · remoto · teste]`) |
-| `hooks/COVERAGE.md` · `hooks/pre-tool.ps1` · `scripts/checks/{pending,impasse-lib}.ps1` | G3 | A recusa diz o que fazer; o script grava, resolve e leva para dentro da §7 a linha que estava fora dela |
-| `process/working-rules.md` · `agents/developer.md` · `scripts/checks/{lib,close}.ps1` (stakeholder, sobre o `plugin-report.md` do S7: "inclua 1, 2, 3 e 5") | R4 · margem do R7 | O `sem prova:` isenta só o teste que a linha da §6 nomeia (sem arquivo, a Task inteira); o texto que cita o rótulo não isenta; linha `M<k>` sob a margem não é ajuste; a mensagem do R7 com verify dispensado e aceite "não roda" pede o bloco com `> comando` e cita a seção lida |
-| `hooks/pre-tool.ps1` (idem) | G14 | `$(` sem o `)` que fecha não derruba mais o hook; antes ele saía com exit 1 e o comando passava sem as guardas (72 vezes no garden, de 31/10 a 23/11) |
-| `hooks/pre-tool.ps1` · `hooks/COVERAGE.md` (stakeholder, formulário de 29/11: "incluir na versão atual") | todas as guardas do `PreToolUse` | A negação sai em JSON (`permissionDecision: "deny"`), não em exit 2: a tela deixa de mostrar a recusa como "hook error" |
-| `scripts/checks/{lib,kanban}.ps1` (idem: "seguir o mais novo") | quadro · Validação do sprint | Frente reprovada numa rodada mais velha que o último veredito ✅ ou ⚠️ aparece resolvida |
-| `process/workflow-sprint.md` passo 11 · `README.md` do SM · `artifact-ownership.md` · `scripts/checks/{lib,kanban}.ps1` (idem: "um script faz") | R25 · passo 11 da Planning | O `kanban.ps1 -Init` congela `stories/` (antes, "o PO copia", e a G8 negava a cópia à sessão do SM) |
-
-**Por quê:** no S7 do garden, a sessão escreveu a pendência à mão no fim do README, depois de `## Regras`. A G3 lê só a §7 e recusou o formulário três vezes com a linha já gravada; a extensão mostrava só "hook error", sem o motivo. Os itens 167 a 191, de 23/11, tinham caído no mesmo lugar. Na T-101, o `done` reprovou duas vezes a margem certa: a isenção era de outro arquivo e, na 2ª vez, a busca casou o rótulo no texto da decisão do Arquiteto (16,2M tokens na Task).
 
 ---

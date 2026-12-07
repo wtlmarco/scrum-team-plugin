@@ -69,7 +69,13 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $todoMk = [char]::ConvertFromUtf32(0x2B1C); $redMk = [char]::ConvertFromUtf32(0x1F534)
 $plugin = '${CLAUDE_PLUGIN_ROOT}/scripts/checks'
 
-function Out([string]$s) { if ($s.StartsWith('PRÓXIMA AÇÃO:')) { $script:LastAction = $s.Substring(13).Trim() }; [Console]::Out.WriteLine($s) }
+function Out([string]$s) {
+    # v3.70.0 (porta única, R-A): com a rota retida no degrau 1 (Set-AskRoute), a linha passa pelo Convert-RunOutLine (lib.ps1),
+    # que troca o formulário pelo disparo do Arquiteto e põe o resto como contexto para ele.
+    foreach ($l in @(Convert-RunOutLine $s $script:LastAction)) {
+        if ($l.StartsWith('PRÓXIMA AÇÃO:')) { $script:LastAction = $l.Substring(13).Trim() }; [Console]::Out.WriteLine($l)
+    }
+}
 $script:InNext = $false; $script:LastAction = ''
 
 # v3.59.0 (pedido do stakeholder, 14/11/2026: frases simples e diretas, sem termo técnico): cada PRÓXIMA AÇÃO do next vem
@@ -90,6 +96,16 @@ function Get-RunStory([string]$Story) {
     return $Story
 }
 function Say([string]$Text) {
+    # v3.70.0 (porta única): a rota retida no degrau 1 não pede nada ao stakeholder — a fala diz que o time está resolvendo; o
+    # texto original fica na .ask-route (plain) para o formulário, se o degrau 1 concluir que só ele pode fazer o que resta.
+    $heldSay = Get-HeldSayText
+    if ($heldSay) {
+        if (-not $script:AskRouteHeld.Shown) { Out '' }   # a rota retida sem linha antes: o disparo do Arquiteto sai aqui
+        if ($script:AskRouteNew) { Add-AskRoutePlain $Text }
+        Out "PARA O STAKEHOLDER: $($script:RunNews)$heldSay"; $script:RunNews = ''
+        Out "  $(Get-AskFormLine)"
+        return
+    }
     Out "PARA O STAKEHOLDER: $($script:RunNews)$Text"; $script:RunNews = ''
     # v3.65.11: a rota ao stakeholder desta chamada leva este texto — o formulário parte dele (stakeholder-question.md).
     # v3.68.1: e grava a pendência na §7 (R34) — a linha do formulário já traz o prefixo e o formato que a G3 confere.
@@ -1174,8 +1190,8 @@ try {
         $preq = Invoke-RunPrereqs $Root
         if (-not $preq.Ok) {
             Set-AskRoute $Root 'ambiente' $T.Id $preq.Fail
-            Add-RunLog $S $n $T.Id "pré-requisito fora do ar → stakeholder (o start declarado não resolveu)" $preq.Fail 'guards.json → run.prereqs'
-            [Console]::Error.WriteLine("run start: FALHA DE AMBIENTE — $($preq.Fail). O dev não começa. Executor: devolva à sessão `"$($T.Id) 🔴 ambiente: $($preq.Fail)`"; a sessão leva ao stakeholder num formulário (a rota está gravada) e, resolvido, run.ps1 start de novo.")
+            Add-RunLog $S $n $T.Id "pré-requisito fora do ar → Arquiteto (degrau 1; o start declarado não resolveu — v3.70.0)" $preq.Fail 'guards.json → run.prereqs'
+            [Console]::Error.WriteLine("run start: FALHA DE AMBIENTE — $($preq.Fail). O dev não começa. Executor: devolva à sessão `"$($T.Id) 🔴 ambiente: $($preq.Fail)`"; a sessão leva ao Arquiteto (degrau 1, v3.70.0: o ambiente é do time; o stakeholder só se sobrar ação que só ele faz; a rota está gravada em espera) e, resolvido, run.ps1 start de novo.")
             exit 2
         }
         $preqNote = $preq.Lines
