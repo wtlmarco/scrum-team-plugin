@@ -66,9 +66,9 @@ O que a ferramenta não mede, com `arquivo:linha` e a seção de `standards/` qu
 
 ## Achados
 
-| ID | Task | Achado | Onde | Cause | Owner | State |
-|---|---|---|---|---|---|---|
-| S<n>-F1 | T-<nnn> | <o que está errado e o que o standard, a tela ou o critério pede> | `arquivo:linha` ou a captura | code · design · scenario · screen · requirement · environment · executor | dev · Arquiteto · QA · UX · PO · operator | open |
+| ID | Task | Achado | Onde | Cause | Owner | State | Fecha com |
+|---|---|---|---|---|---|---|---|
+| S<n>-F1 | T-<nnn> | <o que está errado e o que o standard, a tela ou o critério pede> | `arquivo:linha` ou a captura | code · design · scenario · screen · requirement · environment · executor | dev · Arquiteto · QA · UX · PO · operator | open | <o comando ou a prova que fecha; `—` se é a Task do dono> |
 
 *(A consolidação dos documentos vivos (R12) é do Arquiteto, depois do veredito ✅, em `.team-project/sprints/<n>/docs-consolidation.md` — A5.)*
 
@@ -76,14 +76,23 @@ O que a ferramenta não mede, com `arquivo:linha` e a seção de `standards/` qu
 
 ## Rodada 2
 
-| ID | Task | Achado | Onde | Cause | Owner | State | Evidência |
-|---|---|---|---|---|---|---|---|
-| S<n>-F1 | <T-ID> | <o achado> | <arquivo:linha ou tela> | code · design · scenario · screen · requirement · environment · executor | <dono> | fixed · open · debt · wontfix | <o que mudou e onde está a prova> |
+| ID | Task | Achado | Onde | Cause | Owner | State | Fecha com | Evidência |
+|---|---|---|---|---|---|---|---|---|
+| S<n>-F1 | <T-ID> | <o achado> | <arquivo:linha ou tela> | code · design · scenario · screen · requirement · environment · executor | <dono> | fixed · open · debt · wontfix | <o comando ou a prova que fecha> | <o que mudou e onde está a prova> |
 
 *(v3.64.0: a tabela da rodada é a mesma dos achados — a causa na coluna Cause, nunca dentro do ID; o `run.ps1 next` só lê achado com `S<n>-F<k>` no ID e a causa na coluna. `validation.md` anterior à v3.63.0, sem a coluna Cause: reescreva aqui cada achado antigo ainda aberto, com ID novo e uma causa.)*
 
 **Veredito (rodada 2):** ✅ | ⚠️ | ❌ — <aaaa-mm-dd hh:mm>
 ```
+
+## Fecha com (v3.70.2)
+
+Em cada achado `environment`, escreva na coluna **Fecha com** o comando ou a prova que o fecha. O `run.ps1 next` roteia pela coluna, sem adivinhar pelo texto do achado:
+- `quality.ps1 -Id S<n>` (ou `quality.ps1 -Baseline -Init` antes): a régua ou a medição de qualidade. O operator mede, sem reparar o alvo.
+- `accept.ps1 -Task S<n> -Resume` ou `target.ps1 -Target <alvo> -Repair`: o alvo ou o aceite. O operator repara e repete.
+- Outro comando (seed, migração, script do projeto): o operator roda o que a coluna diz.
+
+Nos achados de outras causas, a coluna é opcional (`—`): quem fecha é a Task ou o dono da causa. Sem a coluna (formato anterior), o `next` segue pelo texto do achado até a v3.70.3.
 
 ## A causa decide o dono (v3.63.0)
 
