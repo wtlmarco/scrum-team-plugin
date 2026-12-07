@@ -1763,25 +1763,8 @@ function Test-TargetLockOwnerProcess($Lock, [string]$Root = '') {
     # Enter-TargetLock (código do plugin) neste processo — é do plugin, rode ele num shell próprio ou no do agente.
     if ($hasCreated -and $Root -and $Lock.PSObject.Properties['run'] -and $Lock.run) { $rr = Get-RunRecord $Root ([string]$Lock.run); if ($rr -and [int]$rr.pid -eq [int]$Lock.pid -and [string]$rr.created -eq [string]$Lock.created) { return $true } }
     if ((Get-ProcessCommandText ([string]$c.CommandLine)) -match '(?i)[\\/](accept|target)\.ps1\b') { return $true }
-    # v3.69.7 (garden S8, 06/12 14:58–15:18): o Arquiteto rodou o accept DENTRO do shell do agente (& accept.ps1 no PowerShell
-    # do Claude Code, cuja linha de comando é só o Invoke-Expression do lançador). O PID da trava era o do shell, a linha de
-    # comando não citava o accept e o portão levou ao stakeholder, duas vezes, um aceite que passava cenários. Com a hora de
-    # criação gravada e batendo, o processo é o mesmo que tomou a trava; vale como do plugin quando o accept deixou prova de
-    # que roda nele — o progress.json da pasta da trava com esse PID, ou um filho que é script do plugin (o android-cdp.js,
-    # um accept/target.ps1). Sem a hora de criação, só a linha de comando conta (PID reaproveitado não é tocado).
-    if (-not $hasCreated) { return $false }
-    $dir = if ($Lock.PSObject.Properties['dirAbs'] -and $Lock.dirAbs) { [string]$Lock.dirAbs } elseif ($Root) { Get-TargetLockDir $Root $Lock } else { '' }
-    if ($dir) {
-        $pf = Join-Path $dir 'progress.json'
-        if (Test-Path -LiteralPath $pf) { try { if ([int](Read-Text $pf | ConvertFrom-Json).pid -eq [int]$Lock.pid) { return $true } } catch { } }
-    }
-    $all = @(); try { $all = @(Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object ProcessId, ParentProcessId, CommandLine, CreationDate) } catch { }
-    $front = @([int]$Lock.pid)
-    for ($d = 0; $d -lt 6 -and $front.Count; $d++) {
-        $kids = @($all | Where-Object { $front -contains [int]$_.ParentProcessId -and (-not $c.CreationDate -or -not $_.CreationDate -or $_.CreationDate -ge $c.CreationDate) })
-        foreach ($k in $kids) { if ((Get-ProcessCommandText ([string]$k.CommandLine)) -match '(?i)[\\/]scripts[\\/]checks[\\/](targets[\\/]android-cdp\.js|accept\.ps1|target\.ps1)') { return $true } }
-        $front = @($kids | ForEach-Object { [int]$_.ProcessId })
-    }
+    # v3.70.3: a heurística da v3.69.7 (o progress.json com o PID, um filho que é script do plugin) saiu — a trava tomada desde a
+    # v3.70.2 aponta o registro da rodada (acima). A trava sem registro só vale pela linha de comando.
     return $false
 }
 # v3.63.1: a linha de comando legível — o PowerShell com -EncodedCommand (a rodada desacoplada, o Invoke-ProjectCommand) leva o
@@ -2160,6 +2143,7 @@ function Set-AskRoute([string]$Root, [string]$Rota, [string]$Task = '', [string]
     if ($Evidence) { $o['evidence'] = $Evidence }
     [System.IO.File]::WriteAllText($p, ($o | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))
     $script:AskRouteNew = $p
+    if ($held) { Update-HeldRunLog }   # v3.70.3: a linha do run-log que esta chamada gravou dizendo "→ stakeholder" passa a dizer o degrau
     if ($held) { $script:AskRouteHeld = [pscustomobject]@{ Type = [string]$held.type; Plain = [string]$held.plain; Rota = $Rota; Task = $Task; Motivo = $Motivo; Shown = $false } }
 }
 # v3.68.2: o target.ps1 -Repair que falhou passa a ready a rota de ambiente que esperava por ele (waitsFor repair).
@@ -2222,6 +2206,17 @@ function Get-HeldSayText {
     }
     if (-not $script:AskRouteHeld) { return $null }
     return 'Apareceu um problema técnico. O arquiteto do time vai resolver; você só será chamado se sobrar algo que só você pode fazer.'
+}
+
+# v3.70.3: a rota retida (porta única) não vai ao stakeholder — as linhas do run-log que ESTE processo gravou antes dela
+# (o ramo grava a linha e só depois a rota) diziam "→ stakeholder (formulário)". Reescritas no arquivo, só as desta chamada.
+$script:RunLogRows = @()
+function Update-HeldRunLog {
+    foreach ($r in @($script:RunLogRows)) {
+        if ($r.Row -notmatch '(?i)→\s*stakeholder') { continue }
+        $new = [regex]::Replace($r.Row, '(?i)→\s*stakeholder[^|;]*?(\s*)(?=[|;]|$)', '→ Arquiteto (degrau 1, porta única v3.70.0; o formulário espera o degrau)$1')
+        try { $txt = [System.IO.File]::ReadAllText($r.Path); $i = $txt.LastIndexOf($r.Row); if ($i -ge 0) { [System.IO.File]::WriteAllText($r.Path, $txt.Remove($i, $r.Row.Length).Insert($i, $new), (New-Object System.Text.UTF8Encoding($false))); $r.Row = $new } } catch { }
+    }
 }
 
 # ---------- v3.70.1 (R-B, laço geral) ----------
@@ -4312,7 +4307,7 @@ function Get-SprintScenarioFiles([string]$Root) { return @(Get-ChildItem -Path (
 #   staleApp    v3.65.10: o app recusado (app, at, times); v3.65.12: asked = o accept cuja reconstrução foi pedida, arc = o
 #               accept que foi ao Arquiteto (o impasse do build é do time; o stakeholder só depois dele)
 function Get-GateState([string]$S) {
-    $st = [ordered]@{ round = 0; judged = $null; env = [ordered]@{ attempts = 0; at = ''; asked = ''; sent = 0; sentAt = '' }; proof = 0; routed = [ordered]@{}; stall = 0; routedAt = [ordered]@{}; routedFail = [ordered]@{}; escalated = [ordered]@{}; staleApp = $null; noop = ''; redSent = [ordered]@{} }
+    $st = [ordered]@{ round = 0; judged = $null; env = [ordered]@{ attempts = 0; at = ''; asked = '' }; proof = 0; routed = [ordered]@{}; stall = 0; routedAt = [ordered]@{}; routedFail = [ordered]@{}; escalated = [ordered]@{}; staleApp = $null; noop = ''; redSent = [ordered]@{} }
     $p = Join-Path $S 'gate.json'
     if (Test-Path -LiteralPath $p) {
         try {
@@ -4321,7 +4316,6 @@ function Get-GateState([string]$S) {
             if ($j.PSObject.Properties['judged'] -and $j.judged) { $st.judged = [ordered]@{}; foreach ($pp in $j.judged.PSObject.Properties) { $st.judged[$pp.Name] = [string]$pp.Value } }
             if ($j.PSObject.Properties['env'] -and $j.env) {
                 $st.env.attempts = [int]$j.env.attempts; $st.env.at = [string]$j.env.at; if ($j.env.PSObject.Properties['asked']) { $st.env.asked = [string]$j.env.asked }
-                if ($j.env.PSObject.Properties['sent']) { $st.env.sent = [int]$j.env.sent; $st.env.sentAt = [string]$j.env.sentAt }   # v3.63.1
             }
             if ($j.PSObject.Properties['proof']) { $st.proof = [int]$j.proof }
             if ($j.PSObject.Properties['routed'] -and $j.routed) { foreach ($pp in $j.routed.PSObject.Properties) { $st.routed[$pp.Name] = [int]$pp.Value } }
