@@ -366,22 +366,19 @@ function Invoke-GateStep {
         # dela vai ao diagnóstico ANTES do reparo — "app não ficou na frente" sozinho não é prova de ambiente.
         if (-not $aCfg -and $need -and $need.Need -and -not $diag) { & $diagAsk 'tratar como ambiente' }
         if (-not $aCfg -and [string]$gate.env.at -ne [string]$aj.at) { $gate.env.attempts = [int]$gate.env.attempts + 1; $gate.env.at = [string]$aj.at; Set-GateState $S $gate }
-        # v3.63.1 (pedido 7): o mesmo result.json pedindo reparo de novo = o aceite não rodou depois do último pedido (alvo
-        # recusado, operator encerrado) — na 2ª repetição vai ao stakeholder, em vez de repetir para sempre.
-        if (-not $aCfg) { if ([string]$gate.env.sentAt -eq [string]$aj.at) { $gate.env.sent = [int]$gate.env.sent + 1 } else { $gate.env.sent = 1; $gate.env.sentAt = [string]$aj.at }; Set-GateState $S $gate }
+        # v3.70.3: o mesmo result.json pedindo reparo de novo (o aceite não rodou depois do pedido) é laço — a R-B (v3.70.1) o leva
+        # ao Arquiteto na 3ª vez; o contador próprio da v3.63.1 (pedido 7) saiu.
         $why = & $short $(if ($aCfg) { "CONFIGURAÇÃO DO ALVO: $aCfg" } else { $aEnv })
-        $stuck = (-not $aCfg) -and [int]$gate.env.sent -ge 3
-        if ($stuck) { $why = & $short "o aceite não rodou de novo depois de 2 pedidos de reparo e repetição (o result.json é o mesmo, de $([string]$aj.at)): $aEnv" }
-        if ($aCfg -or [int]$gate.env.attempts -ge 2 -or $stuck) {
-            $how = if ($aCfg) { '(configuração do alvo)' } elseif ($stuck) { '— e o aceite não rodou de novo depois de 2 pedidos de reparo' } else { "pela $($gate.env.attempts)ª vez seguida, depois do reparo" }
+        if ($aCfg -or [int]$gate.env.attempts -ge 2) {
+            $how = if ($aCfg) { '(configuração do alvo)' } else { "pela $($gate.env.attempts)ª vez seguida, depois do reparo" }
             Set-AskRoute $Root 'ambiente' $sid $why
             if ([string]$gate.env.asked -ne [string]$aj.at) {
                 Add-RunLog $S $n $sid "portão: o aceite parou no ambiente $how → stakeholder (formulário); sem QA, sem Q-S$n, sem Arquiteto" $why "accept/$n/$sid/result.md"
                 $gate['env']['asked'] = [string]$aj.at; Set-GateState $S $gate
             }
             Out "PRÓXIMA AÇÃO: formulário ao stakeholder — o aceite do portão do sprint $n parou no ambiente ${how}: $why"
-            Out "  não é veredito: o QA não julga, nenhuma Q-S$n abre e o Arquiteto não entra (v3.63.0). Opções ao stakeholder: ele repara o alvo ou ajusta guards.json / a massa de dados e a sessão roda run.ps1 next (o aceite retoma com -Resume); ou segue esperando.$(if ($stuck) { " Se o alvo segue preso por um processo, $plugin/target.ps1 -Target $tn -Kill encerra o dono da trava (v3.63.1)." })"
-            Say "A revisão final parou porque o aparelho de teste não funcionou$(if ($aCfg) { ' como está configurado' } elseif ($stuck) { ' e o teste não conseguiu rodar de novo' } else { ' duas vezes seguidas' }). Não é defeito do app: preciso de você para decidir como seguir."
+            Out "  não é veredito: o QA não julga, nenhuma Q-S$n abre e o Arquiteto não entra (v3.63.0). Opções ao stakeholder: ele repara o alvo ou ajusta guards.json / a massa de dados e a sessão roda run.ps1 next (o aceite retoma com -Resume); ou segue esperando."
+            Say "A revisão final parou porque o aparelho de teste não funcionou$(if ($aCfg) { ' como está configurado' } else { ' duas vezes seguidas' }). Não é defeito do app: preciso de você para decidir como seguir."
             exit 0
         }
         Out "PRÓXIMA AÇÃO: validação do sprint $n — reparar o alvo e repetir o aceite (operator; o aceite parou no ambiente, não é veredito — v3.63.0)"
@@ -392,7 +389,7 @@ function Invoke-GateStep {
         Out "  depois: run.ps1 next"
         exit 0
     }
-    if ([int]$gate.env.attempts -or [int]$gate.env.sent) { $gate.env.attempts = 0; $gate.env.at = ''; $gate.env.sent = 0; $gate.env.sentAt = ''; Set-GateState $S $gate }
+    if ([int]$gate.env.attempts) { $gate.env.attempts = 0; $gate.env.at = ''; Set-GateState $S $gate }
 
     # ---------- v3.65.8 · a medição que já roda não é medida de novo ----------
     # Garden S6 (21/11, 19:18 → 19:32): o quality.ps1 do portão rodava e o next mandava medir outra vez, porque só olhava o
@@ -675,10 +672,10 @@ function Invoke-GateStep {
     # v3.69.7 (garden S8, 06/12): o S8-F7 era a régua de qualidade nunca gravada (Cause environment, dono operator). O portão
     # mandava reparar o alvo e repetir o aceite — três vezes, o aceite 64/64 e o achado aberto. O ambiente da MEDIÇÃO (a régua,
     # o quality.ps1, o growth.md) se resolve medindo: gravar a régua se falta e medir a qualidade contra ela.
-    # v3.70.2 (R-C): o achado com a coluna **Fecha com** vai pelo que o QA escreveu nela — quality.ps1 (ou a régua) mede, accept.ps1
-    # ou target.ps1 repara e repete, outro comando o operator roda. Sem a coluna (formato anterior), a expressão da v3.69.7 sobre o
-    # texto e o onde (sai na v3.70.3).
-    $isQm = { param($f) if ($f.closes) { $f.closes -match '(?i)quality\.ps1|baseline' } else { "$($f.text) $($f.where)" -match '(?i)quality[\\/]|baseline\.json|\br[ée]gua\b|growth\.md|quality\.ps1|\bQ\d{1,2}\b' } }
+    # v3.70.2 (R-C): o achado vai pelo que o QA escreveu na coluna **Fecha com** — quality.ps1 (ou a régua) mede, accept.ps1 ou
+    # target.ps1 repara e repete, outro comando o operator roda. v3.70.3: a expressão da v3.69.7 sobre o texto saiu; sem a coluna, o
+    # achado de ambiente vai ao reparo, e o reparo que não anda é laço (R-B: Arquiteto na 3ª vez).
+    $isQm = { param($f) [bool]($f.closes -and $f.closes -match '(?i)quality\.ps1|baseline') }
     $envQ = @($envF | Where-Object { & $isQm $_ })
     if ($envQ.Count) {
         $idsQ = ($envQ | ForEach-Object { $_.id }) -join ', '

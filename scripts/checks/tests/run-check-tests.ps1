@@ -345,13 +345,14 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $n = '1'; $S = Join-Path $Root '.team-project/sprints/1'; $plugin = '${CLAUDE_PLUGIN_ROOT}/scripts/checks'; $todoMk = [char]::ConvertFromUtf32(0x2B1C)
 $tasks = @(); if (Test-Path -LiteralPath (Join-Path $S 'sprint-backlog.md')) { $tasks = @(Get-SprintTasks $S) }
 function Out([string]$s) { foreach ($l in @(Convert-RunOutLine $s $script:LastAct)) { if ($l.StartsWith('PRÓXIMA AÇÃO:')) { $script:LastAct = $l }; [Console]::Out.WriteLine($l) } }
-function Say([string]$s) { $hs = Get-HeldSayText; if ($hs) { if (-not $script:AskRouteHeld.Shown) { Out '' }; $s = $hs }; [Console]::Out.WriteLine("PARA O STAKEHOLDER: $s") }
+function Say([string]$s) { $hs = Get-HeldSayText; if ($hs) { if ($script:AskRouteHeld -and -not $script:AskRouteHeld.Shown) { Out '' }; $s = $hs }; [Console]::Out.WriteLine("PARA O STAKEHOLDER: $s") }
 $script:LastAct = ''
 function Get-AgentLine([string]$Role) { return "Agent: team:$Role" }
 function Get-VerdictOf([string]$Path) { if (-not (Test-Path -LiteralPath $Path)) { return $null }; $ms = @([regex]::Matches((Read-Text $Path), '(?m)^\*\*Veredito[^*\r\n]*:\*\*(.*)$')); if (-not $ms.Count) { return '' }; $mk = Get-VerdictMark $ms[$ms.Count - 1].Groups[1].Value; if ($mk) { return $mk } else { return '' } }
 function Test-PoDebt([string]$Path) { return $false }
 function Add-RunLog { param($S, $n, $Item, $Decision, $Why, $Evidence) [Console]::Out.WriteLine("RUNLOG: $Item | $Decision") }
 function Get-WatcherLine { return 'WATCHER-LINE' }
+$script:NextLoopRoot = $Root   # v3.70.3: o auxiliar liga a R-B como o run.ps1 next (o portão real passa por ela)
 Invoke-GateStep
 'GATE-RETURNED'
 '@, (New-Object System.Text.UTF8Encoding($true)))
@@ -5261,7 +5262,7 @@ $r = & $g63 $pg64
 Check 'v3.63.1: interrupção com janela do sistema (prova de ambiente) → reparo e retomada direto, sem diagnóstico' $r 0 @('reparar o alvo e repetir o aceite', '^(?![\s\S]*diagnosticar a falha)')
 $r = & $g63 $pg64
 $r2 = & $g63 $pg64
-Check 'v3.63.1 pedido 7: o mesmo result.json pedindo reparo de novo (o aceite não rodou depois) → na 3ª vez, o Arquiteto (degrau 1, v3.70.0) em vez de repetir' @{ Code = $r2.Code; Out = "1: $($r.Out)`n2: $($r2.Out)" } 0 @('1: [\s\S]*reparar o alvo e repetir o aceite', '2: [\s\S]*PRÓXIMA AÇÃO: degrau 1 — /arc question \(instância nova\) — [^\r\n]*o aceite do portão do sprint 1 parou no ambiente — e o aceite não rodou de novo depois de 2 pedidos de reparo', 'target\.ps1 -Target web -Kill encerra o dono da trava')
+Check 'v3.63.1 pedido 7 (v3.70.3: pela R-B, o contador próprio saiu): o mesmo result.json pedindo reparo de novo (o aceite não rodou depois) → na 3ª vez, o Arquiteto em vez de repetir' @{ Code = $r2.Code; Out = "1: $($r.Out)`n2: $($r2.Out)" } 0 @('1: [\s\S]*reparar o alvo e repetir o aceite', '2: [\s\S]*PRÓXIMA AÇÃO: laço: Arquiteto em instância nova — o next mandou a mesma ação 3 vezes[^\r\n]*reparar o alvo e repetir o aceite', '2: [\s\S]*contexto do laço \(o que o next mandaria de novo — não repita\): Agent: team:operator')
 # Alvo preso (pedidos 5 e 7): um accept.ps1 "órfão" de mentira (o nome do script conta: é o que o -Kill reconhece) e um processo de fora.
 $fk64 = Join-Path $tmp 'v3640-fake'; Put $fk64 'accept.ps1' "Start-Sleep -Seconds 90`n"
 $orf = Start-Process powershell -ArgumentList @('-NoProfile', '-File', (Join-Path $fk64 'accept.ps1')) -PassThru -WindowStyle Hidden
@@ -5277,10 +5278,14 @@ Check 'v3.63.1 pedido 7: alvo em uso pelo accept do plugin que anda → esperar 
 $sh697 = Start-Process powershell -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 90') -PassThru -WindowStyle Hidden
 Start-Sleep -Milliseconds 800
 & $lk64 $sh697.Id (& $lib63 "Get-ProcessCreated $($sh697.Id)")
-Put $pg64 '.team-project/accept/1/S1/progress.json' ('{"task":"S1","pid":' + $sh697.Id + ',"at":"' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '","total":1,"passed":0,"failed":0,"results":[]}')
+# v3.70.3: o que prova que é do plugin é o registro da rodada (v3.70.2), não o progress.json — a trava aponta o registro
+$cr697 = & $lib63 "Get-ProcessCreated $($sh697.Id)"
+Put $pg64 '.team-project/.target-lock' ('{"target":"web","owner":"accept S1","pid":' + $sh697.Id + ',"created":"' + $cr697 + '","desde":"' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '","dir":".team-project/accept/1/S1","run":"r697"}')
+Put $pg64 '.team-project/runs/r697.json' ('{"id":"r697","kind":"accept","owner":"accept S1","pid":' + $sh697.Id + ',"created":"' + $cr697 + '","state":"rodando"}')
 $r = & $g63 $pg64
-Check 'v3.69.7: accept dentro do shell do agente (linha de comando sem accept.ps1, progress.json com o PID e a hora de criação batendo) → esperar, sem stakeholder' $r 3 @('PRÓXIMA AÇÃO: esperar — o alvo web está em uso por .accept S1.', '^(?![\s\S]*formulário ao stakeholder)')
-Remove-Item -LiteralPath (Join-Path $pg64 '.team-project/accept/1/S1/progress.json') -Force
+Check 'v3.69.7 (v3.70.3: pelo registro da rodada): accept dentro do shell do agente (linha de comando sem accept.ps1, a trava com o registro e a hora de criação batendo) → esperar, sem stakeholder' $r 3 @('PRÓXIMA AÇÃO: esperar — o alvo web está em uso por .accept S1.', '^(?![\s\S]*formulário ao stakeholder)')
+Remove-Item -LiteralPath (Join-Path $pg64 '.team-project/runs') -Recurse -Force -ErrorAction SilentlyContinue   # o registro de teste não segue para os casos seguintes
+Remove-Item -LiteralPath (Join-Path $pg64 '.team-project/accept/1/S1/progress.json') -Force -ErrorAction SilentlyContinue
 $o697 = & $lib63 "`$l = Read-Text '$(Join-Path $pg64 '.team-project/.target-lock')' | ConvertFrom-Json; 'P=' + (Test-TargetLockOwnerProcess `$l '$pg64')"
 try { $sh697.Kill() } catch { }
 $sh697b = Start-Process powershell -ArgumentList @('-NoProfile', '-Command', "& powershell -NoProfile -Command 'Start-Sleep -Seconds 90 # C:\x\scripts\checks\targets\android-cdp.js'") -PassThru -WindowStyle Hidden
@@ -5288,7 +5293,7 @@ Start-Sleep -Milliseconds 2500
 $o697b = & $lib63 "`$l = [pscustomobject]@{ pid = $($sh697b.Id); created = (Get-ProcessCreated $($sh697b.Id)); owner = 'accept S1'; target = 'web' }; 'F=' + (Test-TargetLockOwnerProcess `$l '$pg64')"
 $o697c = & $lib63 "`$l = [pscustomobject]@{ pid = $($sh697b.Id); created = ''; owner = 'accept S1'; target = 'web' }; 'N=' + (Test-TargetLockOwnerProcess `$l '$pg64')"
 Stop-Process -Id $sh697b.Id -Force -ErrorAction SilentlyContinue; Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $sh697b.Id } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-Check 'v3.69.7: dono da trava sem accept na linha de comando — sem progress.json não é do plugin; com filho que é script do plugin (android-cdp.js) é; sem a hora de criação, nunca' @{ Code = 0; Out = "$o697`n$o697b`n$o697c" } 0 @('P=False', 'F=True', 'N=False')
+Check 'v3.70.3: dono da trava sem accept na linha de comando e sem o registro da rodada não é do plugin — nem com filho que é script do plugin (a heurística da v3.69.7 saiu); sem a hora de criação, nunca' @{ Code = 0; Out = "$o697`n$o697b`n$o697c" } 0 @('P=False', 'F=False', 'N=False')
 $fora = Start-Process powershell -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 90') -PassThru -WindowStyle Hidden
 Start-Sleep -Milliseconds 800
 & $lk64 $fora.Id ''
@@ -5791,9 +5796,9 @@ Remove-Item -LiteralPath (Join-Path $pg10 'dist') -Recurse -Force
 Put $pg10 '.team-project/accept/1/S1/result.json' (@{ task = 'S1'; target = 'android'; at = '2026-11-21 12:00:00'; prod = $prod10; scenariosHash = $scn10; app = 'apk:e355e522de83'; environment = $null; passed = 1; total = 1; results = @(@{ id = 'SC-1'; status = 'PASSOU'; detail = '' }) } | ConvertTo-Json -Depth 5)
 Put $pg10 '.team-project/quality/1/S1/result.json' (@{ id = 'S1'; at = '2026-11-21 12:00:00'; prod = $prod10; rows = @() } | ConvertTo-Json)
 Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/sprints/1/gate.json') -Force -ErrorAction SilentlyContinue
-Put $pg10 '.team-project/sprints/1/validation.md' "# Validação`n`n| ID | Task | Achado | Onde | Cause | Owner | State | Evidência |`n|---|---|---|---|---|---|---|---|`n| S1-F1 | S1 | Régua nunca gravada: Q6, Q8, Q26–Q29 sem medida | proof/S1/round-1/quality/result.md (Q25–Q29) | environment | operator | open | baseline.json ausente |`n`n**Veredito (rodada 1):** ⚠️ aprovado com ressalva — falta a régua`n"
+Put $pg10 '.team-project/sprints/1/validation.md' "# Validação`n`n| ID | Task | Achado | Onde | Cause | Owner | State | Fecha com | Evidência |`n|---|---|---|---|---|---|---|---|---|`n| S1-F1 | S1 | Régua nunca gravada: Q6, Q8, Q26–Q29 sem medida | proof/S1/round-1/quality/result.md (Q25–Q29) | environment | operator | open | quality.ps1 -Id S1 | baseline.json ausente |`n`n**Veredito (rodada 1):** ⚠️ aprovado com ressalva — falta a régua`n"
 $r = & $g63 $pg10
-Check 'v3.69.7: achado de ambiente da régua de qualidade, sem régua → gravar a régua e medir a qualidade (operator), sem reparo do alvo nem aceite' $r 0 @('S1-F1 de ambiente da medição: gravar a régua e medir a qualidade contra ela', 'quality\.ps1 -Baseline -Init e depois .*quality\.ps1 -Id S1', '^(?![\s\S]*target\.ps1 -Target android -Repair)', 'RUNLOG: S1 \| portão: S1-F1 de ambiente da medição')
+Check 'v3.69.7 (v3.70.3: pela coluna Fecha com): achado de ambiente da régua de qualidade, sem régua → gravar a régua e medir a qualidade (operator), sem reparo do alvo nem aceite' $r 0 @('S1-F1 de ambiente da medição: gravar a régua e medir a qualidade contra ela', 'quality\.ps1 -Baseline -Init e depois .*quality\.ps1 -Id S1', '^(?![\s\S]*target\.ps1 -Target android -Repair)', 'RUNLOG: S1 \| portão: S1-F1 de ambiente da medição')
 # v3.70.2 (R-C): a coluna Fecha com decide a rota do achado de ambiente — vence o texto (a expressão da v3.69.7 fica só sem a coluna)
 $v702 = { param($achado, $fecha) Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/sprints/1/gate.json') -Force -ErrorAction SilentlyContinue; Put $pg10 '.team-project/sprints/1/validation.md' "# Validação`n`n| ID | Task | Achado | Onde | Cause | Owner | State | Fecha com | Evidência |`n|---|---|---|---|---|---|---|---|---|`n| S1-F1 | S1 | $achado | — | environment | operator | open | $fecha | x |`n`n**Veredito (rodada 1):** ⚠️ aprovado com ressalva`n"; & $g63 $pg10 }
 $r = & $v702 'o painel de números não saiu' '`quality.ps1 -Id S1`'
@@ -5802,7 +5807,9 @@ $r = & $v702 'a massa de dados não carregou' 'node scripts/seed.js --base'
 Check 'v3.70.2 R-C: Fecha com outro comando → o operator roda o que a coluna diz, sem reparo do alvo nem medição' $r 0 @('S1-F1 de ambiente: rodar o que a coluna Fecha com diz \(operator\)', 'team:operator', 'S1-F1 → node scripts/seed\.js --base', 'RUNLOG: S1 \| portão: S1-F1 de ambiente → operator roda o que a coluna Fecha com diz', '^(?![\s\S]*-Repair)', '^(?![\s\S]*quality\.ps1 -Id S1)')
 $r = & $v702 'Régua nunca gravada: Q6 sem medida' 'accept.ps1 -Task S1 -Resume'
 Check 'v3.70.2 R-C: Fecha com accept.ps1 → reparo e aceite, mesmo com "régua" no texto (a coluna vence a expressão)' $r 0 @('S1-F1 de ambiente: reparar o alvo e repetir o aceite', '^(?![\s\S]*de ambiente da medição)')
-Put $pg10 '.team-project/sprints/1/validation.md' "# Validação`n`n| ID | Task | Achado | Onde | Cause | Owner | State | Evidência |`n|---|---|---|---|---|---|---|---|`n| S1-F1 | S1 | Régua nunca gravada: Q6, Q8, Q26–Q29 sem medida | proof/S1/round-1/quality/result.md (Q25–Q29) | environment | operator | open | baseline.json ausente |`n`n**Veredito (rodada 1):** ⚠️ aprovado com ressalva — falta a régua`n"
+$r = & $v702 'Régua nunca gravada: Q6, Q8 sem medida (baseline.json ausente)' '—'
+Check 'v3.70.3: sem Fecha com, o texto da régua não decide mais (a expressão da v3.69.7 saiu) → o achado de ambiente vai ao reparo' $r 0 @('S1-F1 de ambiente: reparar o alvo e repetir o aceite', '^(?![\s\S]*de ambiente da medição)')
+Put $pg10 '.team-project/sprints/1/validation.md' "# Validação`n`n| ID | Task | Achado | Onde | Cause | Owner | State | Fecha com | Evidência |`n|---|---|---|---|---|---|---|---|---|`n| S1-F1 | S1 | Régua nunca gravada: Q6, Q8, Q26–Q29 sem medida | proof/S1/round-1/quality/result.md (Q25–Q29) | environment | operator | open | quality.ps1 -Id S1 | baseline.json ausente |`n`n**Veredito (rodada 1):** ⚠️ aprovado com ressalva — falta a régua`n"
 Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/sprints/1/gate.json') -Force -ErrorAction SilentlyContinue
 Put $pg10 '.team-project/quality/baseline.json' '{ "sprint": 1, "by": "quality.ps1 -Baseline -Init" }'
 $r = & $g63 $pg10
@@ -6765,6 +6772,16 @@ Put $p702 '.team-project/sprints/1/validation.md' "# V`n`n| ID | Task | Achado |
 $o702e = & $lib63 "`$v = Read-ValidationFindings '$p702/.team-project/sprints/1/validation.md'; 'F1=' + `$v.Findings['S1-F1'].closes + ' F2=[' + `$v.Findings['S1-F2'].closes + ']'"
 $q702 = [System.IO.File]::ReadAllText((Join-Path $checks 'quality.ps1'), $utf8); $gt702 = [System.IO.File]::ReadAllText((Join-Path $checks 'gate.ps1'), $utf8)
 Check 'v3.70.2 R-C: a coluna Fecha com é lida (o travessão é vazio); o quality.ps1 grava o registro e o portão usa o da rodada interrompida no motivo' @{ Code = 0; Out = "$o702e`nQ=$($q702.Contains("Save-RunRecord `$Root `$script:qRun 'quality'"))`nG=$($gt702.Contains('Get-RunInterruptedNote $Root "quality $sid"'))" } 0 @('F1=quality\.ps1 -Id S1 F2=\[\]', 'Q=True', 'G=True')
+# ======================= v3.70.3 · tirar os retalhos =======================
+# O que as regras R-A a R-D já cobrem sai: a linha do run-log que dizia "→ stakeholder" quando a rota ficou retida, o contador do
+# "pedido 7" (laço puro: a R-B), a expressão da régua (a coluna Fecha com) e a heurística do dono da trava (o registro da rodada).
+$p703 = Join-Path $tmp 'v3703-runlog'
+Put $p703 '.team-project/README.md' "| | |`n|---|---|`n| **Sprint corrente** | **1** — x |`n"
+Put $p703 '.team-project/sprints/1/run-log.md' "| Quando | Item | Decisão | Porquê | Evidência |`n|---|---|---|---|---|`n| 2026-12-07 10:00 | S1 | outra linha → stakeholder (formulário) | x | y |`n| 2026-12-07 10:01 | S1 | portão: o aceite parou no ambiente pela 2ª vez → stakeholder (formulário); sem QA | z | w |`n"
+$o703 = & $lib63 "`$rl = '$p703/.team-project/sprints/1/run-log.md'; `$script:RunLogRows = @([pscustomobject]@{ Path = `$rl; Row = '| 2026-12-07 10:01 | S1 | portão: o aceite parou no ambiente pela 2ª vez → stakeholder (formulário); sem QA | z | w |' }); Set-AskRoute '$p703' 'ambiente' 'S1' 'o aparelho caiu'; [IO.File]::ReadAllText(`$rl)"
+Check 'v3.70.3: a rota retida reescreve a linha do run-log que esta chamada gravou com "→ stakeholder" (a de antes, de outra chamada, fica)' @{ Code = 0; Out = $o703 } 0 @('pela 2ª vez → Arquiteto \(degrau 1, porta única v3\.70\.0; o formulário espera o degrau\); sem QA', 'outra linha → stakeholder \(formulário\)', '^(?![\s\S]*2ª vez → stakeholder)')
+$g703 = [System.IO.File]::ReadAllText((Join-Path $checks 'gate.ps1'), $utf8); $l703 = [System.IO.File]::ReadAllText((Join-Path $checks 'lib.ps1'), $utf8)
+Check 'v3.70.3: saíram o contador do pedido 7 (env.sent), a expressão da régua sobre o texto e a heurística do progress.json no dono da trava' @{ Code = 0; Out = "S=$($g703.Contains('env.sent'))`nR=$($g703.Contains('\br[ée]gua\b'))`nP=$($l703.Contains('o progress.json da pasta da trava com esse PID'))" } 0 @('S=False', 'R=False', 'P=False')
 # ==== fim dos casos ====
 try { Stop-Process -Id $script:watchdog.Id -Force -ErrorAction SilentlyContinue } catch { }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

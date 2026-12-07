@@ -76,7 +76,7 @@ function Out([string]$s) {
         if ($l.StartsWith('PRÓXIMA AÇÃO:')) { $script:LastAction = $l.Substring(13).Trim() }; [Console]::Out.WriteLine($l)
     }
 }
-$script:InNext = $false; $script:LastAction = ''
+$script:InNext = $false; $script:LastAction = ''; $script:RunLogRows = @()
 
 # v3.59.0 (pedido do stakeholder, 14/11/2026: frases simples e diretas, sem termo técnico): cada PRÓXIMA AÇÃO do next vem
 # com a linha PARA O STAKEHOLDER: — o que está acontecendo, em palavras de negócio, com o nome da parte (plain.ps1) e o
@@ -698,7 +698,9 @@ function Add-RunLog([string]$S, [string]$n, [string]$Item, [string]$Decision, [s
         [System.IO.File]::WriteAllText($p, "# Registro de decisões do run — S$n`n> DOCUMENTO VIVO até o fechamento do sprint/bloco · Dono: SM · Escritores: a sessão que orquestra e o executor de Task (só as linhas da Task dele)`n`n| Quando | Item | Decisão | Porquê | Evidência |`n|---|---|---|---|---|`n", $utf8)
     }
     $cell = { param($x) $t = (([string]$x -replace '\|', '/') -replace '\s+', ' ').Trim(); if ($t.Length -gt 160) { $t.Substring(0, 160) + '…' } else { $t } }
-    [System.IO.File]::AppendAllText($p, "| $(Get-Date -Format 'yyyy-MM-dd HH:mm') | $Item | $(& $cell $Decision) | $(& $cell $Why) | $(& $cell $Evidence) |`n", $utf8)
+    $row = "| $(Get-Date -Format 'yyyy-MM-dd HH:mm') | $Item | $(& $cell $Decision) | $(& $cell $Why) | $(& $cell $Evidence) |"
+    [System.IO.File]::AppendAllText($p, "$row`n", $utf8)
+    $script:RunLogRows += [pscustomobject]@{ Path = $p; Row = $row }   # v3.70.3: a porta única corrige a linha se reter a rota (Update-HeldRunLog)
 }
 
 # Agente que parou sem SubagentStop (v3.52.3, note.md item 9): a G16 roda por ele, a partir do transcript. stdin em UTF-8 (o
