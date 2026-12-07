@@ -170,6 +170,24 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.70\.2|v3\.69\.7'` → 70/0 · `-Full` → 1540 casos, 0 falhas.
 
+### Addendum v3.70.3 — tirar os retalhos que as regras cobrem (SM + Arquiteto) — 07/12/2026
+
+**Instrução:** (stakeholder, 07/12/2026) "Segue com a v3.70.3". Quarta entrega do plano `melhorias/plano-v3.70.0-portao-por-regras.md` (§4, §10).
+**Classificação:** instrumento (`gate.ps1`; `lib.ps1` `Set-AskRoute`, `Update-HeldRunLog`, `Test-TargetLockOwnerProcess`, `Get-GateState`; `run.ps1` `Add-RunLog`).
+
+| Saiu | Quem cobre |
+|---|---|
+| Contador do "pedido 7" (v3.63.1: o mesmo `result.json` pedindo reparo de novo) | R-B (v3.70.1): Arquiteto na 3ª vez |
+| Expressão da régua sobre o texto do achado (v3.69.7) | coluna **Fecha com** (v3.70.2); sem ela, o reparo, e a R-B se não andar |
+| Heurística do dono da trava: `progress.json` e filhos (v3.69.7) | registro da rodada (v3.70.2) |
+| Linha "→ stakeholder" no run-log da rota retida | `Update-HeldRunLog`: a porta única reescreve a linha da chamada |
+
+**Ficou:** os contadores que contam "rodou e falhou de novo" (o estado mudou entre as vezes: a R-B não cobre) e os que levam o conhecimento do caso no prompt. Os 36 pontos de rota passam todos pela porta única, e a C3 garante. O inventário e o critério dos próximos cortes (o campo e o braço NT do benchmark) estão no §10 do plano.
+
+**Projeto antigo:** a trava do alvo de antes da v3.70.2 (sem registro) só é reconhecida pela linha de comando. O `validation.md` sem a coluna **Fecha com** manda o achado de ambiente ao reparo.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.70|v3\.69\.7|v3\.63|v3\.65'` → 532/0 · `-Full` → 1543/1 (intermitente v3.66.2, sozinho 7/0); C3 ok.
+
 ---
 
 ## v3.69 — A régua de qualidade: o sistema cresce dentro do padrão em qualquer tecnologia — uma medida comum, comparada com o estado aceito do projeto (SM + Arquiteto + Dev + QA) — 05/12/2026

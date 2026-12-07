@@ -13,6 +13,32 @@
 
 ---
 
+## v3.70.3 — 2026-12-07
+**Branch:** `feat/v3.70.3` a partir de `develop` (`3b083c1`, com a v3.70.2) · **Origem:** plano `melhorias/plano-v3.70.0-portao-por-regras.md`, entrega 4 (tirar os retalhos que as regras cobrem) · **Processo:** v3.70 (addendum v3.70.3) · **Regra nova:** não — só tira o que as regras R-A, R-B e R-C já cobrem
+
+**O que saiu, e o que cobre agora:**
+- **Contador do pedido 7** (`gate.ps1`, `gate.env.sent`/`sentAt`): contava o mesmo pedido ao QA sem avanço. Agora quem cobre é o laço geral (R-B, v3.70.1): a 3ª vez da mesma ação com o mesmo estado vai ao Arquiteto.
+- **Heurística do dono da trava** (`Test-TargetLockOwnerProcess`, v3.69.7: `progress.json` e filhos do processo): quem cobre é o registro da rodada (R-C, v3.70.2). Ficam a hora de criação, o registro e a linha de comando.
+- **Expressão sobre o texto do achado** (`$isQm`, v3.69.7): só a coluna **Fecha com** decide se o achado é de medir (R-C). Sem a coluna, o achado segue o caminho geral de `environment`.
+- **Linha "→ stakeholder" no run-log** (`run.ps1` `Add-RunLog`, `lib.ps1` `Update-HeldRunLog`): quando a porta única (R-A) segura o formulário, a linha já gravada é reescrita para "→ Arquiteto (degrau 1 …)". Antes, o registro dizia uma coisa e o next fazia outra.
+
+**O que fica, e por quê** (plano §10):
+- os contadores que contam "rodou e falhou de novo": o estado muda a cada rodada, então a R-B não os cobre;
+- os prompts que levam conhecimento do domínio (APK, alvo, régua);
+- as 36 rotas ao stakeholder continuam, mas todas passam pela porta única, e o C3 confere isso.
+
+**Limite.** A meta do plano (73 contadores, 36 rotas) não foi atingida inteira. Só saíram as duplicatas puras. Outros cortes no next ficam para o campo e para o benchmark NT decidirem.
+
+- **Testes:**
+  - o pedido 7 repetido chega ao laço (Arquiteto na 3ª vez);
+  - a trava sem registro não é mais do plugin pela heurística;
+  - sem **Fecha com**, o texto da régua não decide mais;
+  - o run-log reescrito quando a porta segura o formulário, com a outra linha intacta;
+  - conferência estática de que os retalhos saíram.
+
+**Como verificar:** `run-all-tests.ps1 -Suites check -Only 'v3\.70\.3'`. `-Full`: 1543 casos, 1 falha intermitente (v3.66.2 itens C e D, pulso sob máquina carregada), que passa sozinha (7/0); C3 ok. No garden, o achado de ambiente sem **Fecha com** não vai mais ao reparo pelo texto, e o run-log não mostra mais "→ stakeholder" quando o next mandou ao Arquiteto.
+
+---
 ## v3.70.2 — 2026-12-07
 **Branch:** `feat/v3.70.2` a partir de `develop` (`f87bf8a`, com a v3.70.1) · **Origem:** plano `melhorias/plano-v3.70.0-portao-por-regras.md`, entrega 3 (R-C, estado gravado) · **Processo:** v3.70 (addendum v3.70.2) · **Regra nova:** sim — o portão lê o estado gravado em vez de deduzir
 

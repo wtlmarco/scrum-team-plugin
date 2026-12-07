@@ -157,3 +157,19 @@ Uma sessão única que roda o comando e lê a saída não encontra nenhum dos tr
 ## 10. Fora deste plano
 
 A portabilidade (Codex, Antigravity), a régua de qualidade nova e os papéis novos ficam para depois do congelamento.
+
+## 10. O que a v3.70.3 tirou e o que ficou (07/12/2026)
+
+**Saiu:**
+- o contador do "pedido 7" da v3.63.1 (o mesmo `result.json` pedindo reparo de novo). Era laço puro, e a R-B o leva ao Arquiteto na 3ª vez;
+- a expressão da régua da v3.69.7 sobre o texto do achado. A coluna **Fecha com** decide, e sem ela o achado vai ao reparo, que a R-B corta se não andar;
+- a heurística do dono da trava da v3.69.7 (`progress.json`, filhos do processo). O registro da rodada decide;
+- a linha "→ stakeholder" do run-log quando a rota fica retida. A porta única reescreve a linha que a chamada gravou.
+
+**Ficou, e por quê.** O levantamento contou 73 linhas de contador e 36 pontos de rota. Lidos um a um, quase todos contam outra coisa que a R-B não cobre: "rodou e falhou de novo" (o ambiente pela 2ª vez depois do reparo, o app recusado num aceite novo, o achado que volta depois da resolução), em que o estado **mudou** entre as vezes. Muitos também carregam o conhecimento do caso no prompt, como o diagnóstico do APK ao Arquiteto ou os contornos do cenário. Tirá-los perderia comportamento, não só código. Os 36 pontos de rota continuam, mas todos passam pela porta única: a regra mora no `Set-AskRoute`, e a C3 (regra **porta**) impede gravar a rota fora dele.
+
+**O que decide os próximos cortes:**
+- o campo (a v3.70.x no garden: subidas fora da lista e laços no run-log, metas do §5);
+- o braço NT do benchmark (§9): se ele empatar em qualidade com menos estrutura, a remoção é de fronteiras, não de ramos.
+
+O congelamento (§6, D2) vale até a v3.70.3 rodar no garden.

@@ -1,4 +1,4 @@
-# Template — Validação do sprint (portão do QA, v3.51 · por marcos desde a v3.63.0)
+﻿# Template — Validação do sprint (portão do QA, v3.51 · por marcos desde a v3.63.0)
 
 Salvo em `.team-project/sprints/<n>/validation.md`. É o **portão de validação do produto entregue pelo dev**, uma passada só no fim da construção e **premissa da Sprint Review** (`sprint-run.md` §Validação do sprint). Substitui a verificação do QA Task a Task: as Tasks fecharam pela evidência do dev (verify, mutação e os cenários da Task no alvo — `close.ps1`, R7-aceite).
 
@@ -92,7 +92,7 @@ Em cada achado `environment`, escreva na coluna **Fecha com** o comando ou a pro
 - `accept.ps1 -Task S<n> -Resume` ou `target.ps1 -Target <alvo> -Repair`: o alvo ou o aceite. O operator repara e repete.
 - Outro comando (seed, migração, script do projeto): o operator roda o que a coluna diz.
 
-Nos achados de outras causas, a coluna é opcional (`—`): quem fecha é a Task ou o dono da causa. Sem a coluna (formato anterior), o `next` segue pelo texto do achado até a v3.70.3.
+Nos achados de outras causas, a coluna é opcional (`—`): quem fecha é a Task ou o dono da causa. Sem a coluna (formato anterior), o texto do achado não decide mais a rota (v3.70.3): escreva a coluna no achado `environment`.
 
 ## A causa decide o dono (v3.63.0)
 
