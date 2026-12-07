@@ -13,6 +13,40 @@
 
 ---
 
+## v3.70.2 — 2026-12-07
+**Branch:** `feat/v3.70.2` a partir de `develop` (`f87bf8a`, com a v3.70.1) · **Origem:** plano `melhorias/plano-v3.70.0-portao-por-regras.md`, entrega 3 (R-C, estado gravado) · **Processo:** v3.70 (addendum v3.70.2) · **Regra nova:** sim — o portão lê o estado gravado em vez de deduzir
+
+**O caso.** No portão do S8 do garden (06/12), o plugin deduziu duas coisas e errou as duas:
+- O dono da trava do alvo saiu pela linha de comando do processo. O accept que rodava no shell do agente não citava o `accept.ps1` e foi ao stakeholder como "processo de fora".
+- A natureza do achado saiu pelo texto. A régua de qualidade nunca gravada foi ao reparo do aparelho, três vezes.
+
+A v3.69.7 remendou as duas com heurísticas (`progress.json`, filhos do processo, uma expressão regular). A v3.70.2 grava o que antes se deduzia.
+
+- **Registro da rodada** (`lib.ps1` `Save-RunRecord`, `Set-RunRecordState`, `Get-RunRecordState`; `.team-project/runs/<id>.json`):
+  - o accept e o target gravam pela trava do alvo (`Enter-TargetLock`), e o `quality.ps1` pela trava dele;
+  - o registro guarda o tipo, o dono, o PID, a hora de criação do processo, desde quando e o estado;
+  - o `Exit-TargetLock` e a saída do `quality.ps1` marcam "terminou", e o `-Kill` marca "encerrada";
+  - o "rodando" com o processo morto é a rodada **interrompida**;
+  - ficam os 200 mais novos.
+- **Dono da trava** (`Test-TargetLockOwnerProcess`): a trava aponta o registro (`run`). Com o mesmo PID e a mesma hora de criação, ela é do plugin, mesmo no shell do agente. A heurística da v3.69.7 fica só para a trava sem registro, de antes desta versão.
+- **Motivo de medir de novo** (`gate.ps1`, `Get-RunInterruptedNote`): "a rodada anterior (accept S8, desde …) foi interrompida sem terminar (registro runs/<id>.json)".
+- **Coluna Fecha com** (`validation.md`; `Read-ValidationFindings`; modelo `sprint-validation.md` do QA; o prompt da rodada do QA):
+  - em cada achado `environment`, o QA escreve o comando ou a prova que o fecha;
+  - `quality.ps1` → o operator mede, sem reparo do alvo;
+  - `accept.ps1` ou `target.ps1` → reparo e aceite;
+  - outro comando (seed, migração) → o operator roda o que a coluna diz;
+  - sem a coluna (formato anterior), a expressão da v3.69.7 sobre o texto segue até a v3.70.3.
+- **Testes:**
+  - o ciclo do registro e a rodada interrompida;
+  - o dono da trava pelo registro, com e sem;
+  - `Enter-TargetLock` e `Exit-TargetLock` com o registro;
+  - a coluna lida;
+  - as três rotas da coluna no portão, a coluna vencendo o texto.
+
+**Como verificar:** `run-all-tests.ps1 -Suites check -Only 'v3\.70\.2'`. `-Full`: 1540 casos, 0 falhas. Um caso antigo conferia o texto do pedido ao QA, que agora tem a coluna **Fecha com**, e foi ajustado. No garden, o próximo achado de ambiente traz a coluna **Fecha com**, e o portão segue por ela. O accept no shell do agente que parar é encerrado pelo time.
+
+---
+
 ## v3.70.1 — 2026-12-07
 **Branch:** `feat/v3.70.1` a partir de `develop` (`4afbbc5`, com a v3.70.0) · **Origem:** plano `melhorias/plano-v3.70.0-portao-por-regras.md`, entrega 2 (R-B, o laço geral) · **Processo:** v3.70 (addendum v3.70.1) · **Regra nova:** sim — a regra geral do laço, que substitui os contadores de cada caso na v3.70.3
 

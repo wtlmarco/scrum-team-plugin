@@ -4885,7 +4885,7 @@ Check 'v3.63.0 E: validation.md no formato antigo (sem a tabela com Cause) → o
 $dg64 = Join-Path $pg '.team-project/operator/1/S1-alvo/diagnostico.md'
 Put $pg '.team-project/operator/1/S1-alvo/diagnostico.md' "Veredito: PLANO`nCenário: SC-1`nMotivo: valor errado`n"
 $r = & $g63 $pg
-Check 'v3.64.0 item 8 C/A: diagnóstico mais novo que o validation.md antigo → rodada focada no formato novo, com Cause na coluna e a conversão dos achados antigos abertos' $r 0 @('revisar o veredito .*o diagnóstico do aceite é mais novo que o validation\.md', '\| ID \| Task \| Achado \| Onde \| Cause \| Owner \| State \| Evidência \|', 'não dentro do ID', 'formato anterior à v3\.63\.0 .*reescreva nessa tabela CADA achado antigo ainda aberto', '^(?![\s\S]*abrir Q-S)')
+Check 'v3.64.0 item 8 C/A: diagnóstico mais novo que o validation.md antigo → rodada focada no formato novo, com Cause na coluna e a conversão dos achados antigos abertos' $r 0 @('revisar o veredito .*o diagnóstico do aceite é mais novo que o validation\.md', '\| ID \| Task \| Achado \| Onde \| Cause \| Owner \| State \| Fecha com \| Evidência \|', 'Fecha com: em cada achado environment', 'não dentro do ID', 'formato anterior à v3\.63\.0 .*reescreva nessa tabela CADA achado antigo ainda aberto', '^(?![\s\S]*abrir Q-S)')
 Remove-Item -LiteralPath $dg64 -Force
 $sb64 = Join-Path $pg '.team-project/sprints/1/sprint-backlog.md'
 Edit-File $sb64 "| $ok63 Q-S1 | corrige S1-F2 e S1-F3 | 1 | dev | — | — | — | SC-1 |`n" ("| $ok63 Q-S1 | corrige S1-F2 e S1-F3 | 1 | dev | — | — | — | SC-1 |`n| $([char]::ConvertFromUtf32(0x1F534)) Q-S1b | corrige a rodada 2 | 1 | dev | — | ``plan/Q-S1b.md`` | — | SC-1 |`n")
@@ -5794,6 +5794,16 @@ Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/sprints/1/gate.json') -
 Put $pg10 '.team-project/sprints/1/validation.md' "# Validação`n`n| ID | Task | Achado | Onde | Cause | Owner | State | Evidência |`n|---|---|---|---|---|---|---|---|`n| S1-F1 | S1 | Régua nunca gravada: Q6, Q8, Q26–Q29 sem medida | proof/S1/round-1/quality/result.md (Q25–Q29) | environment | operator | open | baseline.json ausente |`n`n**Veredito (rodada 1):** ⚠️ aprovado com ressalva — falta a régua`n"
 $r = & $g63 $pg10
 Check 'v3.69.7: achado de ambiente da régua de qualidade, sem régua → gravar a régua e medir a qualidade (operator), sem reparo do alvo nem aceite' $r 0 @('S1-F1 de ambiente da medição: gravar a régua e medir a qualidade contra ela', 'quality\.ps1 -Baseline -Init e depois .*quality\.ps1 -Id S1', '^(?![\s\S]*target\.ps1 -Target android -Repair)', 'RUNLOG: S1 \| portão: S1-F1 de ambiente da medição')
+# v3.70.2 (R-C): a coluna Fecha com decide a rota do achado de ambiente — vence o texto (a expressão da v3.69.7 fica só sem a coluna)
+$v702 = { param($achado, $fecha) Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/sprints/1/gate.json') -Force -ErrorAction SilentlyContinue; Put $pg10 '.team-project/sprints/1/validation.md' "# Validação`n`n| ID | Task | Achado | Onde | Cause | Owner | State | Fecha com | Evidência |`n|---|---|---|---|---|---|---|---|---|`n| S1-F1 | S1 | $achado | — | environment | operator | open | $fecha | x |`n`n**Veredito (rodada 1):** ⚠️ aprovado com ressalva`n"; & $g63 $pg10 }
+$r = & $v702 'o painel de números não saiu' '`quality.ps1 -Id S1`'
+Check 'v3.70.2 R-C: Fecha com quality.ps1 → medir (operator), mesmo com o texto do achado sem a régua' $r 0 @('S1-F1 de ambiente da medição', 'quality\.ps1 -Id S1', '^(?![\s\S]*target\.ps1 -Target android -Repair)')
+$r = & $v702 'a massa de dados não carregou' 'node scripts/seed.js --base'
+Check 'v3.70.2 R-C: Fecha com outro comando → o operator roda o que a coluna diz, sem reparo do alvo nem medição' $r 0 @('S1-F1 de ambiente: rodar o que a coluna Fecha com diz \(operator\)', 'team:operator', 'S1-F1 → node scripts/seed\.js --base', 'RUNLOG: S1 \| portão: S1-F1 de ambiente → operator roda o que a coluna Fecha com diz', '^(?![\s\S]*-Repair)', '^(?![\s\S]*quality\.ps1 -Id S1)')
+$r = & $v702 'Régua nunca gravada: Q6 sem medida' 'accept.ps1 -Task S1 -Resume'
+Check 'v3.70.2 R-C: Fecha com accept.ps1 → reparo e aceite, mesmo com "régua" no texto (a coluna vence a expressão)' $r 0 @('S1-F1 de ambiente: reparar o alvo e repetir o aceite', '^(?![\s\S]*de ambiente da medição)')
+Put $pg10 '.team-project/sprints/1/validation.md' "# Validação`n`n| ID | Task | Achado | Onde | Cause | Owner | State | Evidência |`n|---|---|---|---|---|---|---|---|`n| S1-F1 | S1 | Régua nunca gravada: Q6, Q8, Q26–Q29 sem medida | proof/S1/round-1/quality/result.md (Q25–Q29) | environment | operator | open | baseline.json ausente |`n`n**Veredito (rodada 1):** ⚠️ aprovado com ressalva — falta a régua`n"
+Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/sprints/1/gate.json') -Force -ErrorAction SilentlyContinue
 Put $pg10 '.team-project/quality/baseline.json' '{ "sprint": 1, "by": "quality.ps1 -Baseline -Init" }'
 $r = & $g63 $pg10
 Check 'v3.69.7: a régua gravada depois da medição torna a qualidade velha → medir de novo (operator), mesmo com a produção igual' $r 0 @('medir \(operator', 'qualidade: a régua \(quality/baseline\.json\) foi gravada depois da medição', 'quality\.ps1 -Id S1', '^(?![\s\S]*accept\.ps1 -Task S1)')
@@ -6734,6 +6744,27 @@ Check 'v3.70.1 R-B: a espera repetida não é laço; a chave ignora horas, PID, 
 # o run.ps1 liga a regra no next (a primeira PRÓXIMA AÇÃO) e o Say fala do laço sem formulário
 $run701 = [System.IO.File]::ReadAllText((Join-Path $checks 'run.ps1'), $utf8)
 Check 'v3.70.1 R-B: o next do run.ps1 liga o histórico e o Say do laço não abre formulário' @{ Code = 0; Out = "N=$($run701.Contains('$script:NextLoopRoot = $Root'))`nS=$($run701.Contains('$script:NextLoopHeld.Level -lt 3'))" } 0 @('N=True', 'S=True')
+# ======================= v3.70.2 · estado gravado (R-C) =======================
+# A rodada (accept e target pela trava do alvo, quality.ps1) grava runs/<id>.json; a trava aponta para o registro e o dono é
+# reconhecido por ele, não pela linha de comando (a heurística da v3.69.7 fica só para a trava sem registro). O registro
+# "rodando" com o processo morto é a rodada interrompida, e o portão diz isso no motivo de medir de novo.
+$p702 = Join-Path $tmp 'v3702-runs'
+Put $p702 '.team-project/README.md' "| | |`n|---|---|`n| **Sprint corrente** | **1** — x |`n"
+$o702a = & $lib63 "`$R = '$p702'; Save-RunRecord `$R 'r1' 'quality' 'quality S1'; 'A=' + (Get-RunRecordState (Get-RunRecord `$R 'r1')); Set-RunRecordState `$R 'r1' 'terminou' 0; 'B=' + (Get-RunRecordState (Get-RunRecord `$R 'r1')); 'N=[' + (Get-RunInterruptedNote `$R 'quality S1') + ']'"
+$null = & $lib63 "Save-RunRecord '$p702' 'r2' 'accept' 'accept S1'"
+$o702b = & $lib63 "'C=' + (Get-RunRecordState (Get-RunRecord '$p702' 'r2')); 'D=' + (Get-RunInterruptedNote '$p702' 'accept S1')"
+Check 'v3.70.2 R-C: o registro da rodada — rodando, terminou; o "rodando" cujo processo saiu é a rodada interrompida, e o motivo diz' @{ Code = 0; Out = "$o702a`n$o702b" } 0 @('A=rodando', 'B=terminou', 'N=\[\]', 'C=interrompida', 'D=a rodada anterior \(accept S1, desde [^)]*\) foi interrompida sem terminar \(registro runs/r2\.json')
+$sh702 = Start-Process powershell -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 60') -PassThru -WindowStyle Hidden
+Start-Sleep -Milliseconds 1500
+$o702c = & $lib63 "`$cr = Get-ProcessCreated $($sh702.Id); New-Item -ItemType Directory -Force '$p702/.team-project/runs' | Out-Null; [IO.File]::WriteAllText('$p702/.team-project/runs/r3.json', (@{ id = 'r3'; kind = 'accept'; owner = 'accept S1'; pid = $($sh702.Id); created = `$cr; state = 'rodando' } | ConvertTo-Json -Compress)); `$l = [pscustomobject]@{ pid = $($sh702.Id); created = `$cr; owner = 'accept S1'; target = 'web'; run = 'r3' }; `$l0 = [pscustomobject]@{ pid = $($sh702.Id); created = `$cr; owner = 'accept S1'; target = 'web' }; 'R=' + (Test-TargetLockOwnerProcess `$l '$p702') + ' S=' + (Test-TargetLockOwnerProcess `$l0 '$p702')"
+Stop-Process -Id $sh702.Id -Force -ErrorAction SilentlyContinue
+Check 'v3.70.2 R-C: o dono da trava com o registro da rodada (mesmo PID e hora de criação) é do plugin, mesmo sem accept na linha de comando; sem o registro, a heurística antiga (não é)' @{ Code = 0; Out = $o702c } 0 @('R=True S=False')
+$o702d = & $lib63 "`$x = Enter-TargetLock '$p702' 'web' 'accept S9'; `$l = Read-Text '$p702/.team-project/.target-lock' | ConvertFrom-Json; 'E=[' + [string]`$x + ']|run=' + [string]`$l.run + '|st=' + (Get-RunRecordState (Get-RunRecord '$p702' ([string]`$l.run))) + '|own=' + (Test-TargetLockOwnerProcess `$l '$p702'); Exit-TargetLock '$p702'; 'X=' + (Get-RunRecordState (Get-RunRecord '$p702' ([string]`$l.run))) + ' L=' + (Test-Path '$p702/.team-project/.target-lock')"
+Check 'v3.70.2 R-C: o Enter-TargetLock grava o registro e o aponta na trava (o dono é reconhecido no shell do agente); o Exit-TargetLock o fecha como terminou' @{ Code = 0; Out = $o702d } 0 @('E=\[\]\|run=\d{8}-\d{6}-accept-\d+\|st=rodando\|own=True', 'X=terminou L=False')
+Put $p702 '.team-project/sprints/1/validation.md' "# V`n`n| ID | Task | Achado | Onde | Cause | Owner | State | Fecha com |`n|---|---|---|---|---|---|---|---|`n| S1-F1 | S1 | régua | — | environment | operator | open | ``quality.ps1 -Id S1`` |`n| S1-F2 | T-1 | soma | a.ts:1 | code | dev | open | — |`n"
+$o702e = & $lib63 "`$v = Read-ValidationFindings '$p702/.team-project/sprints/1/validation.md'; 'F1=' + `$v.Findings['S1-F1'].closes + ' F2=[' + `$v.Findings['S1-F2'].closes + ']'"
+$q702 = [System.IO.File]::ReadAllText((Join-Path $checks 'quality.ps1'), $utf8); $gt702 = [System.IO.File]::ReadAllText((Join-Path $checks 'gate.ps1'), $utf8)
+Check 'v3.70.2 R-C: a coluna Fecha com é lida (o travessão é vazio); o quality.ps1 grava o registro e o portão usa o da rodada interrompida no motivo' @{ Code = 0; Out = "$o702e`nQ=$($q702.Contains("Save-RunRecord `$Root `$script:qRun 'quality'"))`nG=$($gt702.Contains('Get-RunInterruptedNote $Root "quality $sid"'))" } 0 @('F1=quality\.ps1 -Id S1 F2=\[\]', 'Q=True', 'G=True')
 # ==== fim dos casos ====
 try { Stop-Process -Id $script:watchdog.Id -Force -ErrorAction SilentlyContinue } catch { }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

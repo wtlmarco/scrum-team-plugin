@@ -1497,6 +1497,8 @@ function Enter-TargetLock([string]$Root, [string]$Target, [string]$Owner, [int]$
     # tocado) e encerra a árvore do accept que ficou órfão quando o agente que o disparou foi encerrado.
     $lk = [ordered]@{ target = $Target; owner = $Owner; pid = $PID; created = (Get-ProcessCreated $PID); desde = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
     if ($Dir) { $lk.dir = (($Dir.Replace($Root, '').TrimStart('\', '/')) -replace '\\', '/') }
+    # v3.70.2 (R-C): a rodada ganha o registro (runs/<id>.json) e a trava aponta para ele — o dono é reconhecido pelo registro
+    $runId = New-RunRecordId ((([string]$Owner -split '\s+')[0] -replace '\.ps1$', '').ToLowerInvariant()); $lk.run = $runId
     $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes(($lk | ConvertTo-Json -Compress))
     $h = Enter-LockFile $lp $bytes $StaleHours { param($x) Get-TargetLockDir $Root $x }
     if ($h -and $h.Busy) {
@@ -1504,6 +1506,7 @@ function Enter-TargetLock([string]$Root, [string]$Target, [string]$Owner, [int]$
         return "o alvo $([string]$l.target) está em uso por '$([string]$l.owner)' (PID $([int]$l.pid), desde $([string]$l.desde); $($pu.Text)): " + $(if ($pu.Stalled) { "o processo parece travado — encerre com target.ps1 -Target $([string]$l.target) -Kill (encerra o dono da trava e a árvore dele; o run.ps1 next diz quando — do time no próprio projeto, v3.69.7)" } else { 'espere terminar — dois automatizadores no mesmo alvo quebram os dois (quem usa o alvo: target.ps1 -Target ' + [string]$l.target + ' -Who)' })
     }
     if ($h) { return "a trava do alvo ($lp) foi tomada por outro executor ao mesmo tempo — rode de novo" }
+    Save-RunRecord $Root $runId ((([string]$Owner -split '\s+')[0] -replace '\.ps1$', '').ToLowerInvariant()) $Owner $Dir
     # v3.63.2: a trava do APARELHO, comum a todos os projetos da máquina. A do projeto (.team-project/.target-lock) não via outro
     # projeto: dois projetos com o mesmo emulador entravam os dois, e o reparo de um (reiniciar o emulador) derrubava o teste do
     # outro. Tomada aqui, ela cobre o accept, o reparo, a conferência e o -Release de uma vez. Aparelho ocupado: devolve a trava
@@ -1756,6 +1759,9 @@ function Test-TargetLockOwnerProcess($Lock, [string]$Root = '') {
     if (-not $c) { return $false }
     $hasCreated = $Lock.PSObject.Properties['created'] -and $Lock.created
     if ($hasCreated -and $c.CreationDate -and $c.CreationDate.ToString('o') -ne [string]$Lock.created) { return $false }
+    # v3.70.2 (R-C): a trava que aponta para um registro de rodada com o mesmo PID e a mesma hora de criação foi tomada pelo
+    # Enter-TargetLock (código do plugin) neste processo — é do plugin, rode ele num shell próprio ou no do agente.
+    if ($hasCreated -and $Root -and $Lock.PSObject.Properties['run'] -and $Lock.run) { $rr = Get-RunRecord $Root ([string]$Lock.run); if ($rr -and [int]$rr.pid -eq [int]$Lock.pid -and [string]$rr.created -eq [string]$Lock.created) { return $true } }
     if ((Get-ProcessCommandText ([string]$c.CommandLine)) -match '(?i)[\\/](accept|target)\.ps1\b') { return $true }
     # v3.69.7 (garden S8, 06/12 14:58–15:18): o Arquiteto rodou o accept DENTRO do shell do agente (& accept.ps1 no PowerShell
     # do Claude Code, cuja linha de comando é só o Invoke-Expression do lançador). O PID da trava era o do shell, a linha de
@@ -1871,11 +1877,13 @@ function Stop-TargetLockHolder([string]$Root) {
     $l = $null; try { $l = Read-Text $lp | ConvertFrom-Json } catch { }
     if (-not $l -or [int]$l.pid -eq $PID) { return [pscustomobject]@{ Stopped = $false; Text = '' } }
     if (-not (Get-Process -Id ([int]$l.pid) -ErrorAction SilentlyContinue)) {
+        if ($l.PSObject.Properties['run']) { Set-RunRecordState $Root ([string]$l.run) 'interrompida' -Detail 'trava sem processo vivo, removida pelo -Kill' }
         Remove-Item -LiteralPath $lp -Force -ErrorAction SilentlyContinue
         return [pscustomobject]@{ Stopped = $false; Text = "trava de '$([string]$l.owner)' (PID $([int]$l.pid)) sem processo vivo — removida" }
     }
     if (-not (Test-TargetLockOwnerProcess $l $Root)) { return [pscustomobject]@{ Stopped = $false; Text = "a trava é de '$([string]$l.owner)' (PID $([int]$l.pid)), que não é um script do plugin reconhecível (hora de criação ou linha de comando não batem) — não tocado" } }
     $k = Stop-ProcessTree ([int]$l.pid)
+    if ($l.PSObject.Properties['run']) { Set-RunRecordState $Root ([string]$l.run) 'encerrada' -Detail 'target.ps1 -Kill' }   # v3.70.2
     Remove-Item -LiteralPath $lp -Force -ErrorAction SilentlyContinue
     return [pscustomobject]@{ Stopped = $true; Text = "encerrado o dono da trava '$([string]$l.owner)' (PID $([int]$l.pid), desde $([string]$l.desde)) e $([int]$k) processo(s) da árvore dele; trava removida" }
 }
@@ -2424,9 +2432,74 @@ function Get-AskFormLine([string]$Root = '') {
     $pre = if ($pd) { "comece a pergunta com $($pd.Prefix) (pendência $($pd.N) $(if ($pd.Existing) { 'já aberta' } else { 'gravada agora' }) na §7 do README; decidida: pending.ps1 resolve -N $($pd.N) -Summary `"<a decisão>`"); " } else { '' }
     "formulário (no formato da G3): ${pre}parta do texto ao stakeholder gravado em .team-project/.ask-route → plain; a pergunta diz o problema em linguagem simples e traz um 'Exemplo:' do produto; cada opção descrita, a recomendada primeiro e 'Pedir mais contexto' por último; sem código de tarefa, hash, nome de arquivo, de comando ou de regra"
 }
+# ---------- v3.70.2 (R-C, estado gravado) ----------
+# A rodada de comando (o accept e o target pela trava do alvo, o quality.ps1) grava o próprio registro em
+# .team-project/runs/<id>.json: o tipo, o dono, o PID e a hora de criação do processo, desde quando e o estado (rodando,
+# terminou, encerrada, desistiu). O portão e a trava leem o registro, em vez de deduzir pela linha de comando do processo
+# (heurística da v3.69.7) ou pela ausência do resultado. O registro "rodando" cujo processo morreu é a rodada interrompida.
+function Get-RunRecordDir([string]$Root) { return (Join-Path $Root '.team-project/runs') }
+function New-RunRecordId([string]$Kind) { return "$(Get-Date -Format 'yyyyMMdd-HHmmss')-$($Kind -replace '[^a-z0-9-]', '')-$PID" }
+function Save-RunRecord([string]$Root, [string]$Id, [string]$Kind, [string]$Owner, [string]$Dir = '') {
+    $d = Get-RunRecordDir $Root
+    try {
+        New-Item -ItemType Directory -Force $d | Out-Null
+        $rec = [ordered]@{ id = $Id; kind = $Kind; owner = $Owner; pid = $PID; created = (Get-ProcessCreated $PID); desde = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); state = 'rodando'; ended = ''; exit = $null; detail = '' }
+        if ($Dir) { $rec.dir = (($Dir.Replace($Root, '').TrimStart('\', '/')) -replace '\\', '/') }
+        [System.IO.File]::WriteAllText((Join-Path $d "$Id.json"), ($rec | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))
+        # os 200 mais novos bastam (o portão lê o último de cada dono)
+        $all = @(Get-ChildItem -LiteralPath $d -File -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object Name)
+        if ($all.Count -gt 200) { $all[0..($all.Count - 201)] | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } }
+    } catch { }
+}
+function Get-RunRecord([string]$Root, [string]$Id) {
+    if (-not $Id) { return $null }
+    $p = Join-Path (Get-RunRecordDir $Root) "$Id.json"
+    if (-not (Test-Path -LiteralPath $p)) { return $null }
+    try { return (Read-Text $p | ConvertFrom-Json) } catch { return $null }
+}
+function Set-RunRecordState([string]$Root, [string]$Id, [string]$State, $Exit = $null, [string]$Detail = '') {
+    $r = Get-RunRecord $Root $Id
+    if (-not $r -or [string]$r.state -ne 'rodando') { return }
+    $r.state = $State; $r.ended = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
+    if ($null -ne $Exit) { $r.exit = $Exit }
+    if ($Detail) { $r.detail = $Detail }
+    try { [System.IO.File]::WriteAllText((Join-Path (Get-RunRecordDir $Root) "$Id.json"), ($r | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false))) } catch { }
+}
+# O processo do registro ainda é o mesmo que o gravou (PID e hora de criação).
+function Test-RunRecordAlive($Rec) {
+    if (-not $Rec -or [int]$Rec.pid -le 0) { return $false }
+    $p = Get-Process -Id ([int]$Rec.pid) -ErrorAction SilentlyContinue
+    if (-not $p) { return $false }
+    if ($Rec.created) { $c = Get-ProcessCreated ([int]$Rec.pid); if ($c -and $c -ne [string]$Rec.created) { return $false } }
+    return $true
+}
+# O estado de fato: "rodando" com o processo morto é "interrompida" (o agente encerrado no meio, a máquina que reiniciou).
+function Get-RunRecordState($Rec) {
+    if (-not $Rec) { return '' }
+    $s = [string]$Rec.state
+    if ($s -eq 'rodando' -and -not (Test-RunRecordAlive $Rec)) { return 'interrompida' }
+    return $s
+}
+# O último registro de um dono (ex.: "accept S8", "quality S8"); $null se nenhum.
+function Get-LastRunRecord([string]$Root, [string]$Owner) {
+    $d = Get-RunRecordDir $Root
+    if (-not (Test-Path -LiteralPath $d)) { return $null }
+    foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+        try { $r = Read-Text $f.FullName | ConvertFrom-Json; if ([string]$r.owner -ieq $Owner) { return $r } } catch { }
+    }
+    return $null
+}
+# Frase para o motivo de medir de novo quando a última rodada do dono não terminou: '' se terminou ou não há registro.
+function Get-RunInterruptedNote([string]$Root, [string]$Owner) {
+    $r = Get-LastRunRecord $Root $Owner
+    $st = Get-RunRecordState $r
+    if ($st -in 'interrompida', 'encerrada') { return "a rodada anterior ($Owner, desde $([string]$r.desde)) foi $st sem terminar (registro runs/$([string]$r.id).json, v3.70.2)" }
+    return ''
+}
+
 function Exit-TargetLock([string]$Root) {
     $lp = Join-Path $Root '.team-project/.target-lock'
-    if (Test-Path -LiteralPath $lp) { try { $l = Read-Text $lp | ConvertFrom-Json; if ([int]$l.pid -eq $PID) { Remove-Item -LiteralPath $lp -Force } } catch { Remove-Item -LiteralPath $lp -Force -ErrorAction SilentlyContinue } }
+    if (Test-Path -LiteralPath $lp) { try { $l = Read-Text $lp | ConvertFrom-Json; if ([int]$l.pid -eq $PID) { if ($l.PSObject.Properties['run']) { Set-RunRecordState $Root ([string]$l.run) 'terminou' }; Remove-Item -LiteralPath $lp -Force } } catch { Remove-Item -LiteralPath $lp -Force -ErrorAction SilentlyContinue } }
     # v3.63.2: e a trava do aparelho que ESTE processo tomou (só a dele; a de outro processo ou projeto fica).
     $dd = Get-DeviceLockDir
     if (Test-Path -LiteralPath $dd) {
@@ -4336,14 +4409,15 @@ function Read-ValidationFindings([string]$Path) {
         $ii = & $col $t 'ID'; $ci = & $col $t 'Cause'
         if ($ii -lt 0 -or ($ci -lt 0 -and $si -lt 0)) { continue }
         if ($ci -ge 0) { $out.HasTable = $true }
-        $ti = & $col $t 'Task'; $ai = & $col $t 'Achado'; $oi = & $col $t 'Onde'
+        $ti = & $col $t 'Task'; $ai = & $col $t 'Achado'; $oi = & $col $t 'Onde'; $ki = & $col $t 'Fecha com'   # v3.70.2 (R-C): o comando ou a prova que fecha o achado, escrito pelo QA
         foreach ($row in $t.Rows) {
             $id = Clean-Cell (Get-Cell $row $ii); if ($id -notmatch '^S\d+-F\d+$') { continue }
-            if (-not $out.Findings.Contains($id)) { $out.Findings[$id] = @{ id = $id; task = ''; text = ''; cause = ''; state = 'open'; where = '' } }
+            if (-not $out.Findings.Contains($id)) { $out.Findings[$id] = @{ id = $id; task = ''; text = ''; cause = ''; state = 'open'; where = ''; closes = '' } }
             $f = $out.Findings[$id]
             if ($ti -ge 0 -and (Clean-Cell (Get-Cell $row $ti))) { $f.task = Clean-Cell (Get-Cell $row $ti) }
             if ($oi -ge 0 -and (Clean-Cell (Get-Cell $row $oi))) { $f.where = Clean-Cell (Get-Cell $row $oi) }   # v3.69.7: o achado da régua se reconhece pelo onde
             if ($ai -ge 0 -and (Clean-Cell (Get-Cell $row $ai))) { $f.text = Clean-Cell (Get-Cell $row $ai) }
+            if ($ki -ge 0) { $kv = Clean-Cell (Get-Cell $row $ki); if ($kv -and $kv -notmatch '^[—–-]$') { $f.closes = $kv } }
             if ($ci -ge 0) { $cv = Clean-Cell (Get-Cell $row $ci); if ($cv) { $f.cause = ConvertTo-Cause $cv; if (-not $f.cause) { $f.cause = "?$cv" } } }
             if ($si -ge 0) { $sv = (Clean-Cell (Get-Cell $row $si)).ToLowerInvariant(); if ($sv) { $f.state = ($sv -split '[\s·—–(]')[0] } }
         }

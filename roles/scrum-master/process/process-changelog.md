@@ -152,6 +152,24 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.70\.1'` → 4/0 · `-Full` → 1533 casos, 1 falha intermitente (v3.65.5, 63/0 na repetição).
 
+### Addendum v3.70.2 — estado gravado: a rodada registra quem é e como terminou, e o achado diz o que o fecha (SM + Arquiteto + QA) — 07/12/2026
+
+**Instrução:** (stakeholder, 07/12/2026) "siga para o próximo passo". Terceira entrega do plano `melhorias/plano-v3.70.0-portao-por-regras.md` (R-C).
+**Classificação:** instrumento (`lib.ps1` `Save-RunRecord`, `Set-RunRecordState`, `Get-RunRecordState`, `Get-RunInterruptedNote`, `Enter-TargetLock`, `Exit-TargetLock`, `Test-TargetLockOwnerProcess`, `Stop-TargetLockHolder`, `Read-ValidationFindings`; `quality.ps1`; `gate.ps1`) · modelo (`sprint-validation.md` do QA, coluna **Fecha com**) · regra (`impasse-matrix.md` §1d, **Estado gravado**).
+
+| Onde | O que muda |
+|---|---|
+| `runs/<id>.json` | O accept e o target (pela trava do alvo) e o `quality.ps1` gravam o registro da rodada. O `-Kill` o marca como encerrada, e o "rodando" com o processo morto é a rodada interrompida. |
+| Trava do alvo | A trava aponta o registro. O dono é reconhecido por ele, mesmo no shell do agente; a heurística da v3.69.7 fica para a trava sem registro. |
+| `gate.ps1` (medir) | A rodada anterior interrompida ou encerrada vira o motivo de medir de novo. |
+| `validation.md` (QA) | Coluna **Fecha com**. O achado de ambiente vai pelo que ela diz: medir, reparar e repetir, ou o comando que o operator roda. |
+
+**Por quê:** no garden (S8), o portão deduzia o dono da trava pela linha de comando e a natureza do achado pelo texto, e errou as duas vezes: o accept no shell do agente foi ao stakeholder, e a régua foi ao reparo do alvo. Gravado, não precisa deduzir.
+
+**Projeto antigo:** nada a fazer. A trava e o `validation.md` sem os campos novos seguem pelo caminho antigo, e o QA passa a escrever a coluna nas rodadas novas.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.70\.2|v3\.69\.7'` → 70/0 · `-Full` → 1540 casos, 0 falhas.
+
 ---
 
 ## v3.69 — A régua de qualidade: o sistema cresce dentro do padrão em qualquer tecnologia — uma medida comum, comparada com o estado aceito do projeto (SM + Arquiteto + Dev + QA) — 05/12/2026

@@ -118,7 +118,8 @@ $rules = [ordered]@{
 
 $script:qLock = $null
 # A saída solta a trava antes (o finally com exit dentro do try devolvia -1 e deixava a trava).
-function Exit-Quality([int]$Code) { if ($script:qLock) { Remove-Item -LiteralPath $script:qLock -Force -ErrorAction SilentlyContinue }; exit $Code }
+$script:qRun = ''   # v3.70.2 (R-C): o registro desta medição (runs/<id>.json)
+function Exit-Quality([int]$Code) { if ($script:qRun) { Set-RunRecordState $Root $script:qRun 'terminou' $Code }; if ($script:qLock) { Remove-Item -LiteralPath $script:qLock -Force -ErrorAction SilentlyContinue }; exit $Code }
 try {
     if ($Kill) {
         $kl = Get-QualityLock $Root $Id
@@ -127,6 +128,7 @@ try {
             $kids = Stop-ProcessTree ([int]$kl.pid)
             Stop-Process -Id ([int]$kl.pid) -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $klp -Force -ErrorAction SilentlyContinue
+            $kr = Get-LastRunRecord $Root "quality $Id"; if ($kr) { Set-RunRecordState $Root ([string]$kr.id) 'encerrada' -Detail 'quality.ps1 -Kill' }   # v3.70.2
             [Console]::Out.WriteLine("quality -Kill ${Id}: medição encerrada (pid $($kl.pid), desde $($kl.at)) com $([int]$kids) processo(s) filho(s); trava removida")
         } else {
             Remove-Item -LiteralPath $klp -Force -ErrorAction SilentlyContinue
@@ -148,6 +150,7 @@ try {
             Remove-Item -LiteralPath $qlp -Force -ErrorAction SilentlyContinue
         }
     }
+    if ($script:qLock) { $script:qRun = New-RunRecordId 'quality'; Save-RunRecord $Root $script:qRun 'quality' "quality $Id" $qd0 }
     $gp = Join-Path $Root '.team-project/guards.json'
     if (-not (Test-Path -LiteralPath $gp)) { [Console]::Error.WriteLine('quality: .team-project/guards.json não existe — rode na raiz do projeto ou passe -Root.'); Exit-Quality 2 }
     $g = Read-Text $gp | ConvertFrom-Json
