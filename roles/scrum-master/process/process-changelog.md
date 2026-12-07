@@ -134,6 +134,24 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 **Evidência (R19):** `run-all-tests.ps1 -Full` → 1529 casos, 1 falha intermitente (paridade do CDP, 8/0 na repetição) · `-Only 'v3\.70'` → ver a entrega no `CHANGELOG.md`.
 
+### Addendum v3.70.1 — o laço geral: a mesma ação com o mesmo estado sai no máximo 2 vezes e depois sobe um degrau (SM + Arquiteto + PO) — 07/12/2026
+
+**Instrução:** (stakeholder, 07/12/2026) "Segue com a v3.70.1". Segunda entrega do plano `melhorias/plano-v3.70.0-portao-por-regras.md` (R-B).
+**Classificação:** instrumento (`lib.ps1` `Test-NextLoop`, `Get-NextLoopKey`, `Get-NextLoopState`, `Get-NextLoopLines`, `Convert-LoopContextLine`; `run.ps1` `next` e `Say`) · regra (`impasse-matrix.md` §1d, **Laço**).
+
+| Onde | O que muda |
+|---|---|
+| `Convert-RunOutLine` | A primeira PRÓXIMA AÇÃO do `next` passa pelo histórico. Pela 3ª vez com a mesma chave e o mesmo retrato, o `next` dispara o Arquiteto; pela 4ª, o PO; pela 5ª, a porta única. |
+| Saída depois do laço | O disparo original (agente, prompt, depois) vira "contexto do laço — não repita", e a ação pendente da G20 passa a ser a do degrau. |
+| `Say` | A fala do laço diz que o time vai mudar o caminho, sem formulário. |
+| run-log | Cada subida grava "laço: a mesma ação N vezes sem mudar o estado → <degrau>". |
+
+**Por quê:** no garden (S7–S8), 249 de 833 linhas do run-log (30%) eram laço. Cada caso tinha um contador próprio (73 linhas), e o caso sem contador não parava.
+
+**Projeto antigo:** nada a fazer. O histórico começa no primeiro `next` com a v3.70.1.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.70\.1'` → 4/0 · `-Full` → 1533 casos, 1 falha intermitente (v3.65.5, 63/0 na repetição).
+
 ---
 
 ## v3.69 — A régua de qualidade: o sistema cresce dentro do padrão em qualquer tecnologia — uma medida comum, comparada com o estado aceito do projeto (SM + Arquiteto + Dev + QA) — 05/12/2026

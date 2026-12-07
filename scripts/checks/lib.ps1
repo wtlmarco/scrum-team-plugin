@@ -2188,6 +2188,13 @@ function Get-HeldRouteLines($Held, [string]$Header = '', [switch]$AsAction) {
 # que falam em stakeholder ou formulário viram contexto para ele. $LastAction: a PRÓXIMA AÇÃO já impressa ('' se nenhuma).
 # Linhas a imprimir, na ordem. O Out do run.ps1 (e o dos testes) passa por aqui.
 function Convert-RunOutLine([string]$s, [string]$LastAction = '') {
+    # v3.70.1 (R-B, laço geral): a primeira PRÓXIMA AÇÃO do next passa pelo histórico; a mesma ação com o mesmo estado pela
+    # 3ª vez sobe um degrau, e o que o next mandaria de novo vira contexto (sem disparo).
+    if ($script:NextLoopHeld) { return @(Convert-LoopContextLine $s) }
+    if ($script:NextLoopRoot -and -not $LastAction -and $s.StartsWith('PRÓXIMA AÇÃO:') -and -not ($script:AskRouteHeld -and -not $script:AskRouteHeld.Shown)) {
+        $lp = $null; try { $lp = Test-NextLoop $script:NextLoopRoot $s.Substring(13).Trim() } catch { $lp = $null }
+        if ($lp) { $script:NextLoopHeld = $lp; return @(Get-NextLoopLines $lp) }
+    }
     $h = $script:AskRouteHeld
     if (-not $h) { return @($s) }
     if (-not $h.Shown) {
@@ -2202,8 +2209,134 @@ function Convert-RunOutLine([string]$s, [string]$LastAction = '') {
 }
 # v3.70.0: a fala ao stakeholder com a rota retida — o time resolve; $null sem rota retida.
 function Get-HeldSayText {
+    if ($script:NextLoopHeld -and $script:NextLoopHeld.Level -lt 3) {
+        return $(if ($script:NextLoopHeld.Level -eq 1) { 'Um passo se repetiu sem avançar. O arquiteto do time vai ver por que e mudar o caminho; você não precisa fazer nada agora.' } else { 'Um passo se repetiu sem avançar, mesmo depois do arquiteto. O dono do produto vai decidir o caminho dessa parte; você não precisa fazer nada agora.' })
+    }
     if (-not $script:AskRouteHeld) { return $null }
     return 'Apareceu um problema técnico. O arquiteto do time vai resolver; você só será chamado se sobrar algo que só você pode fazer.'
+}
+
+# ---------- v3.70.1 (R-B, laço geral) ----------
+# No garden (S7–S8), 30% do run-log era o next mandando a mesma ação sem que nada mudasse: reparo pedido de novo com o
+# mesmo result.json, medição da régua que não regravava, o dono parado do alvo. Cada caso ganhou um contador próprio (73
+# linhas). A regra geral: toda PRÓXIMA AÇÃO do next tem chave (o texto sem horas, PIDs, hashes e durações) e o retrato do
+# estado que uma ação deveria mudar (os arquivos do .team-project, fora os voláteis, e o código do projeto). A mesma chave
+# com o mesmo retrato sai no máximo $NextLoopMax vezes; a seguinte sobe um degrau: Arquiteto, depois PO, depois a porta única
+# (R-A, v3.70.0). Histórico em .team-project/next-history.jsonl. Os contadores antigos ficam até a v3.70.3.
+$script:NextLoopMax = 2
+$script:NextLoopRoot = ''
+$script:NextLoopHeld = $null
+function Get-NextLoopKey([string]$Action) {
+    $k = [string]$Action
+    $k = [regex]::Replace($k, '\d{4}-\d\d-\d\d([ T]\d\d:\d\d(:\d\d)?)?', '<t>')
+    $k = [regex]::Replace($k, '\b\d\d?:\d\d(:\d\d)?\b', '<t>')
+    $k = [regex]::Replace($k, '(?i)\bpid\s*:?\s*\d+', 'pid')
+    $k = [regex]::Replace($k, '(?i)\b(?=[0-9a-f]*\d)[0-9a-f]{7,64}\b', '<h>')
+    $k = [regex]::Replace($k, '(?i)\bh[áa]\s+\d+(?:[.,]\d+)?\s*(min|s|h|seg)\b', 'há')
+    $k = [regex]::Replace($k, '(?i)\b\d+(?:[.,]\d+)?\s*(min|s|seg|ms|%|KB|MB|mil)\b', '<n>')
+    $k = [regex]::Replace($k, '\s+', ' ').Trim()
+    if ($k.Length -gt 400) { $k = $k.Substring(0, 400) }
+    return $k
+}
+# A ação que repete de propósito (esperar o que roda, reiniciar a sessão, fim da fila) ou que já é a subida (formulário, degrau
+# 1 da porta única, o próprio laço) não conta.
+function Test-NextLoopExempt([string]$Action) {
+    return [string]$Action -match '^(esperar\b|reiniciar a sessão|fim da fila|formulário (ao|de)\b|degrau 1 — /arc question|laço:)'
+}
+# Arquivo do .team-project que muda sem que a ação ande: marcadores (.next-verdict, .ask-route…), registros que só crescem
+# (run-log, *.jsonl, *.log) e o estado do portão que o próprio next regrava (gate.json).
+function Test-NextLoopVolatile([System.IO.FileInfo]$F) {
+    if ($F.Name.StartsWith('.')) { return $true }
+    if ($F.Extension -in '.jsonl', '.log', '.err', '.tmp', '.lock') { return $true }
+    if ($F.Name -in 'run-log.md', 'gate.json', 'consumption.md', 'usage.json', 'progress.json') { return $true }
+    if ($F.FullName -match '[\\/]\.team-project[\\/](\.[^\\/]+|tmp|cache)[\\/]') { return $true }
+    return $false
+}
+function Get-NextLoopState([string]$Root) {
+    $tp = Join-Path $Root '.team-project'
+    $sb = New-Object System.Text.StringBuilder
+    if (Test-Path -LiteralPath $tp) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $tp -Recurse -File -Force -ErrorAction SilentlyContinue | Sort-Object FullName)) {
+            if (Test-NextLoopVolatile $f) { continue }
+            $rel = $f.FullName.Substring($tp.Length)
+            # .md e .json pelo conteúdo (o next regrava quadro e resumo com o mesmo texto); o resto pelo tamanho e pela hora
+            $v = if ($f.Extension -in '.md', '.json', '.scn', '.txt' -and $f.Length -le 524288) { Get-FileHash12 $f.FullName } else { "$($f.Length)@$($f.LastWriteTimeUtc.Ticks)" }
+            [void]$sb.Append("$rel=$v;")
+        }
+    }
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $ErrorActionPreference = 'Continue'
+        $inRepo = (& git -C $Root rev-parse --show-toplevel 2>$null | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0 -and $inRepo) {
+            [void]$sb.Append('head=' + ((& git -C $Root rev-parse HEAD 2>$null | Out-String).Trim()) + ';')
+            [void]$sb.Append('diff=' + (Get-TextHash ((& git -C $Root diff HEAD --no-color --no-ext-diff 2>$null) -join "`n")) + ';')
+            [void]$sb.Append('new=' + (Get-TextHash ((& git -C $Root ls-files --others --exclude-standard 2>$null) -join "`n")) + ';')
+        }
+    }
+    return (Get-TextHash $sb.ToString())
+}
+# Registra a ação no histórico e diz se ela é laço: $null (segue) ou o degrau (1 Arquiteto · 2 PO · 3+ porta única).
+function Test-NextLoop([string]$Root, [string]$Action) {
+    if (-not $Action -or (Test-NextLoopExempt $Action)) { return $null }
+    $key = Get-TextHash (Get-NextLoopKey $Action)
+    $st = Get-NextLoopState $Root
+    $p = Join-Path $Root '.team-project/next-history.jsonl'
+    $n = 0
+    if (Test-Path -LiteralPath $p) {
+        $lines = @([System.IO.File]::ReadAllLines($p, (New-Object System.Text.UTF8Encoding($false))))
+        if ($lines.Count -gt 400) { $lines = $lines[($lines.Count - 400)..($lines.Count - 1)]; [System.IO.File]::WriteAllLines($p, $lines, (New-Object System.Text.UTF8Encoding($false))) }
+        foreach ($l in $lines) { try { $o = $l | ConvertFrom-Json; if ([string]$o.key -eq $key -and [string]$o.state -eq $st) { $n++ } } catch { } }
+    }
+    $count = $n + 1
+    $level = [Math]::Max(0, $count - $script:NextLoopMax)
+    $a = if ($Action.Length -gt 300) { $Action.Substring(0, 300) + '…' } else { $Action }
+    $rec = [ordered]@{ at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); key = $key; state = $st; count = $count; level = $level; action = $a }
+    $dir = Split-Path $p -Parent
+    if (Test-Path -LiteralPath $dir) { [System.IO.File]::AppendAllText($p, (($rec | ConvertTo-Json -Compress) + "`n"), (New-Object System.Text.UTF8Encoding($false))) }
+    if ($level -lt 1) { return $null }
+    $item = if ($Action -match '\b(T-\d+[a-z]?|Q-S\d+[a-z]?|F-\d+|S\d+(?:-[A-Z]\d+)?)\b') { $Matches[1] } elseif ($Action -match '(?i)\bsprint (\d+)\b') { "S$($Matches[1])" } else { '' }
+    return [pscustomobject]@{ Level = $level; Count = $count; Action = $Action; Item = $item; Root = $Root; Role = $(if ($level -eq 1) { 'architect' } elseif ($level -eq 2) { 'product-owner' } else { 'architect' }) }
+}
+function Get-NextLoopLines($Lp) {
+    $plugin = '${CLAUDE_PLUGIN_ROOT}/scripts/checks'
+    $of = if ($Lp.Item) { " de $($Lp.Item)" } else { '' }
+    $act = $Lp.Action; if ($act.Length -gt 240) { $act = $act.Substring(0, 240) + '…' }
+    $agent = { param($r) if (Get-Command Get-AgentLine -ErrorAction SilentlyContinue) { Get-AgentLine $r } else { "Agent: team:$r" } }
+    # a linha no run-log do sprint (o run.ps1 tem o Add-RunLog, a pasta $S e o número $n do sprint)
+    $s0 = Get-Variable -Name S -Scope Script -ValueOnly -ErrorAction SilentlyContinue; $n0 = Get-Variable -Name n -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($s0 -and $n0 -and (Test-Path -LiteralPath ([string]$s0)) -and (Get-Command Add-RunLog -ErrorAction SilentlyContinue)) {
+        $to = switch ($Lp.Level) { 1 { 'Arquiteto' } 2 { 'PO' } default { 'porta única (degrau 1)' } }
+        try { Add-RunLog ([string]$s0) ([string]$n0) $(if ($Lp.Item) { $Lp.Item } else { '—' }) "laço: a mesma ação $($Lp.Count) vezes sem mudar o estado → $to (v3.70.1)" $act '.team-project/next-history.jsonl' } catch { }
+    }
+    if ($Lp.Level -ge 3) {
+        # depois do Arquiteto e do PO, a porta única (R-A): a rota sem-avanço fica retida e só o degrau 1 a libera
+        Set-AskRoute $Lp.Root 'sem-avanco' $Lp.Item "laço: '$act' $($Lp.Count) vezes sem mudar o estado, depois do Arquiteto e do PO (v3.70.1)"
+        $h = $script:AskRouteHeld
+        if ($h) { $h.Shown = $true; return @(Get-HeldRouteLines $h "o next mandou a mesma ação $($Lp.Count) vezes e nada mudou, nem depois do Arquiteto e do PO: $act" -AsAction) }
+        return @("PRÓXIMA AÇÃO: formulário ao stakeholder — o next mandou a mesma ação $($Lp.Count) vezes sem mudar o estado (v3.70.1): $act")
+    }
+    if ($Lp.Level -eq 1) {
+        return @(
+            "PRÓXIMA AÇÃO: laço: Arquiteto em instância nova — o next mandou a mesma ação $($Lp.Count) vezes e nada do que ela devia mudar mudou (v3.70.1, R-B): $act. Não repita a ação: descubra por que ela não anda.",
+            "  $(& $agent 'architect')",
+            "  prompt: `"/arc question — laço$of (v3.70.1): o run.ps1 next mandou '$act' $($Lp.Count) vezes e o estado do projeto (quadro, resultados, relatórios, código) não mudou entre elas. As linhas de contexto que o next imprimiu com esta são o que ele mandaria de novo. Descubra por que a ação não anda (não rodou, falhou antes do fim, o caminho não serve, o pré-requisito falta) e resolva com os instrumentos do plugin ($plugin/target.ps1, accept.ps1 -Resume, quality.ps1, mark.ps1, o operator) ou mude o que a ação depende (plano, quadro, configuração). Não repita a mesma ação sem mudar nada. Se o caminho é decisão de produto (tirar do sprint, mudar o critério), diga — o PO decide no degrau seguinte. Volte em até 10 linhas.`"",
+            '  depois: run.ps1 next')
+    }
+    return @(
+        "PRÓXIMA AÇÃO: laço: PO decide — a mesma ação $($Lp.Count) vezes sem mudar o estado, mesmo depois do Arquiteto (v3.70.1, R-B): $act",
+        "  $(& $agent 'product-owner')",
+        "  prompt: `"/po — laço$of (v3.70.1): o run.ps1 next mandou '$act' $($Lp.Count) vezes e nada mudou, nem depois do Arquiteto. Leia o run-log do sprint e decida o caminho da parte: seguir por outro caminho (diga qual, e o Arquiteto o executa), bloquear ($plugin/mark.ps1 -Task <ID> -To blocked -Reason `"<motivo>`" -Cause outside — a fila segue) ou tirar do sprint. Volte em até 10 linhas.`"",
+        '  depois: run.ps1 next')
+}
+# O que o next ia imprimir depois de um laço vira contexto (nada é disparado de novo); a fala segue pelo Say.
+function Convert-LoopContextLine([string]$s) {
+    if (-not $s.Trim() -or $s.StartsWith('PARA O STAKEHOLDER:') -or $s.StartsWith('RUNLOG:')) { return $s }
+    if ($s -match '^\s*(Agent:|prompt:|depois:)' -and $script:NextLoopHeld -and (Get-Command Set-NextVerdict -ErrorAction SilentlyContinue)) {
+        # o disparo original já gravou a ação pendente (Get-AgentLine): volta a ser a do degrau
+        Set-NextVerdict $script:NextLoopHeld.Root 'agir' '' "disparar team:$($script:NextLoopHeld.Role) — laço (v3.70.1)"
+    }
+    if ($s -match '^\s*(sem formulário ainda|formulário \(no formato)') { return $s }   # a linha do formulário (Get-AskFormLine) da porta única
+    return "  contexto do laço (o que o next mandaria de novo — não repita): $($s.Trim())"
 }
 # v3.68.2: a .ask-route lida como objeto; $null sem rota ou com o arquivo ilegível.
 function Get-AskRoute([string]$Root) {

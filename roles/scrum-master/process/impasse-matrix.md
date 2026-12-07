@@ -1,4 +1,4 @@
-# Matriz de impasses — quem resolve cada impasse (R36)
+﻿# Matriz de impasses — quem resolve cada impasse (R36)
 
 > **Dono:** SM · **Fonte única** da regra "a decisão é de quem?" (v3.66.0). O [`hooks/impasses.json`](../../../hooks/impasses.json) é o derivado que os scripts e as guardas leem; o C3 (`scripts/checks/release.ps1`) confere os dois e confere que toda rota gravada pelo `run.ps1` e pelo `gate.ps1` existe aqui. Mudou a matriz, muda o JSON no mesmo ciclo.
 
@@ -123,6 +123,14 @@ A rota que o `run.ps1` e o `gate.ps1` gravam passa pela matriz como as outras: o
 O reparo que falhou (`waitsFor: repair`) também passa ao degrau, não ao formulário.
 
 **Origem.** No garden (S7–S8), 32 de 55 subidas eram desses tipos. A v3.68.2 já tinha a matriz, mas os 36 pontos que gravavam a rota não passavam por ela.
+
+**Laço (v3.70.1, R-B).** Toda primeira PRÓXIMA AÇÃO do `run.ps1 next` passa pelo histórico (`.team-project/next-history.jsonl`, `Test-NextLoop` da `lib.ps1`):
+- **Chave:** o texto da ação sem horas, PIDs, hashes e durações. O item continua na chave.
+- **Retrato:** os arquivos do `.team-project` (fora os voláteis: marcadores com ponto, `run-log.md`, `*.jsonl`, `*.log`, `gate.json`) e o código do projeto (HEAD, diff e arquivos novos).
+- **Regra:** a mesma chave com o mesmo retrato sai no máximo 2 vezes. A 3ª vai ao Arquiteto, a 4ª ao PO e a 5ª à porta única (rota `sem-avanco` retida). O disparo que o `next` mandaria de novo vira contexto, e a fala diz que o time resolve.
+- **Isentas:** espera, reinício da sessão, fim da fila, formulário e o próprio degrau. Repetem de propósito.
+
+Os contadores de cada caso continuam até a v3.70.3, quando saem os que a R-B cobre.
 
 **Continuam diretos** (decisão do stakeholder, 06/12/2026): `configuration`, `target-configuration`, `starting-state` (a política do `guards.json`), `commands` (o que a G14 não libera), `external-action`, `plugin-update` e os de produto e aprovação.
 
