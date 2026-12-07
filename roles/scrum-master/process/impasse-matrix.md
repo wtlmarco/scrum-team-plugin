@@ -132,6 +132,12 @@ O reparo que falhou (`waitsFor: repair`) também passa ao degrau, não ao formul
 
 Os contadores de cada caso continuam até a v3.70.3, quando saem os que a R-B cobre.
 
+**Estado gravado (v3.70.2, R-C).** O portão lê o estado registrado, em vez de deduzir:
+- **Registro da rodada** (`.team-project/runs/<id>.json`): gravado pelo accept e pelo target (na trava do alvo, que aponta o registro) e pelo `quality.ps1`. Guarda o dono, o PID, a hora de criação do processo e o estado (rodando, terminou, encerrada). O "rodando" com o processo morto é a rodada **interrompida**.
+- **Dono da trava:** a trava com o registro do mesmo PID e da mesma hora de criação é do plugin, mesmo rodando no shell do agente. A heurística da v3.69.7 (linha de comando, `progress.json`, filhos) fica só para a trava sem registro.
+- **Motivo de medir de novo:** a rodada anterior interrompida ou encerrada aparece no motivo.
+- **Coluna Fecha com** (`validation.md`): em cada achado `environment`, o QA escreve o comando ou a prova que o fecha. `quality.ps1` mede, `accept.ps1` ou `target.ps1` repara e repete, e outro comando o operator roda. Sem a coluna (formato anterior), a expressão da v3.69.7 sobre o texto segue até a v3.70.3.
+
 **Continuam diretos** (decisão do stakeholder, 06/12/2026): `configuration`, `target-configuration`, `starting-state` (a política do `guards.json`), `commands` (o que a G14 não libera), `external-action`, `plugin-update` e os de produto e aprovação.
 
 ## 2. Declarar o impasse — `impasse.ps1`

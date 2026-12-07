@@ -444,10 +444,12 @@ function Invoke-GateStep {
             }
             if ($inpS -and -not $realS) { $cmds += "$plugin/verify.ps1 -Task $sid -Mode full -Fresh"; $whyM += 'suíte: só reaproveitada por inputs nesta árvore (a revisão final roda de fato)' }
         }
-        if (-not $qFresh) { $cmds += "$plugin/quality.ps1 -Id $sid"; $whyM += $(if ($qBaseNew) { 'qualidade: a régua (quality/baseline.json) foi gravada depois da medição' } elseif ($qj) { 'qualidade: o código de produção mudou' } else { 'qualidade: sem medição' }) }
+        # v3.70.2 (R-C): a rodada anterior que não terminou (registro runs/<id>.json) é o motivo, sem deduzir
+        $qInt = Get-RunInterruptedNote $Root "quality $sid"; $aInt = Get-RunInterruptedNote $Root "accept $sid"
+        if (-not $qFresh) { $cmds += "$plugin/quality.ps1 -Id $sid"; $whyM += $(if ($qInt) { "qualidade: $qInt" } elseif ($qBaseNew) { 'qualidade: a régua (quality/baseline.json) foi gravada depois da medição' } elseif ($qj) { 'qualidade: o código de produção mudou' } else { 'qualidade: sem medição' }) }
         if (-not $aFresh) {
             $cmds += "$plugin/accept.ps1 -Task $sid -Resume"
-            $whyM += $(if (-not $aj) { 'aceite: sem medição' } elseif (-not $aScnOk) { 'aceite: os cenários mudaram' } elseif ($aBehind -and (& $sameBase $aj)) { "aceite: o app mudou desde a medição — a $($aBehind.Q) provou $($aBehind.Sc -join ', ') com o app $($aBehind.App) ($($aBehind.At)), e o aceite do portão ($([string]$aj.at)) rodou com $([string]$aj.app), da mesma produção (v3.65.11)" } elseif ($aNoop.Count) { "aceite: a $($aNoop -join ', ') fechou sem mudar nada desde a medição ($([string]$aj.at)) — a falha pode não se reproduzir; medir de novo uma vez, sem QA sobre a mesma prova (v3.65.11)" } else { 'aceite: o código de produção mudou' })
+            $whyM += $(if ($aInt) { "aceite: $aInt" } elseif (-not $aj) { 'aceite: sem medição' } elseif (-not $aScnOk) { 'aceite: os cenários mudaram' } elseif ($aBehind -and (& $sameBase $aj)) { "aceite: o app mudou desde a medição — a $($aBehind.Q) provou $($aBehind.Sc -join ', ') com o app $($aBehind.App) ($($aBehind.At)), e o aceite do portão ($([string]$aj.at)) rodou com $([string]$aj.app), da mesma produção (v3.65.11)" } elseif ($aNoop.Count) { "aceite: a $($aNoop -join ', ') fechou sem mudar nada desde a medição ($([string]$aj.at)) — a falha pode não se reproduzir; medir de novo uma vez, sem QA sobre a mesma prova (v3.65.11)" } else { 'aceite: o código de produção mudou' })
         }
         if ($aNoop.Count -and -not $aBehind) {
             $gate['noop'] = (@($noopDone) + @($aNoop) | Select-Object -Unique) -join ','; Set-GateState $S $gate
@@ -632,7 +634,7 @@ function Invoke-GateStep {
         Out "  prova da rodada: .team-project/$proofRel/ ($k arquivo(s)) · resumo dos achados abertos: .team-project/$sumRel"
         Out "  $(Get-AgentLine 'quality-assurance')"
         $resTxt = if (Test-Path -LiteralPath (Join-Path $S 'gate')) { ', as resoluções dos donos em .team-project/sprints/' + $n + '/gate/' } else { '' }
-        Out "  prompt: `"/qa sprint $n — rodada $roundNow, focada: leia .team-project/$sumRel (os achados abertos, as resoluções e o último veredito — não releia o validation.md inteiro: para acrescentar a rodada, leia só as últimas 30 linhas dele), $proofTxt$resTxt$diagTxt e o diff das Tasks Q-S$n. Julgue SÓ as frentes $(if ($stale.Count) { $stale -join ', ' } else { '(nenhuma — a base de todas é a mesma)' }) e os achados $(if ($openF.Count) { $openF -join ', ' } else { '(nenhum aberto)' }); $(if ($kept.Count) { "as frentes $($kept -join ', ') ficam como estavam (a base delas não mudou) — não as reabra" } else { 'todas as frentes venceram' }). Acrescente no fim de .team-project/sprints/$n/validation.md a seção ## Rodada $roundNow com a tabela | ID | Task | Achado | Onde | Cause | Owner | State | Evidência | (ID S$n-F<k>; Cause code|design|scenario|screen|requirement|environment|executor (executor = a ferramenta de prova do plugin falhou, não o app nem o .scn), UMA por achado, na coluna — não dentro do ID; State open|fixed|debt|wontfix; prova que não vale — o app do aceite não é o que a correção provou, ou a medição é de antes dela — é Cause environment com 'prova velha' no Achado, nunca code nem só no texto do veredito, v3.65.11)$(if (-not $vf.HasTable) { " — o validation.md ainda está no formato anterior à v3.63.0 (achados sem a coluna Cause): reescreva nessa tabela CADA achado antigo ainda aberto, com ID S$n-F<k> novo e uma causa (o que já foi resolvido fica como está)" }) e a linha **Veredito (rodada $roundNow):** ✅ | ⚠️ | ❌ — não apague a rodada anterior. Não rode build nem o app. Volte em até 15 linhas.`""
+        Out "  prompt: `"/qa sprint $n — rodada $roundNow, focada: leia .team-project/$sumRel (os achados abertos, as resoluções e o último veredito — não releia o validation.md inteiro: para acrescentar a rodada, leia só as últimas 30 linhas dele), $proofTxt$resTxt$diagTxt e o diff das Tasks Q-S$n. Julgue SÓ as frentes $(if ($stale.Count) { $stale -join ', ' } else { '(nenhuma — a base de todas é a mesma)' }) e os achados $(if ($openF.Count) { $openF -join ', ' } else { '(nenhum aberto)' }); $(if ($kept.Count) { "as frentes $($kept -join ', ') ficam como estavam (a base delas não mudou) — não as reabra" } else { 'todas as frentes venceram' }). Acrescente no fim de .team-project/sprints/$n/validation.md a seção ## Rodada $roundNow com a tabela | ID | Task | Achado | Onde | Cause | Owner | State | Fecha com | Evidência | (Fecha com: em cada achado environment, o comando ou a prova que o fecha — quality.ps1 -Id S$n para a régua ou a medição, accept.ps1 -Task S$n -Resume ou target.ps1 -Repair para o alvo, ou o comando do projeto; o next roteia por ela, v3.70.2; ID S$n-F<k>; Cause code|design|scenario|screen|requirement|environment|executor (executor = a ferramenta de prova do plugin falhou, não o app nem o .scn), UMA por achado, na coluna — não dentro do ID; State open|fixed|debt|wontfix; prova que não vale — o app do aceite não é o que a correção provou, ou a medição é de antes dela — é Cause environment com 'prova velha' no Achado, nunca code nem só no texto do veredito, v3.65.11)$(if (-not $vf.HasTable) { " — o validation.md ainda está no formato anterior à v3.63.0 (achados sem a coluna Cause): reescreva nessa tabela CADA achado antigo ainda aberto, com ID S$n-F<k> novo e uma causa (o que já foi resolvido fica como está)" }) e a linha **Veredito (rodada $roundNow):** ✅ | ⚠️ | ❌ — não apague a rodada anterior. Não rode build nem o app. Volte em até 15 linhas.`""
         Out "  depois: run.ps1 next"
         exit 0
     }
@@ -673,7 +675,10 @@ function Invoke-GateStep {
     # v3.69.7 (garden S8, 06/12): o S8-F7 era a régua de qualidade nunca gravada (Cause environment, dono operator). O portão
     # mandava reparar o alvo e repetir o aceite — três vezes, o aceite 64/64 e o achado aberto. O ambiente da MEDIÇÃO (a régua,
     # o quality.ps1, o growth.md) se resolve medindo: gravar a régua se falta e medir a qualidade contra ela.
-    $isQm = { param($f) "$($f.text) $($f.where)" -match '(?i)quality[\\/]|baseline\.json|\br[ée]gua\b|growth\.md|quality\.ps1|\bQ\d{1,2}\b' }
+    # v3.70.2 (R-C): o achado com a coluna **Fecha com** vai pelo que o QA escreveu nela — quality.ps1 (ou a régua) mede, accept.ps1
+    # ou target.ps1 repara e repete, outro comando o operator roda. Sem a coluna (formato anterior), a expressão da v3.69.7 sobre o
+    # texto e o onde (sai na v3.70.3).
+    $isQm = { param($f) if ($f.closes) { $f.closes -match '(?i)quality\.ps1|baseline' } else { "$($f.text) $($f.where)" -match '(?i)quality[\\/]|baseline\.json|\br[ée]gua\b|growth\.md|quality\.ps1|\bQ\d{1,2}\b' } }
     $envQ = @($envF | Where-Object { & $isQm $_ })
     if ($envQ.Count) {
         $idsQ = ($envQ | ForEach-Object { $_.id }) -join ', '
@@ -693,6 +698,19 @@ function Invoke-GateStep {
         Say 'Revisão final: falta medir a qualidade do código contra a régua do projeto. O time está fazendo isso; você não precisa fazer nada.'
         Out "  $(Get-AgentLine 'operator')"
         Out "  prompt: `"Chamador: sessão $sid — Rode na raiz: $(if (-not $hasBase) { "$plugin/quality.ps1 -Baseline -Init e depois " })$plugin/quality.ps1 -Id $sid (passa de 2 min: rode-o pelo $plugin/detach.ps1 -Dir .team-project/operator/$n/$sid-quality -Command com o quality entre aspas escapadas por crase; exit 3 = ainda roda: chame o MESMO comando de novo). Depois grave .team-project/sprints/$n/gate/<ID>.md para $idsQ com a linha **Resolution:** done — <a régua usada e a linha de resumo da medição>. Devolva o caminho do result.md e a linha de resumo.`""
+        Out "  depois: run.ps1 next"
+        exit 0
+    }
+    # v3.70.2: o "Fecha com" que não é medição nem reparo do alvo (seed, migração, um script do projeto) — o operator roda o que ele diz
+    $envO = @($envF | Where-Object { $_.closes -and -not (& $isQm $_) -and $_.closes -notmatch '(?i)accept\.ps1|target\.ps1|-Repair\b' })
+    if ($envO.Count) {
+        $idsO = ($envO | ForEach-Object { $_.id }) -join ', '
+        foreach ($it in $envO) { & $bumpRouted $it.id $it }; Set-GateState $S $gate
+        Add-RunLog $S $n $sid "portão: $idsO de ambiente → operator roda o que a coluna Fecha com diz; sem reparo do alvo (v3.70.2)" (& $short (($envO | ForEach-Object { "$($_.id): $($_.closes)" }) -join '; ')) "sprints/$n/validation.md"
+        Out "PRÓXIMA AÇÃO: validação do sprint $n — $idsO de ambiente: rodar o que a coluna Fecha com diz (operator); não abre Q-S$n (v3.70.2)"
+        Say 'Revisão final: falta um passo de preparo que o time já sabe qual é. O time está fazendo isso; você não precisa fazer nada.'
+        Out "  $(Get-AgentLine 'operator')"
+        Out "  prompt: `"Chamador: sessão $sid — Rode na raiz, para cada achado, o que a coluna Fecha com de .team-project/sprints/$n/validation.md diz: $(($envO | ForEach-Object { "$($_.id) → $($_.closes)" }) -join '; '). Comando que passa de 2 min: pelo $plugin/detach.ps1. Depois grave .team-project/sprints/$n/gate/<ID>.md de cada um com a linha **Resolution:** done — <o que rodou e a linha de resumo>. Devolva o resumo de cada um.`""
         Out "  depois: run.ps1 next"
         exit 0
     }
