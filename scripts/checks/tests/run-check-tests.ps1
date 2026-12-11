@@ -6782,6 +6782,48 @@ $o703 = & $lib63 "`$rl = '$p703/.team-project/sprints/1/run-log.md'; `$script:Ru
 Check 'v3.70.3: a rota retida reescreve a linha do run-log que esta chamada gravou com "→ stakeholder" (a de antes, de outra chamada, fica)' @{ Code = 0; Out = $o703 } 0 @('pela 2ª vez → Arquiteto \(degrau 1, porta única v3\.70\.0; o formulário espera o degrau\); sem QA', 'outra linha → stakeholder \(formulário\)', '^(?![\s\S]*2ª vez → stakeholder)')
 $g703 = [System.IO.File]::ReadAllText((Join-Path $checks 'gate.ps1'), $utf8); $l703 = [System.IO.File]::ReadAllText((Join-Path $checks 'lib.ps1'), $utf8)
 Check 'v3.70.3: saíram o contador do pedido 7 (env.sent), a expressão da régua sobre o texto e a heurística do progress.json no dono da trava' @{ Code = 0; Out = "S=$($g703.Contains('env.sent'))`nR=$($g703.Contains('\br[ée]gua\b'))`nP=$($l703.Contains('o progress.json da pasta da trava com esse PID'))" } 0 @('S=False', 'R=False', 'P=False')
+# ======================= v3.70.4 · a régua lê toda exceção e o laço enxerga a repetição =======================
+# Garden S9, T-141: o sprint 0 gravou exceções de Q6 e Q27 (240 no total), mas o portão só as lia na Q25 e na Q26 — o débito
+# aceito voltou a reprovar a Task. E cada medição gravava runs/<id>.json e o result.md com a hora: o retrato do laço mudava e
+# o next repetiu o disparo até a pausa manual.
+$p704 = Join-Path $tmp 'v3704-regua'
+Put $p704 'm.json' '{"limits":{"fileLoc":300,"fanOut":10,"complexity":10,"functionLoc":50,"params":5,"cloneLines":20,"cloneTokens":100},"files":[{"path":"a/d.ts","loc":10,"module":"a","layer":"dominio","functions":[{"name":"f","line":1,"complexity":14,"loc":5,"params":1}]},{"path":"b/e.ts","loc":10,"module":"b","layer":"borda","functions":[{"name":"g","line":1,"complexity":3,"loc":5,"params":1}]},{"path":"c/f.ts","loc":10,"module":"c","layer":"aplicacao","functions":[{"name":"h","line":2,"complexity":12,"loc":5,"params":1}]}],"edges":[{"from":"a/d.ts","to":"b/e.ts"},{"from":"b/e.ts","to":"a/d.ts"}],"clones":[{"a":{"path":"a/d.ts","start":1,"end":30},"b":{"path":"c/f.ts","start":1,"end":30},"lines":30,"tokens":200}],"modules":{"map":[{"name":"a"},{"name":"b"},{"name":"c"}],"source":"03"},"sources":{"edges":"scan","functions":"tool","clones":"tool"},"layers":{"dominio":["a/"],"borda":["b/"],"aplicacao":["c/"]},"duplication":{"pct":1}}'
+# a exceção do ciclo gravada na ordem inversa ("b ↔ a"): vale igual
+Put $p704 'b1.json' '{"schema":1,"sprint":"0","files":{},"modules":{},"project":{"cycles":[],"clonePairs":[],"layerEdges":[]},"exceptions":[{"dt":"DT-001","rule":"Q6","path":"a/d.ts","value":14},{"dt":"DT-002","rule":"Q27","path":"b ↔ a","value":1},{"dt":"DT-003","rule":"Q1","path":"a/d.ts → b/e.ts","value":1},{"dt":"DT-004","rule":"Q28","path":"a/d.ts ⇄ c/f.ts","value":30}]}'
+# a exceção abaixo do valor medido (Q6 13 × 14, Q28 25 × 30) não cobre; sem a do ciclo, o ciclo reprova
+Put $p704 'b2.json' '{"schema":1,"sprint":"0","files":{},"modules":{},"project":{"cycles":[],"clonePairs":[],"layerEdges":[]},"exceptions":[{"dt":"DT-001","rule":"Q6","path":"a/d.ts","value":13},{"dt":"DT-004","rule":"Q28","path":"a/d.ts ⇄ c/f.ts","value":25}]}'
+$qr704 = Join-Path $tmp 'v3704-rows.ps1'
+[System.IO.File]::WriteAllText($qr704, @'
+param([string]$Checks, [string]$MPath, [string]$BPath)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $Checks 'lib.ps1'); . (Join-Path $Checks 'quality-lib.ps1')
+$mo = Get-Content -Raw -Encoding UTF8 $MPath | ConvertFrom-Json
+$bo = Get-Content -Raw -Encoding UTF8 $BPath | ConvertFrom-Json
+$r = Get-QmRows $mo $bo @() @{ Mode = 'reprova'; Why = 't' } @{ architecture = $false; metrics = $false; duplication = $false }
+foreach ($x in $r.Rows) { if ($x.regra -in 'Q1', 'Q6', 'Q27', 'Q28') { "$($x.regra)=$($x.resultado) :: $($x.linha)" } }
+'@, (New-Object System.Text.UTF8Encoding($true)))
+$o704a = & powershell -NoProfile -ExecutionPolicy Bypass -File $qr704 -Checks $checks -MPath (Join-Path $p704 'm.json') -BPath (Join-Path $p704 'b1.json') 2>&1 | Out-String
+Check 'v3.70.4 régua: Q6, Q27 (em qualquer ordem), Q1 e Q28 leem a exceção do DT e dizem quantos passaram por ela; a função sem exceção reprova' @{ Code = 0; Out = $o704a } 0 @('(?m)^Q6=falhou :: 1: c/f\.ts:2 h \(complexidade 12\)', '(?m)^Q27=ok :: [^\r\n]*1 pela exceção da régua \(DT\)', '(?m)^Q1=ok :: [^\r\n]*1 pela exceção da régua \(DT\)', '(?m)^Q28=ok :: [^\r\n]*1 pela exceção da régua \(DT\)', '^(?![\s\S]*a/d\.ts:1 f)')
+$o704b = & powershell -NoProfile -ExecutionPolicy Bypass -File $qr704 -Checks $checks -MPath (Join-Path $p704 'm.json') -BPath (Join-Path $p704 'b2.json') 2>&1 | Out-String
+Check 'v3.70.4 régua: a exceção permite o valor gravado e nada acima (Q6 14 × 13, clone 30 × 25); o ciclo sem exceção reprova' @{ Code = 0; Out = $o704b } 0 @('(?m)^Q6=falhou :: 2: a/d\.ts:1 f \(complexidade 14\)', '(?m)^Q28=falhou', '(?m)^Q27=falhou', '(?m)^Q1=falhou')
+# o -Debt grava o ciclo pela chave em ordem, sem -Value; a Q6 sem -Value é erro de uso
+$p704d = Join-Path $tmp 'v3704-debt'
+Put $p704d '.team-project/README.md' "| | |`n|---|---|`n| **Sprint corrente** | **9** — x |`n"
+Put $p704d '.team-project/quality/baseline.json' '{"schema":1,"sprint":"0","files":{},"modules":{},"project":{"cycles":[]},"exceptions":[]}'
+$r704d = Invoke-Check 'quality.ps1' @('-Debt', 'DT-009', '-Rule', 'Q27', '-Path', 'z <-> y', '-Root', $p704d)
+$x704 = @((Get-Content -Raw -Encoding UTF8 (Join-Path $p704d '.team-project/quality/baseline.json') | ConvertFrom-Json).exceptions)
+$r704e = Invoke-Check 'quality.ps1' @('-Debt', 'DT-010', '-Rule', 'Q6', '-Path', 'a/d.ts', '-Root', $p704d)
+Check 'v3.70.4 -Debt: o ciclo da Q27 vira a chave em ordem (y ↔ z) e vale 1 sem -Value; a Q6 sem -Value sai com exit 2' @{ Code = $r704d.Code; Out = "$($r704d.Out)`nP=$($x704[0].path -eq 'y ↔ z') V=$($x704[0].value) R=$($x704[0].rule)`nQ6=$($r704e.Code)" } 0 @('P=True V=1 R=Q27', 'Q6=2')
+# o laço: a medição que reprova igual (só a hora, a duração e o registro da rodada mudam) é a mesma ação com o mesmo estado
+$p704l = Join-Path $tmp 'v3704-laco'
+Put $p704l '.team-project/README.md' "| | |`n|---|---|`n| **Sprint corrente** | **9** — x |`n"
+Put $p704l '.team-project/sprints/9/sprint-backlog.md' "# SB`n"
+$res704 = { param($i, $verdict, $pct) Put $p704l '.team-project/quality/S9/T-141/result.md' "# Qualidade · T-141 · 2026-12-11 10:0$i`n`n| Q6 | $verdict | 1: a/d.ts:1 f (complexidade 14) · $pct % · 1$i.$i s |`n"; Put $p704l ".team-project/runs/20261211-10000$i-quality-42$i.json" "{`"id`":`"20261211-10000$i-quality-42$i`",`"pid`":42$i,`"desde`":`"2026-12-11 10:0$i:00`"}" }
+$lp704 = { param($act) & $lib63 "`$script:NextLoopRoot = '$p704l'; 'O=' + ((Convert-RunOutLine '$act') -join ' §§ ')" }
+$o704l = @(for ($i = 1; $i -le 3; $i++) { & $res704 $i 'falhou' '80'; "#${i}: " + (((& $lp704 "PRÓXIMA AÇÃO: T-141 — o QA mede a régua de novo (quality.ps1 -Id T-141) — desde 2026-12-11 10:0$i") -join ' ¦ ') -replace '\r?\n', ' ¦ ') })
+Check 'v3.70.4 R-B: a medição que reprova igual (runs/ novo, hora e duração à parte) conta como repetição — a 3ª vai ao Arquiteto' @{ Code = 0; Out = ($o704l -join "`n") } 0 @('(?m)^#1: O=PRÓXIMA AÇÃO: T-141', '(?m)^#2: O=PRÓXIMA AÇÃO: T-141', '(?m)^#3: O=PRÓXIMA AÇÃO: laço: Arquiteto em instância nova')
+$o704s = & $lib63 "`$r = '$p704l/.team-project/quality/S9/T-141/result.md'; `$a = Get-NextLoopState '$p704l'; [IO.File]::WriteAllText(`$r, [IO.File]::ReadAllText(`$r).Replace('80 %', '81 %')); `$b = Get-NextLoopState '$p704l'; [IO.File]::WriteAllText(`$r, [IO.File]::ReadAllText(`$r).Replace('falhou', 'ok')); `$c = Get-NextLoopState '$p704l'; 'PCT=' + (`$a -ne `$b) + ' RES=' + (`$b -ne `$c)"
+Check 'v3.70.4 R-B: o que a rodada achou continua mudando o retrato — o percentual e o resultado' @{ Code = 0; Out = $o704s } 0 @('PCT=True RES=True')
 # ==== fim dos casos ====
 try { Stop-Process -Id $script:watchdog.Id -Force -ErrorAction SilentlyContinue } catch { }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

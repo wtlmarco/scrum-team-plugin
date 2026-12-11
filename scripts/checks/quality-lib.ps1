@@ -452,6 +452,8 @@ function Step-QmTarjan([string]$V, $Gr, $St) {
         if ($comp.Count -gt 1) { [void]$St.out.Add(((@($comp | Sort-Object)) -join ' ↔ ')) }
     }
 }
+# v3.70.4: a chave do ciclo como a medida a escreve — os módulos em ordem, com ' ↔ ' — para o -Debt digitado em outra ordem.
+function ConvertTo-QmCycleKey([string]$C) { return ((@(($C -split '↔|<->') | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Sort-Object)) -join ' ↔ ') }
 # O que a medida diz, sem escopo nem régua: módulos, dependências, ciclos, arestas de anel e clones acima do limite.
 function Get-QmAnalysis($M) {
     $lim = $M.limits
@@ -520,7 +522,10 @@ function Get-QmRows($M, $Base, [string[]]$Files, $Enf, $Have) {
     $inF = { param($p) (-not $scoped) -or $sel.ContainsKey([string]$p) }
     $inM = { param($m) (-not $scoped) -or $selMods.ContainsKey([string]$m) }
     $bFiles = Get-QmProp $Base 'files'; $bMods = Get-QmProp $Base 'modules'; $bProj = Get-QmProp $Base 'project'
-    $exc = @{}; foreach ($x in (QmArr (Get-QmProp $Base 'exceptions'))) { $k = "$($x.rule)|$($x.path)"; $v = [double]$x.value; if (-not $exc.ContainsKey($k) -or $v -gt $exc[$k]) { $exc[$k] = $v } }
+    # v3.70.4 (garden S9, T-141): toda regra da régua lê a exceção — o sprint 0 e o portão gravam Q1, Q6 e Q25–Q28, e só a
+    # Q25 e a Q26 a liam; o débito aceito voltava a reprovar a Task que só passava pelo módulo. Q27 pela chave do ciclo em ordem.
+    $exc = @{}; foreach ($x in (QmArr (Get-QmProp $Base 'exceptions'))) { $pk = if ([string]$x.rule -eq 'Q27') { ConvertTo-QmCycleKey ([string]$x.path) } else { [string]$x.path }; $k = "$($x.rule)|$pk"; $v = [double]$x.value; if (-not $exc.ContainsKey($k) -or $v -gt $exc[$k]) { $exc[$k] = $v } }
+    $byExc = { param([int]$N) if ($N) { " · $N pela exceção da régua (DT)" } else { '' } }
     $warn = $Enf.Mode -ne 'reprova'
     $na = $M.na; $src = $M.sources
     $rows = New-Object System.Collections.ArrayList; $grew = New-Object System.Collections.ArrayList
@@ -576,37 +581,46 @@ function Get-QmRows($M, $Base, [string[]]$Files, $Enf, $Have) {
     # Q27 — ciclos entre módulos
     $bc = @(QmArr (Get-QmProp $bProj 'cycles'))
     $bad = @($an.Cycles | Where-Object { $bc -notcontains $_ } | Where-Object { $c = $_; (-not $scoped) -or @(($c -split ' ↔ ') | Where-Object { $selMods.ContainsKey($_) }).Count })
-    & $emit 'Q27' 'ciclos entre módulos = 0 (§4.4)' ($hasMap -and $hasEdges) $(if (-not $hasMap) { $sddWhy } else { $edgeWhy }) 'V6' @($bad | ForEach-Object { "ciclo $_" }) $(if ($an.Cycles.Count) { "$($an.Cycles.Count) ciclo(s) já na régua, nenhum novo" } else { 'nenhum ciclo' })
+    $nx = @($bad | Where-Object { $exc.ContainsKey("Q27|$(ConvertTo-QmCycleKey $_)") }).Count
+    $bad = @($bad | Where-Object { -not $exc.ContainsKey("Q27|$(ConvertTo-QmCycleKey $_)") })
+    & $emit 'Q27' 'ciclos entre módulos = 0 (§4.4)' ($hasMap -and $hasEdges) $(if (-not $hasMap) { $sddWhy } else { $edgeWhy }) 'V6' @($bad | ForEach-Object { "ciclo $_" }) ($(if ($an.Cycles.Count) { "$($an.Cycles.Count) ciclo(s) já na régua, nenhum novo" } else { 'nenhum ciclo' }) + (& $byExc $nx))
 
     # Q28 — bloco duplicado no diff (sem -Files: o que não está na régua)
     $bp = @(QmArr (Get-QmProp $bProj 'clonePairs'))
-    $bad = @($an.ClonesOver | Where-Object { $bp -notcontains $_.Key -and ((-not $scoped) -or $sel.ContainsKey([string]$_.Clone.a.path) -or $sel.ContainsKey([string]$_.Clone.b.path)) } | ForEach-Object { $c = $_.Clone; "$($c.a.path):$($c.a.start)-$($c.a.end) ⇄ $($c.b.path):$($c.b.start)-$($c.b.end) ($($c.lines) linhas)" })
-    & $emit 'Q28' "bloco duplicado até $($lim.cloneLines) linhas ou $($lim.cloneTokens) tokens (§4.3)" ([bool]$src.clones) 'sem detector de duplicação em quality.measure (V9)' 'V9' $bad "$(@(QmArr $M.clones).Count) clone(s) medidos por $($src.clones), nenhum novo acima do limite"
+    $cand = @($an.ClonesOver | Where-Object { $bp -notcontains $_.Key -and ((-not $scoped) -or $sel.ContainsKey([string]$_.Clone.a.path) -or $sel.ContainsKey([string]$_.Clone.b.path)) })
+    $isExc = { param($o) $ek = "Q28|$($o.Key)"; $exc.ContainsKey($ek) -and [int]$o.Clone.lines -le $exc[$ek] }   # o clone não cresce além do valor
+    $nx = @($cand | Where-Object { & $isExc $_ }).Count
+    $bad = @($cand | Where-Object { -not (& $isExc $_) } | ForEach-Object { $c = $_.Clone; "$($c.a.path):$($c.a.start)-$($c.a.end) ⇄ $($c.b.path):$($c.b.start)-$($c.b.end) ($($c.lines) linhas)" })
+    & $emit 'Q28' "bloco duplicado até $($lim.cloneLines) linhas ou $($lim.cloneTokens) tokens (§4.3)" ([bool]$src.clones) 'sem detector de duplicação em quality.measure (V9)' 'V9' $bad ("$(@(QmArr $M.clones).Count) clone(s) medidos por $($src.clones), nenhum novo acima do limite" + (& $byExc $nx))
 
     # Q1 — arestas × anéis (soma ao teste de arquitetura, quando ele existe)
     $q1m = $hasEdges -and $layerToks -gt 0
     if ($q1m -or -not $Have.architecture) {
         $bl = @(QmArr (Get-QmProp $bProj 'layerEdges'))
         $bad = @($an.LayerEdges | Where-Object { $bl -notcontains $_ -and ((-not $scoped) -or $sel.ContainsKey(($_ -split ' → ')[0])) })
-        & $emit 'Q1' 'regra de dependência pelas arestas e anéis V1–V4 (§2.3)' $q1m $(if (-not $layerToks) { 'a Ficha (V1–V4) não traz a pasta de cada anel' } else { $edgeWhy }) 'V6' $bad "$(@(QmArr $M.edges).Count) aresta(s), nenhuma aponta para fora"
+        $nx = @($bad | Where-Object { $exc.ContainsKey("Q1|$_") }).Count
+        $bad = @($bad | Where-Object { -not $exc.ContainsKey("Q1|$_") })
+        & $emit 'Q1' 'regra de dependência pelas arestas e anéis V1–V4 (§2.3)' $q1m $(if (-not $layerToks) { 'a Ficha (V1–V4) não traz a pasta de cada anel' } else { $edgeWhy }) 'V6' $bad ("$(@(QmArr $M.edges).Count) aresta(s), nenhuma aponta para fora" + (& $byExc $nx))
     }
 
     # Q6 — funções (soma à ferramenta de métricas, quando ela existe)
     $q6m = [bool]$src.functions
     if ($q6m -or -not $Have.metrics) {
-        $bad = @(); $nf = 0
+        $bad = @(); $nf = 0; $nx = 0
         foreach ($f in $mf) {
             $bf = Get-QmProp $bFiles ([string]$f.path)
+            $ek = "Q6|$($f.path)"   # v3.70.4: a exceção do arquivo (o sprint 0 grava a maior complexidade dele)
             foreach ($fn in (QmArr $f.functions)) {
                 $nf++
                 $cx = if ($null -ne $fn.complexity) { [int]$fn.complexity } else { 0 }; $fl = if ($null -ne $fn.loc) { [int]$fn.loc } else { 0 }; $pa = if ($null -ne $fn.params) { [int]$fn.params } else { 0 }
                 $capC = [double]$lim.complexity; $capL = [double]$lim.functionLoc; $capP = [double]$lim.params
                 if ($bf) { if ($null -ne $bf.maxComplexity) { $capC = [Math]::Max($capC, [double]$bf.maxComplexity) }; if ($null -ne $bf.maxFnLoc) { $capL = [Math]::Max($capL, [double]$bf.maxFnLoc) }; if ($null -ne $bf.maxParams) { $capP = [Math]::Max($capP, [double]$bf.maxParams) } }
+                if ($cx -gt $capC -and $exc.ContainsKey($ek) -and $cx -le $exc[$ek]) { $nx++; $capC = $exc[$ek] }
                 $why = @(); if ($cx -gt $capC) { $why += "complexidade $cx" }; if ($fl -gt $capL) { $why += "$fl linhas" }; if ($pa -gt $capP) { $why += "$pa parâmetros" }
                 if ($why.Count) { $bad += "$($f.path):$($fn.line) $($fn.name) ($($why -join ', '))" }
             }
         }
-        & $emit 'Q6' "funções: complexidade ≤ $($lim.complexity), ≤ $($lim.functionLoc) linhas, ≤ $($lim.params) parâmetros (§4.4)" $q6m 'sem ferramenta de métricas (quality.metrics) nem funções em quality.measure (V13)' 'V13' $bad "$nf função(ões) medidas por $($src.functions)"
+        & $emit 'Q6' "funções: complexidade ≤ $($lim.complexity), ≤ $($lim.functionLoc) linhas, ≤ $($lim.params) parâmetros (§4.4)" $q6m 'sem ferramenta de métricas (quality.metrics) nem funções em quality.measure (V13)' 'V13' $bad ("$nf função(ões) medidas por $($src.functions)" + (& $byExc $nx))
     }
 
     # Q8 — duplicação do projeto (soma ao detector, quando ele existe)

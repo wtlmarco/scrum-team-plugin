@@ -13,6 +13,27 @@
 
 ---
 
+## v3.70.4 — 2026-12-11
+**Branch:** `fix/v3.70.4` a partir de `develop` (`8e331aa`, com a v3.70.3) · **Origem:** relato do garden, sprint 9 (a T-141 parou no portão e o run repetiu a mesma ação até a pausa manual); plano `melhorias/plano-v3.70.4-regua-e-laco.md` · **Processo:** não (`PATCH`) · **Regra nova:** não. São correções da v3.69 (régua) e da v3.70.1 (laço)
+
+**O que aconteceu no garden:** a T-141 reprovou por Q6 e Q27 antigas, em módulos que ela tocou mas em código que não mudou. O sprint 0 já tinha gravado esse débito como exceção, mas o portão não lia a exceção dessas regras. O QA tentou regravar a régua quatro vezes, e a G14 negou as quatro com "fora da lista operacional". O laço (R-B) não subiu ao Arquiteto porque cada medição mudava o retrato do estado.
+
+**Correções:**
+- **A régua lê toda exceção** (`quality-lib.ps1` `Get-QmRows`): a Q6, a Q27, a Q1 e a Q28 passam a respeitar a exceção do DT, como a Q25 e a Q26 já faziam, e como `standards/implementation-principles.md` §4.9 manda. A exceção permite o valor gravado e nada acima dele. A linha "ok" diz quantos passaram por exceção. O ciclo da Q27 é comparado pelos módulos em ordem (`ConvertTo-QmCycleKey`).
+- **`quality.ps1 -Debt`** aceita a chave da violação no `-Path`: o ciclo `a ↔ b` (ou `a <-> b`), a aresta `origem → destino` e o par `a ⇄ b`. Sem `-Value`, a Q27 e a Q1 valem 1.
+- **O laço enxerga a medição repetida** (`lib.ps1` `Get-NextLoopState`): `runs/` (o registro das rodadas, v3.70.2) passa a ser volátil, e o `.md`/`.json` entram no retrato sem data, hora, PID, id do registro e duração (`ConvertTo-NextLoopStableText`). A medição que reprova igual conta como a mesma ação: a 3ª vai ao Arquiteto, a 4ª ao PO. O percentual, a contagem e o resultado continuam mudando o retrato.
+- **A G14 diz o caminho da régua** (`hooks/pre-tool.ps1`): o comando ou o script do papel que chama as funções que gravam a régua, carrega a `quality-lib.ps1`/`quality-debt.ps1` ou escreve no `baseline.json` continua negado, mas a recusa cita o portão, o fix e o `quality.ps1 -Debt`, em vez de "fora da lista operacional".
+
+**Documentos:** `roles/scrum-master/process/impasse-matrix.md` §1d (o retrato do laço), `standards/quality-measure.md` §8 (a chave do `-Path` por regra; corrigido `-Debt -Id` para `-Debt`), `hooks/COVERAGE.md` (G14).
+
+**Projeto antigo:** nada a fazer. As exceções que o sprint 0 já gravou passam a valer na próxima medição. O histórico do laço (`next-history.jsonl`) recomeça a contagem pelo retrato novo.
+
+**Fora desta entrega** (recurso novo, espera o fim do congelamento D2): a regravação autorizada da régua (`-Baseline -Refresh`) e a rota própria no `next` para o achado só de legado.
+
+**Evidência:** `run-all-tests.ps1 -Only 'v3\.70\.4'` → 9/0 · `-Full` → 1552 casos, 0 falhas; C3 ok.
+
+---
+
 ## v3.70.3 — 2026-12-07
 **Branch:** `feat/v3.70.3` a partir de `develop` (`3b083c1`, com a v3.70.2) · **Origem:** plano `melhorias/plano-v3.70.0-portao-por-regras.md`, entrega 4 (tirar os retalhos que as regras cobrem) · **Processo:** v3.70 (addendum v3.70.3) · **Regra nova:** não — só tira o que as regras R-A, R-B e R-C já cobrem
 

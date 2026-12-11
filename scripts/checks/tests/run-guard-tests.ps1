@@ -112,6 +112,7 @@ $GroupBase = [ordered]@{
     'v3.44 — G14 run sem trava'      = { & $RunBase -NoRun -Guards '' }
     'v3.51.2 — negações do fix run'  = { & $RunBase -Guards $npmTest }
     'v3.47.1 — G14'                  = { & $RunBase -Guards $npmTest }
+    'v3.70.4 — a régua mexida por fora' = { & $RunBase -Guards $npmTest }
     'v3.48 — achados'                = { & $RunBase -Guards $npmTest }
     'v3.47 (M2)'                     = { & $RunBase -Guards '' }
     'v3.47 (M3)'                     = { & $RunBase -Task T-001 -Guards '' }
@@ -394,6 +395,16 @@ $cases = @(
        Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:architect'; tool_input = @{ command = '$d = "$env:TEMP\claude\x\scratchpad\f003"; New-Item -ItemType Directory -Force $d' } } },
     @{ Name = 'G14 Arquiteto executa arquivo do scratchpad: negado'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'G14'
        Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:architect'; tool_input = @{ command = 'node "$env:TEMP\claude\x\scratchpad\f003\gap1.js"' } } },
+    # ---------- v3.70.4 — a régua mexida por fora: negada COM o caminho (garden S9, T-141: quatro tentativas, "fora da lista") ----------
+    @{ Name = 'G14 v3.70.4: QA carrega a quality-lib e chama New-QmBaseline: negado com o caminho do -Debt'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'régua de qualidade mexida por fora*quality.ps1*-Debt DT-'
+       Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:quality-assurance'; tool_input = @{ command = ". '$root\scripts\checks\lib.ps1'; . '$root\scripts\checks\quality-lib.ps1'; `$m = Get-Content .team-project/quality/pre-sprint/S0/measure.json -Raw | ConvertFrom-Json; Save-QmBaseline . (New-QmBaseline `$m `$null '9' 1 'x')" } } },
+    @{ Name = 'G14 v3.70.4: QA roda script do scratchpad que regrava a régua: negado com o caminho, não "script"'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'régua de qualidade mexida por fora'
+       Setup = { $d = Join-Path ([System.IO.Path]::GetTempPath()) 'claude/x/scratchpad'; New-Item -ItemType Directory -Force $d | Out-Null; [System.IO.File]::WriteAllText((Join-Path $d 'regrava.ps1'), "`$p = `$env:CLAUDE_PLUGIN_ROOT`n. `"`$p/scripts/checks/quality-lib.ps1`"`n`$b = New-QmBaseline `$m `$null '9' 1 'x'`n") }
+       Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:quality-assurance'; tool_input = @{ command = ('powershell -NoProfile -File "' + (Join-Path ([System.IO.Path]::GetTempPath()) 'claude/x/scratchpad/regrava.ps1') + '"') } } },
+    @{ Name = 'G14 v3.70.4: Copy-Item sobre o baseline.json: negado (a G8 chega antes: o arquivo não é do papel)'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'quality/baseline.json'
+       Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:quality-assurance'; tool_input = @{ command = 'Copy-Item -LiteralPath .team-project/quality/S0/b.json -Destination .team-project/quality/baseline.json -Force' } } },
+    @{ Name = 'G14 v3.70.4: quality.ps1 -Debt pelo plugin segue liberado'; Script = 'pre-tool.ps1'; Expect = 0; ExpectOut = '"permissionDecision":"allow"'
+       Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:quality-assurance'; tool_input = @{ command = "powershell -NoProfile -File `"$root\scripts\checks\quality.ps1`" -Debt DT-009 -Rule Q25 -Path src/a.ts -Value 400" } } },
     # ---------- v3.47.1 — G14: propriedade entre parênteses, método negado, git branch de leitura, --version, trecho citado ----------
     @{ Name = 'G14 (Get-Content f).Count liberado (teto do report do operator)'; Script = 'pre-tool.ps1'; Expect = 0; ExpectOut = '"permissionDecision":"allow"'
        Payload = @{ tool_name = 'PowerShell'; agent_type = 'team:operator'; tool_input = @{ command = '(Get-Content .team-project/operator/1/T-001/report.md).Count; (Get-Item .team-project/operator/1/T-001/report.md).Length' } } },
