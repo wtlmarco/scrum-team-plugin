@@ -2252,8 +2252,21 @@ function Test-NextLoopVolatile([System.IO.FileInfo]$F) {
     if ($F.Name.StartsWith('.')) { return $true }
     if ($F.Extension -in '.jsonl', '.log', '.err', '.tmp', '.lock') { return $true }
     if ($F.Name -in 'run-log.md', 'gate.json', 'consumption.md', 'usage.json', 'progress.json') { return $true }
-    if ($F.FullName -match '[\\/]\.team-project[\\/](\.[^\\/]+|tmp|cache)[\\/]') { return $true }
+    # v3.70.4 (garden S9, T-141): runs/ é o registro de quem rodou (R-C, v3.70.2), não o que mudou — a medição que reprovava
+    # igual gravava um registro novo a cada vez, e o laço nunca chegava à 3ª.
+    if ($F.FullName -match '[\\/]\.team-project[\\/](\.[^\\/]+|tmp|cache|runs)[\\/]') { return $true }
     return $false
+}
+# v3.70.4: o texto do arquivo sem os carimbos de cada rodada — data, hora, PID, id de registro e duração —, para o retrato
+# comparar o que a rodada achou, não quando rodou. Percentual, contagem e hash ficam (são resultado).
+function ConvertTo-NextLoopStableText([string]$T) {
+    $t = [regex]::Replace($T, '\b\d{8}-\d{6}(-[a-z0-9-]+)?\b', '<run>')
+    $t = [regex]::Replace($t, '\d{4}-\d\d-\d\d([ T]\d\d:\d\d(:\d\d(\.\d+)?)?([+-]\d\d:\d\d|Z)?)?', '<t>')
+    $t = [regex]::Replace($t, '\b\d\d?:\d\d(:\d\d)?\b', '<t>')
+    $t = [regex]::Replace($t, '(?i)\b(pid\W{0,3})\d+', '$1<n>')
+    $t = [regex]::Replace($t, '(?i)\bh[áa]\s+\d+(?:[.,]\d+)?\s*(min|s|h|seg)\b', 'há')
+    $t = [regex]::Replace($t, '(?i)\b\d+(?:[.,]\d+)?\s*(ms|s|seg|min)\b', '<d>')
+    return $t
 }
 function Get-NextLoopState([string]$Root) {
     $tp = Join-Path $Root '.team-project'
@@ -2263,7 +2276,8 @@ function Get-NextLoopState([string]$Root) {
             if (Test-NextLoopVolatile $f) { continue }
             $rel = $f.FullName.Substring($tp.Length)
             # .md e .json pelo conteúdo (o next regrava quadro e resumo com o mesmo texto); o resto pelo tamanho e pela hora
-            $v = if ($f.Extension -in '.md', '.json', '.scn', '.txt' -and $f.Length -le 524288) { Get-FileHash12 $f.FullName } else { "$($f.Length)@$($f.LastWriteTimeUtc.Ticks)" }
+            # v3.70.4: sem os carimbos de hora da rodada (ConvertTo-NextLoopStableText)
+            $v = if ($f.Extension -in '.md', '.json', '.scn', '.txt' -and $f.Length -le 524288) { $tx = $null; try { $tx = [System.IO.File]::ReadAllText($f.FullName) } catch { }; if ($null -ne $tx) { Get-TextHash (ConvertTo-NextLoopStableText $tx) } else { Get-FileHash12 $f.FullName } } else { "$($f.Length)@$($f.LastWriteTimeUtc.Ticks)" }
             [void]$sb.Append("$rel=$v;")
         }
     }
