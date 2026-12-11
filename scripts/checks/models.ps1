@@ -1,6 +1,6 @@
 ﻿# Modelo por papel (v3.47) — lê .team-project/models.json e diz com qual `model` disparar cada papel.
 # Uso:  powershell -NoProfile -File scripts/checks/models.ps1 -Role developer     → imprime só o modelo configurado (vazio = não configurado)
-#       powershell -NoProfile -File scripts/checks/models.ps1                      → tabela dos 7 papéis (efetivo, origem)
+#       powershell -NoProfile -File scripts/checks/models.ps1                      → tabela dos papéis e do executor de Task (efetivo, origem)
 #       powershell -NoProfile -File scripts/checks/models.ps1 -Check               → valida o arquivo; exit 1 se houver problema
 # -Role aceita o nome do agente ou o apelido do comando (arc dev po qa sm ux). Chave ligada vence o modelo do agente e as
 # exceções do processo (trilha leve, 3ª instância); sem a chave, valem eles. A guarda G17 nega o disparo com outro modelo.

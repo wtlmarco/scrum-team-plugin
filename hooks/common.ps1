@@ -689,12 +689,14 @@ function Get-Marker([string]$ProjectDir, [string]$Name) {
 
 # v3.47 (G17) - modelo por papel: .team-project/models.json, do stakeholder e opcional.
 # Chaves = os 7 agentes do time (ou o apelido do comando: arc dev po qa sm ux); valores = o enum da ferramenta Agent.
-# v3.52.2: o executor de Task (task-runner) fica fora de propósito — instrumento do run, modelo fixo no agents/task-runner.md
-# (sonnet); a G17 cala para ele e o models.json o trata como papel desconhecido.
+# v3.52.2: o executor de Task (task-runner) ficava fora de propósito, com modelo fixo no agents/task-runner.md (sonnet).
+# v3.71.0 (M2, medição S7–S9 do garden: 71 instâncias, US$ 21,8, saída média de 386 tokens por chamada): o agente passa a
+# haiku e a chave "task-runner" entra no models.json — "task-runner": "sonnet" desfaz a troca sem versão nova, e a G17
+# confere. A chave é "task-runner", nunca "executor": "executor" é o perfil Arquiteto executor.
 # Chave que falta = o modelo do proprio agente (agents/<papel>.md) e as excecoes do processo. Chave ligada VENCE tudo.
 # Chave que comeca com "_" e comentario. Valor ou chave invalida e ignorado e listado em Problems; arquivo
 # ilegivel = como ausente (falha aberta, D5).
-$script:ModelRoles   = @('architect', 'developer', 'operator', 'product-owner', 'quality-assurance', 'scrum-master', 'security-engineer', 'user-experience')
+$script:ModelRoles   = @('architect', 'developer', 'operator', 'product-owner', 'quality-assurance', 'scrum-master', 'security-engineer', 'user-experience', 'task-runner')
 $script:ModelAliases = @{ arc = 'architect'; dev = 'developer'; po = 'product-owner'; qa = 'quality-assurance'; sm = 'scrum-master'; sec = 'security-engineer'; ux = 'user-experience' }
 $script:ModelValues  = @('opus', 'sonnet', 'haiku', 'fable')
 
