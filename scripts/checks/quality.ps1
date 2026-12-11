@@ -35,6 +35,8 @@
 #                     e a estimativa de partida (guards.json → quality.effort), em sprints/0/quality-adequacy.md e .json
 #   -Debt <DT-nnn> -Rule <Qnn> -Path <arquivo|módulo> [-Value <n>]   o achado tardio (§6.1, momento 4): a exceção da régua com o
 #                     DT — a linha do Product Backlog é do PO. Sem -Value, a Q25 mede as linhas do arquivo agora.
+#                     v3.70.4: -Path também é o ciclo da Q27 ("a ↔ b"), a aresta da Q1 ("origem → destino") ou o par da Q28
+#                     ("a ⇄ b"); Q27 e Q1 sem -Value valem 1. Toda regra da régua (Q1, Q6, Q25–Q28) lê a exceção.
 #   -Repeated         o achado com a mesma causa e a mesma regra em 2 sprints ou mais (validation.md dos 4 últimos): proposta de
 #                     verificação automática para a retrospectiva (plano v3.69 §6.4)
 
@@ -65,12 +67,15 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 if ($Debt) {
     if ($Debt -notmatch '^DT-\d+$' -or $Rule -notmatch '^Q\d+$' -or -not $Path) { [Console]::Error.WriteLine('quality -Debt: use -Debt DT-<nnn> -Rule Q<nn> -Path <arquivo ou módulo> [-Value <n>].'); exit 2 }
     if (-not (Read-QmBaseline $Root)) { [Console]::Error.WriteLine('quality -Debt: sem régua (.team-project/quality/baseline.json) — não há o que excetuar; grave-a antes (quality.ps1 -Baseline -Init ou o sprint 0).'); exit 2 }
-    $rel0 = ($Path -replace '\\', '/') -replace '^\./', ''
+    # v3.70.4: Q27 (ciclo "a ↔ b"), Q1 (aresta "origem → destino") e Q28 (par "a ⇄ b") — o -Path é a chave, como o sprint 0
+    # a grava; Q27 e Q1 valem 1 sem -Value.
+    $rel0 = if ($Rule -eq 'Q27') { ConvertTo-QmCycleKey $Path } elseif ($Rule -eq 'Q28') { (@(($Path -replace '\\', '/') -split '⇄' | ForEach-Object { $_.Trim() -replace '^\./', '' } | Where-Object { $_ } | Sort-Object)) -join ' ⇄ ' } elseif ($Rule -eq 'Q1') { (($Path -replace '\\', '/') -replace '(^|\s)\./', '$1').Trim() } else { ($Path -replace '\\', '/') -replace '^\./', '' }
     $val = $Value
     if ($val -lt 0) {
         $full0 = Join-Path $Root $rel0
-        if ($Rule -eq 'Q25' -and (Test-Path -LiteralPath $full0 -PathType Leaf)) { $val = Get-QmLoc $full0 }
-        else { [Console]::Error.WriteLine("quality -Debt: -Value é obrigatório para $Rule (só a Q25 de um arquivo existente se mede sozinha)."); exit 2 }
+        if ($Rule -in 'Q27', 'Q1') { $val = 1 }
+        elseif ($Rule -eq 'Q25' -and (Test-Path -LiteralPath $full0 -PathType Leaf)) { $val = Get-QmLoc $full0 }
+        else { [Console]::Error.WriteLine("quality -Debt: -Value é obrigatório para $Rule (a Q25 de um arquivo existente se mede sozinha; a Q27 e a Q1 valem 1)."); exit 2 }
     }
     $lims0 = Get-QmLimits $(if (Test-Path -LiteralPath (Join-Path $Root '.team-project/guards.json')) { $g0 = Read-Text (Join-Path $Root '.team-project/guards.json') | ConvertFrom-Json; Get-QmProp $g0 'quality' } else { $null })
     $limv = switch ($Rule) { 'Q25' { $lims0.fileLoc } 'Q26' { $lims0.fanOut } 'Q6' { $lims0.complexity } 'Q28' { $lims0.cloneLines } default { 0 } }

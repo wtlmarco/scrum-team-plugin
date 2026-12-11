@@ -628,6 +628,19 @@ function Test-NetWrites([string]$Cmd) {
 # v3.51.4: script .ps1 que o papel escreveu — no scratchpad (temporário) ou em .team-project/ — roda quando o CONTEÚDO dele
 # passaria pela G14 linha a linha e cada destino de escrita dele passa pela G5/G8/G9 (a tabela-ouro do QA e a medição de
 # cobertura do operator, note.md item 10). Um nível só: script que chama outro script fica de fora.
+# v3.70.4 (garden S9, T-141): a régua de qualidade mexida por fora — as funções que gravam a régua chamadas direto, as
+# bibliotecas dela carregadas (dot-source) ou o baseline.json como destino de escrita. A régua só muda pelo portão aprovado,
+# pelo fechamento do fix e pelo quality.ps1 -Debt; o QA tentou regravá-la quatro vezes e a G14 negava com "fora da lista".
+# Só a CHAMADA (começo de trecho, depois de = ou de &): buscar o nome no código-fonte (Select-String) não é mexer na régua.
+$script:g14RulerPattern = '(?im)(^|[;|{(=&])\s*(New-QmBaseline|Save-QmBaseline|Add-QmException|Add-QmAdequacyExceptions|Add-QmGateDebts|Update-QmBaselineOnGate)\b|(^|[\s;{(&])\.\s+["'']?[^;|&\r\n]*quality-(lib|debt)\.ps1'
+$script:g14Ruler = $false
+function Test-RulerTamper([string]$Text) {
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $false }
+    if ($Text -match $script:g14RulerPattern) { return $true }
+    foreach ($t in @(Get-WriteTargets $Text)) { if ([string]$t -match '(?i)(^|[\\/])quality[\\/]baseline\.json["'']?$') { return $true } }
+    return $false
+}
+
 function Test-ScriptRun([string]$Seg) {
     if ($script:g14Depth -gt 0) { return $false }
     $s = (Restore-Quoted $Seg).Trim()
@@ -644,6 +657,7 @@ function Test-ScriptRun([string]$Seg) {
     if (-not (Test-Path -LiteralPath $full -PathType Leaf) -or (Get-Item -LiteralPath $full).Length -gt 65536) { return $false }
     $body = [System.IO.File]::ReadAllText($full, (New-Object System.Text.UTF8Encoding($false)))
     if ($body -match $script:g14Forbidden) { return $false }
+    if (Test-RulerTamper $body) { $script:g14Ruler = $true; return $false }   # v3.70.4: a recusa diz o caminho da régua
     foreach ($t in (Get-WriteTargets $body)) {
         if (Test-ProviderDrive $t) { continue }
         $tf = if ([System.IO.Path]::IsPathRooted($t)) { $t } else { Join-Path $base $t }
@@ -1008,16 +1022,20 @@ function Test-G14([object]$ToolInput) {
         }
     }
     $why = 'fora da lista operacional do run'
+    $rulerWhy = "régua de qualidade mexida por fora — a régua (.team-project/quality/baseline.json) só muda pelo portão aprovado, pelo fechamento do fix ou por ``powershell -NoProfile -File `"`${CLAUDE_PLUGIN_ROOT}/scripts/checks/quality.ps1`" -Debt DT-<n> -Rule Q<n> -Path <arquivo, módulo, ciclo 'a ↔ b', aresta 'a → b' ou par 'a ⇄ b'>``. Achado antigo, fora do diff da Task: registre como achado da régua; o PO decide o DT e o -Debt grava a exceção (Q1, Q6 e Q25–Q28 a leem, v3.70.4). Não regrave a régua"
     $fm = [regex]::Match($cmd, $script:g14Forbidden)
-    if ($fm.Success) {
+    if (Test-RulerTamper $cmd) { $why = $rulerWhy }
+    elseif ($fm.Success) {
         $hint = if ($fm.Value -match '(?i)IO\.(File|Directory)') { ' — para gravar arquivo use o Edit/Write ou [IO.File]::WriteAllText(<caminho resolvido>, …); apagar, mover e copiar vão pelo cmdlet (Remove-Item, Move-Item, Copy-Item) com o caminho literal' } else { '' }
         $why = "construção que a G14 não libera (``$($fm.Value)``)$hint"
     }
     else {
         $script:g14Allowed = @($script:runBase) + @($cfg.runCommands) + @(Get-RepairCommands $script:projectDir)
-        $script:badSeg = ''; $script:badSegInner = ''
+        $script:badSeg = ''; $script:badSegInner = ''; $script:g14Ruler = $false
         if (Test-CommandText $cmd 0) { return $true }
         $badSeg = if ($script:badSegInner) { [string]$script:badSegInner } else { [string]$script:badSeg }
+        if ($script:g14Ruler) { $why = $rulerWhy }   # v3.70.4: o script do papel que mexe na régua
+        else {
         # projeto sem runCommands: o harness decide, como antes — EXCETO as esperas e os atalhos que a G14 nega com rota
         # (v3.65.0, A1-03: o COVERAGE, o roteiro do dev e o do watcher dizem que a G14 nega Start-Sleep com a rota; sem
         # runCommands o comando caía no pedido de permissão do harness, que é a trava que a G14 existe para evitar).
@@ -1040,8 +1058,10 @@ function Test-G14([object]$ToolInput) {
         elseif ($isPs1) { $why = "script (``$badSeg``) — passa o script que o próprio papel gravou no scratchpad ou em .team-project/, quando cada linha dele passaria pela G14 e cada destino de escrita é dele; o trecho do script que não passaria é o motivo — rode-o sozinho para ver" }
         elseif ($badSeg -match '^__metodo_(\w+)') { $why = "fora da lista operacional do run — chamada de método .$($Matches[1])() sobre o resultado de um comando; a G14 só libera propriedade (.Count, .Length, .Lines) — para escrever ou apagar, use o cmdlet" }
         else { $why = "fora da lista operacional do run — o trecho recusado é ``$badSeg``" + $(if ($badSeg -ne $cmd.Trim()) { ' (os outros trechos do comando composto passaram; rode esse trecho sozinho ou troque a forma)' } else { '' }) }
+        }
     }
     $short = if ($cmd.Length -gt 120) { $cmd.Substring(0, 120) + '…' } else { $cmd }
+    if ($why -eq $rulerWhy) { Deny 'G14' $short "comando com $why ($short)." }
     Deny 'G14' $short "comando $why ($short). Durante o run, o harness não pode parar para perguntar ao stakeholder: rode comandos simples, um por chamada, da lista (hooks/COVERAGE.md G14 + guards.json → runCommands). Comando de build/teste/lint do projeto que escapou da declaração do plano ('### Comandos da Task') e falta na lista: devolva à sessão a linha '<ID> 🔺 comando: <prefixo do comando>' — a sessão abre o mesmo formulário único do run.ps1 next (v3.55.0) e, liberado, o run.ps1 allow grava o prefixo em runCommands; dev → termine o turno com essa linha, sem 🔺 GAP de desenho. Instalação, rede, push ou destrutivo não entram no run: bloqueio da Task (degrau 1)."
 }
 

@@ -126,11 +126,11 @@ O reparo que falhou (`waitsFor: repair`) também passa ao degrau, não ao formul
 
 **Laço (v3.70.1, R-B).** Toda primeira PRÓXIMA AÇÃO do `run.ps1 next` passa pelo histórico (`.team-project/next-history.jsonl`, `Test-NextLoop` da `lib.ps1`):
 - **Chave:** o texto da ação sem horas, PIDs, hashes e durações. O item continua na chave.
-- **Retrato:** os arquivos do `.team-project` (fora os voláteis: marcadores com ponto, `run-log.md`, `*.jsonl`, `*.log`, `gate.json`) e o código do projeto (HEAD, diff e arquivos novos).
+- **Retrato:** os arquivos do `.team-project` (fora os voláteis: marcadores com ponto, `run-log.md`, `*.jsonl`, `*.log`, `gate.json` e, desde a v3.70.4, o registro das rodadas em `runs/`) e o código do projeto (HEAD, diff e arquivos novos). Desde a v3.70.4, o `.md` e o `.json` entram sem os carimbos da rodada (data, hora, PID, id do registro e duração). A medição que reprova igual conta como a mesma ação; percentual, contagem e resultado continuam mudando o retrato.
 - **Regra:** a mesma chave com o mesmo retrato sai no máximo 2 vezes. A 3ª vai ao Arquiteto, a 4ª ao PO e a 5ª à porta única (rota `sem-avanco` retida). O disparo que o `next` mandaria de novo vira contexto, e a fala diz que o time resolve.
 - **Isentas:** espera, reinício da sessão, fim da fila, formulário e o próprio degrau. Repetem de propósito.
 
-Os contadores de cada caso que contam "rodou e falhou de novo" ficam (o estado muda, a R-B não os cobre); a v3.70.3 tirou os que a R-B e o registro cobrem.
+Os contadores de cada caso que contam "rodou e falhou de novo" ficam quando o resultado muda entre as rodadas (aí a R-B não os cobre); a rodada que falha com o mesmo resultado já é laço desde a v3.70.4. A v3.70.3 tirou os contadores que a R-B e o registro cobrem.
 
 **Estado gravado (v3.70.2, R-C).** O portão lê o estado registrado, em vez de deduzir:
 - **Registro da rodada** (`.team-project/runs/<id>.json`): gravado pelo accept e pelo target (na trava do alvo, que aponta o registro) e pelo `quality.ps1`. Guarda o dono, o PID, a hora de criação do processo e o estado (rodando, terminou, encerrada). O "rodando" com o processo morto é a rodada **interrompida**.
