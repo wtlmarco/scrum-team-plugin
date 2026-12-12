@@ -4376,6 +4376,36 @@ Put $pq691 '.team-project/quality/baseline.json' '{"schema":1,"at":"2026-12-01 1
 $o691 = & powershell -NoProfile -ExecutionPolicy Bypass -File $fd691 -Checks $checks -Root $pq691 -Mode improve 2>&1 | Out-String
 Check 'v3.69.1: o arquivo que ficou melhor que a régua grava o número novo (fechamento do fix)' @{ Code = $LASTEXITCODE; Out = $o691 } 0 @('IMP=\[src/vendas/a\.ts: 320 → 306 linhas\] LOC=306')
 
+# v3.72.0 regra 39: o passo de Anel borda pede o bloco Contrato HTTP com as API-<n> de standards/implementation-api-design.md.
+Remove-Item -LiteralPath (Join-Path $pq691 '.team-project/quality/baseline.json') -Force -ErrorAction SilentlyContinue
+Edit-File $sb691 '| **Aprovado em** | 2026-09-01 |' '| **Aprovado em** | 2026-12-12 |'
+$s2a72 = "- debt: ``src/vendas/a.ts`` — DT-007`n- none: a Task só muda a rota existente"
+$stepB72 = "### Passo 1 — rota`n- **Arquivo:** ``src/vendas/a.ts`` · **Anel:** borda · **Ação:** ALTERAR`n- **Standard aplicável:** ``standards/implementation-api-design.md`` API-6 — erro em Problem Details`n"
+$c72 = { param([string]$Body) "## 5. Registros de infraestrutura`n$Body`n`n" }
+Put $pq691 $pl691 ((& $plan691 $s2a72 $stepB72) -replace '## 6\. Testes', ((& $c72 '- **Configuração:** nenhuma') + '## 6. Testes'))
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.72.0 regra 39: passo na borda sem o bloco Contrato HTTP reprova' $r 1 @('\| http \| falhou.*Passo 1 com \*\*Anel:\*\* borda e o plano sem o bloco \*\*Contrato HTTP\*\*.*regra 39')
+Put $pq691 $pl691 ((& $plan691 $s2a72 $stepB72) -replace '## 6\. Testes', ((& $c72 "- **Contrato HTTP** *(regra 39)*:`n  | Rota | Verbo | Sucesso | Erros (API-6) | Cache · idempotência | Regras |`n  |---|---|---|---|---|---|`n  | ``/v1/pedidos/{id}`` | GET | 200 | 404 | ``no-store`` · — | API-1, API-5, API-9 |") + '## 6. Testes'))
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.72.0 regra 39: bloco Contrato HTTP com API-<n> do standard — passa' $r 0 @('\| http \| ok.*Contrato HTTP com \d+ regra\(s\) API-<n> citada\(s\); 1 passo\(s\) na borda')
+Put $pq691 $pl691 ((& $plan691 $s2a72 $stepB72) -replace '## 6\. Testes', ((& $c72 "- **Contrato HTTP** *(regra 39)*:`n  | ``/v1/pedidos/{id}`` | GET | 200 | 404 | — | API-99 |") + '## 6. Testes'))
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.72.0 regra 39: API-<n> que o standard não tem reprova' $r 1 @('\| http \| falhou.*API-99 não existe em standards/implementation-api-design\.md \(API-1 a API-12\)')
+Put $pq691 $pl691 ((& $plan691 $s2a72 $stepB72) -replace '## 6\. Testes', ((& $c72 "- **Contrato HTTP:** n/a — a borda desta Task é a tela de pedidos, sem rota HTTP") + '## 6. Testes'))
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.72.0 regra 39: borda que não é HTTP com n/a e motivo — passa' $r 0 @('\| http \| ok.*n/a: n/a — a borda desta Task é a tela')
+Put $pq691 $pl691 ((& $plan691 $s2a72 $stepB72) -replace '## 6\. Testes', ((& $c72 "- **Contrato HTTP:** n/a") + '## 6. Testes'))
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.72.0 regra 39: n/a sem motivo reprova' $r 1 @('\| http \| falhou.*n/a sem o motivo')
+Put $pq691 $pl691 (& $plan691 $s2a72 $stepOk691)
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.72.0 regra 39: sem passo na borda, n-a' $r 0 @('\| http \| n-a.*nenhum passo com \*\*Anel:\*\* borda')
+Edit-File $sb691 '| **Aprovado em** | 2026-12-12 |' '| **Aprovado em** | 2026-12-10 |'
+Put $pq691 $pl691 ((& $plan691 $s2a72 $stepB72) -replace '## 6\. Testes', ((& $c72 '- **Configuração:** nenhuma') + '## 6. Testes'))
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.72.0 regra 39: sprint com o ③ aprovado antes da v3.72.0 — n-a' $r 0 @('\| http \| n-a.*antes da v3\.72\.0')
+Edit-File $sb691 '| **Aprovado em** | 2026-12-10 |' '| **Aprovado em** | 2026-09-01 |'
+
 # v3.69.1: a medida da Task no verify full (só com produção na lista do plano) e o R7-qualidade no close.
 $pv691 = Join-Path $tmp 'quality-task'; New-Project $pv691
 Edit-File (Join-Path $pv691 '.team-project/sprints/1/sprint-backlog.md') '| **Aprovado em** | 2026-09-01 |' '| **Aprovado em** | 2026-12-07 |'

@@ -30,6 +30,9 @@ Divergência volta **direto** a `/dev resume`, sem Arquiteto. **Passo sem Confer
 | Área de engenharia | Seção que a Task exigia | Seção citada no plano | Estado | Volta para |
 |---|---|---|---|---|
 | <ex.: atomicidade de transação> | `<arquivo> §<n>` | `<arquivo> §<n>` ou "nenhuma" | citada e aplicada (ok) / citada e divergente (❌ R16) / exigida e ausente do plano / citada errada | — / dev (`/dev resume`) / `/arc question` (`/review`) / `/arc question` (`/review`) |
+| <ex.: borda HTTP — contrato de erro> | `implementation-api-design.md API-6` | `implementation-api-design.md API-<n>` ou "nenhuma" | <mesmos 4 estados> | <mesmas rotas> |
+
+Task que toca a borda HTTP (passo com **Anel:** borda) tem uma linha por regra `API-<n>` que ela exigia (rota, verbo, status de sucesso, erro, cache, idempotência), conferida contra o bloco **Contrato HTTP** do plano e contra a resposta real (status e corpo do erro em Problem Details).
 
 **Reverificação independente da interseção:** cada linha "citada e aplicada" teve a aplicação conferida neste veredito (`arquivo:linha` nos Achados quando divergente) — verificação própria, não a alegação do relatório do dev nem de qualquer auditoria anterior.
 

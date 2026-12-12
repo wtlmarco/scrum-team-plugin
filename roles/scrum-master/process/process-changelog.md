@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.69`](process-changelog-archive.md) | A régua de qualidade: o sistema cresce dentro do padrão em qualquer tecnologia — uma medida comum, comparada com o estado aceito do projeto (SM + Arquiteto + Dev + QA) — 05/12/2026 |
 | [`v3.68`](process-changelog-archive.md) | O comando tratado pelo que ele faz: o prazo anda com a suíte que anda, o teto duro é a última trava e cada falha de ambiente diz a causa (SM + Arquiteto + Dev + QA) — 05/12/2026 |
 | [`v3.67`](process-changelog-archive.md) | Uma entrada só para o que o stakeholder pede: o `/po analyze` grava a análise e cria as Histórias, a evolução vai direto ao sprint, a mudança estrutural passa pelo ② e o SDD muda na Task do SDD (SM + PO + Arquiteto + UX + QA) — 27/11/2026 |
 | [`v3.66`](process-changelog-archive.md) | A matriz de impasses: quem trava declara, a matriz diz quem resolve, e ao stakeholder só sobe o que é dele (SM + PO + Arquiteto + UX + QA) — 23/11/2026 |
@@ -107,6 +108,35 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 | [`v1.2`](process-changelog-archive.md) | Evolução do processo distribuída por papel — 02/09/2026 |
 | [`v1.1`](process-changelog-archive.md) | Comando de evolução do processo — 02/09/2026 · *(substituída pela v1.2)* |
 | [`v1.0`](process-changelog-archive.md) | Linha de base do time — 01–02/09/2026 |
+
+---
+
+## v3.72 — O padrão de API: a borda HTTP tem régua própria, o erro tem um formato só e o plano declara o contrato que a Task muda (Arquiteto + QA) — 11/12/2026
+
+**Instrução:** (stakeholder, 11/12/2026) "pode revalidar o plano-api-design com as boas praticas de qualidade" e "pode iniciar a v3.72.0". Plano em `melhorias/plano-api-design.md` (três etapas; esta é a etapa 1), com as decisões P1 a P5 da §9 e os achados R1 a R10 da revalidação (§11).
+**Classificação:** normativo (`standards/implementation-api-design.md` novo, API-1 a API-12; `implementation-principles.md` §2.3, §6 V23, §7 linhas 30 a 33 e §8; `implementation-appsec-web-api.md` §7, §11 e §13; `stacks/dotnet/guide.md` §11) · modelo (`deliverables/sdd/05-api-model.md`; `implementation-plan.md`, `fix-plan.md`, `external-plan.md` e `technical-delta.md` do Arquiteto; `verdict.md` do QA) · instrumento (`plan.ps1` regra 10 e regra 39) · competência (`roles/quality-assurance/skills.md` §10). Papéis movidos: 2 (Arquiteto e QA).
+
+| Onde | O que muda |
+|---|---|
+| `implementation-api-design.md` | Doze regras da borda HTTP: rotas, versionamento, verbos, idempotência, sucesso, erro em Problem Details (RFC 9457) com a tabela canônica de status (400 entrada, 422 regra de negócio, 409 duplicata ou conflito, 412 versão desatualizada), coleções, JSON, cache, controller fino, log e documentação. Cada regra diz como se verifica. |
+| `implementation-principles.md` | Caso 5 do teste de arquitetura (a borda não referencia adaptador fora da composição), V23 na Ficha (gerador da OpenAPI e teste do `no-store`), Q30 a Q33 no Quadro. Q30 e Q31 ficam na frente 2 do QA até a medida existir (v3.72.2); Q32 e Q33 bloqueiam o merge. |
+| appsec · .NET §11 · `05` | O corpo de erro e a escolha entre 400, 409 e 422 saem desses textos e passam a remeter à API-6, e a contradição do .NET §11.2 (409 para regra de negócio) some. O `05` ganha as Convenções (paginação, cursor, dinheiro, OpenAPI), o catálogo de `type` e o campo "Idempotência · cache · concorrência" por área. |
+| `implementation-plan.md` · `plan.ps1` regra 39 | O "Mapeamento de erro" vira o bloco **Contrato HTTP** (rota, verbo, sucesso, erros, cache e idempotência, com as `API-<n>`). Plano com passo **Anel:** borda e sem o bloco reprova, `API-<n>` inexistente reprova e `n/a` sem motivo reprova. A regra 10 aceita `API-<n>` como citação de standard. A Correção e o plano externo levam o mesmo bloco. |
+| `technical-delta.md` · QA `skills.md` §10 · `verdict.md` | "Compatível?" segue a API-2 (incompatível pede `/v2/`). A borda HTTP tem duas réguas na frente 2 (desenho e appsec), e o objeto 2 do veredito traz uma linha por `API-<n>` exigida. |
+
+**Por quê:** o normativo só tinha a segurança da borda. O desenho do contrato ficava com o projeto, e cada Task decidia de novo. O próprio plugin se contradizia: o `05` e o appsec pediam um corpo de erro próprio, e o .NET §11.2 mandava 409 para regra de negócio. O plano do Arquiteto só mapeava erros, e o QA não tinha seção para citar quando a Task tocava a borda (objeto 2).
+
+**Quem passa a ser cobrado de forma diferente:** o Arquiteto escreve o Contrato HTTP em todo plano com passo na borda, e o `plan.ps1` confere. O QA confere esse contrato contra a resposta real.
+
+**Conflitos:** a regra 10 do plano exigia `§<n>` na citação de standard. Agora aceita também `API-<n>`. O formato de erro já publicado num projeto continua, por ADR, naquela versão (P1).
+
+**Como saberemos que funcionou (no próximo sprint com borda HTTP):** todo plano com passo na borda tem o Contrato HTTP, com `API-<n>` (regra 39). Nenhum veredito do QA reprova por status trocado (409 × 422) sem que o plano tenha citado a API-6.
+
+**Projeto antigo:** o sprint aprovado antes de 11/12/2026 tem a regra 39 como n-a. O plano antigo com "Mapeamento de erro" continua legível. A nova regra vale para o plano escrito a partir de hoje.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.72\.0|v3\.69\.1|plan\.ps1' -Suites check` → 193 casos · 0 falharam · `-Full` → 1569 casos · 0 falharam · FIM exit=0 (C3 ok: R17 bloco v3.72 com 4390 bytes, 3 entradas vivas).
+
+**Pendente do stakeholder:** nada. As etapas 2 (perfis de stack, v3.72.1) e 3 (conferência mecânica Q30 e Q31, v3.72.2) são `PATCH` sem entrada nova.
 
 ---
 
@@ -218,76 +248,3 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 **Projeto antigo:** a trava do alvo de antes da v3.70.2 (sem registro) só é reconhecida pela linha de comando. O `validation.md` sem a coluna **Fecha com** manda o achado de ambiente ao reparo.
 
 **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.70|v3\.69\.7|v3\.63|v3\.65'` → 532/0 · `-Full` → 1543/1 (intermitente v3.66.2, sozinho 7/0); C3 ok.
-
----
-
-## v3.69 — A régua de qualidade: o sistema cresce dentro do padrão em qualquer tecnologia — uma medida comum, comparada com o estado aceito do projeto (SM + Arquiteto + Dev + QA) — 05/12/2026
-
-**Instrução:** (stakeholder, 05/12/2026) "Esses padrões de qualidade e de validação de crescimento da aplicação seguindo as regras e respeitando essas boas práticas precisam ser validados independente da técnologia de construção .NET, Java, Angular, React,... tudo seguindo os padrões no standards"; "como saber se um componente não foi construído de maneira duplicada ou um código ter atingido um nível de crescimento em linhas de código, complexidade e dependências exessivas?"; "sim, escreva o plano da versão em melhorias/"; decisões em formulário (05/12) e "sim, crie a branch e comece". Plano em `melhorias/plano-v3.69.0-regua-de-qualidade.md` (quatro entregas; esta é a v3.69.0).
-**Classificação:** regra (nível 1: §2.4, §4.4 ampliado, §4.8, §4.9, linhas 25–29 do §7) · formato de documento (`measure.json`, `baseline.json`, `growth.md`; seção Módulos e Mapa provisório do `03`) · instrumento (`quality-lib.ps1`, `quality-formats/`, `quality.ps1 -Measure -Baseline -Init`, `gate.ps1`).
-
-### O que mudou
-| Documento | Seção | Mudança |
-|---|---|---|
-| `standards/implementation-principles.md` | §2.4 · §4.4 · §4.8 · §4.9 · §7 | Módulos vêm do SDD técnico e a pasta reflete o módulo. Limites novos: 300 linhas por arquivo, 9 módulos de dependência, 0 ciclos, clone até 30 linhas ou 100 tokens no diff, duplicação que não sobe. Responsabilidade única, substituição e segregação com verificação. A régua: novo cumpre o limite, antigo acima dele não cresce, exceção só com `DT`. Linhas 25–29; a linha 1 também pelas arestas; "não configurado" das linhas 1, 6, 8 e 25–28 reprova pelo calendário. Decisões SIZE-LIMITS, MODULES-SDD e RULER |
-| `standards/quality-measure.md` (novo) | | O formato comum (`measure.json`), o adaptador `guards.json → quality.measure`, a régua (`baseline.json`), o calendário e onde cada linha do §7 lê a medida |
-| `deliverables/sdd/03-architecture.md` | Módulos · Mapa provisório | Tabela módulo · pasta · responsabilidade e o mapa provisório com o `DT` de cada linha |
-| `scripts/checks/quality-lib.ps1` (novo) · `quality-formats/` (novo) | | Mede arquivos, linhas, módulo e anel (Ficha V1–V4, inclusive a linha única `V1–V4` dos perfis); roda as ferramentas e lê ESLint, dependency-cruiser, jscpd, SARIF e `custom`; sem ferramenta de arestas, varre os imports (JS/TS, Kotlin/Java, C#, Python, ou `quality.imports.pattern`). Calcula dependências por módulo, ciclos, arestas de anel e clones; compara com a régua; escreve o `growth.md` |
-| `scripts/checks/quality.ps1` | medida · régua | Toda chamada mede e grava `measure.json` e `growth.md`; as linhas Q1, Q6, Q8 e Q25–Q29 saem da medida. `-Measure` (só a medida), `-Baseline` (mostra), `-Baseline -Init` (grava a primeira; a segunda é recusada), `-EnforceFrom`. A linha `régua:` diz se a falha reprova ou avisa |
-| `scripts/checks/gate.ps1` · `lib.ps1` `Copy-Proof` | portão aprovado | O portão passado vira a nova régua (uma vez por medida; projeto existente sem régua não ganha uma aqui). O `growth.md` vai para a prova da rodada |
-| `standards/stacks/react/quality.md` · `angular/quality.md` · `deliverables/team-project/guards.json` | `measure` | O bloco pronto para copiar (ESLint com limites em 0, dependency-cruiser, jscpd) e as chaves `measure`, `imports`, `limits` e `architectureDoc` |
-
-### Por quê
-A régua do §4.4 existia, mas sem medida ela não era cobrada: chave vazia em `quality` virava "não configurado" e caía no julgamento do QA. Ninguém media o crescimento do arquivo e do módulo, a dependência entre partes do sistema nem a cópia que o percentual do projeto esconde. E o que se media dependia da ferramenta de cada stack. Agora a medida tem um formato só. Linhas, dependências, ciclos e camadas o plugin calcula sozinho a partir da lista de arquivos e das arestas de import. O legado entra na régua sem precisar ser corrigido antes e não pode piorar.
-
-### Quem passa a ser cobrado de forma diferente
-| Papel | O que muda para ele |
-|---|---|
-| Arquiteto | Declara os módulos e a pasta de cada um no `03` (e o Mapa provisório no sistema existente); a Ficha diz "não aplicável" com o substituto, ou a regra sem medida reprova |
-| QA | Lê no portão as linhas Q25–Q29 e o `growth.md` da prova; a linha que falha vira achado com causa, como as outras |
-| SM / sessão | Grava a régua do projeto existente com `quality.ps1 -Baseline -Init` (até o `/sm sprint0 quality` da v3.69.2); o portão aprovado a atualiza sozinho |
-
-### Conflitos com o processo vigente
-- §4.4 dizia "acoplamento ≤ 9" por classe, sem medida: a linha nova mede por módulo, pelas arestas. As duas ficam; a de módulo é a medida.
-- "Não configurado" não reprovava. Passa a reprovar só no calendário da decisão 2 do plano (novo: já; existente: depois do sprint 0 e de um sprint de aviso). Antes dele, a linha avisa.
-
-### Como saberemos que funcionou
-No primeiro sprint com a régua, o `growth.md` do portão mostra por módulo o que cresceu. Nenhum arquivo acima de 300 linhas cresce sem `DT` e nenhum ciclo novo passa pelo portão. Em dois sprints, a rodada de QA cita a Q25–Q29 com o número em vez de "o arquivo está grande".
-
-### Evidência (R19)
-| Classe | Comando | Saída | Ok? |
-|---|---|---|---|
-| casos novos e os do `quality.ps1` | `run-all-tests.ps1 -Only 'v3\.69\.0\|quality' -Suites check` | 115 casos · 0 falharam | ✅ |
-
-### Pendente do stakeholder
-Nada nesta entrega. As fases de plano, construção e `fix` (v3.69.1), o sprint 0 com diagnóstico e estimativa e o registro de débito (v3.69.2) e as outras stacks (v3.69.3) seguem o plano.
-
-### Addendum v3.69.1 — a régua no plano, na Task e no fix: o Arquiteto planeja com as medidas, o dev fecha sem violação no diff e a Correção não faz o arquivo crescer (SM + Arquiteto + Dev + QA) — 05/12/2026
-
-**Instrução:** (stakeholder, 05/12/2026) "vire para develop e faça o pull e pode começar branch seguinte", a segunda entrega do plano `melhorias/plano-v3.69.0-regua-de-qualidade.md` (§5.2–§5.5 e §7). **Classificação:** formato de documento (§2a do plano com `split:`, `split-by:`, `debt:` e `· responsabilidade:`; regra 38; regras 8 e 10 conferidas; C9 no mini-plano do fix; `inventory.md`) e instrumento (`quality-phases.ps1` e `inventory.ps1` novos; recorte da ficha no `run.ps1` e no `external-plan.ps1`; linhas `régua`, `responsabilidade` e `passos` no `plan.ps1`; a medida da Task no `verify.ps1` full; R7-qualidade no `close.ps1`; C9, item 11 e a régua que desce no `fix.ps1`; `growth.md` e as frentes do QA no `gate.ps1`).
-**Por quê:** a v3.69.0 media só no portão, quando o arquivo de 400 linhas já estava pronto e a correção virava retrabalho de sprint. Agora o Arquiteto recebe as medidas no recorte da ficha e planeja a saída do arquivo grande (dividir, outra Task, débito registrado). O `plan.ps1` confere a saída, a pasta do módulo, a frase de responsabilidade e o nome parecido com uma peça do inventário. O verify full mede os arquivos de produção da Task, e o `close.ps1` não fecha com violação medida no diff. A Correção do fix não faz crescer arquivo acima do limite, e o fechamento grava a régua mais baixa quando o arquivo diminuiu. Ao QA fica o que a ferramenta não mede: responsabilidade (§4.8), nomes (§4.1) e o que escapou às Tasks no `growth.md`. **Sprint antigo:** com o ③ aprovado antes da v3.69.1, as regras novas do plano e da Task ficam n-a. **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.69|quality|v3\.57\.7|v3\.63\.0 H' -Suites check` → 239 casos · 0 falharam.
-
-### Addendum v3.69.2 — sprint 0 e débito: o projeto existente sabe quanto está fora da régua, quanto custa adequar e como pagar (SM + PO + Arquiteto + QA) — 05/12/2026
-
-**Instrução:** (stakeholder, 05/12/2026) "vire para develop e faça o pull e pode começar branch seguinte", a terceira entrega do plano `melhorias/plano-v3.69.0-regua-de-qualidade.md` (§5.1 e §6). **Classificação:** regra (R35: a frente `qualidade` do sprint 0 na retomada e pelo `/sm sprint0 quality`; a Planning com a reserva de débito) · formato de documento (`quality-diagnosis.md` do QA, `quality-adequacy.md` do Arquiteto, `## Débito técnico` do Product Backlog, linha **Estratégia de adequação** do quadro, **Valor da unidade** no README §2a, bloco da retrospectiva) · instrumento (`quality-debt.ps1` novo; `quality.ps1 -Diagnose -Adequacy -Debt -Repeated`; QUA-* e `close -Strategy` e `quality` no `foundation.ps1`; o débito do portão no `gate.ps1`; o DT pago sai das exceções no `quality-lib.ps1`).
-**Por quê:** a v3.69.0 gravava a régua do projeto existente sem dizer o tamanho do que ficava fora dela, e a exceção com DT só se escrevia à mão. Agora o sprint 0 mede, o QA confirma que a medida retrata o projeto e o Arquiteto revisa a estimativa de cada DT. O stakeholder escolhe na review como pagar: adequação antes, reserva por sprint ou só os gates. As exceções saem do script, presas ao DT, e o DT pago sai sozinho da régua. O achado que se repete em dois sprints vira proposta de verificação automática na retrospectiva. **Projeto antigo:** o sprint 0 fechado antes da v3.69.2 recebe a frente pelo `/sm sprint0 quality`; sem ela, nada muda. **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.61|v3\.69\.2' -Suites check` → 43 casos · 0 falharam.
-
-### Addendum v3.69.3 — as outras stacks: .NET, Java, Kotlin, Python e Go medem com as próprias ferramentas, no mesmo formato (Arquiteto + QA) — 06/12/2026
-
-**Instrução:** (stakeholder, 05/12/2026) "pode começar", a última entrega do plano `melhorias/plano-v3.69.0-regua-de-qualidade.md` (§4.2 e §7). **Classificação:** instrumento (conversores `roslyn-metrics`, `pmd-cpd` e `jdeps`; mensagens novas no `sarif`; varredura de import do Go e arestas com nome com ponto no `quality-lib.ps1`) · formato de documento (bloco `measure` nos perfis .NET e Kotlin/Android; perfis só de qualidade de Java, Python e Go, com os identificadores `JV-Q`, `PY-Q`, `GO-Q`).
-**Por quê:** a régua tinha conversor e perfil pronto só para React e Angular, e as outras stacks dependiam do `custom` ou ficavam sem funções, clones e arestas medidos — a regra comum a todas as tecnologias, que é o objetivo da v3.69, só valia de verdade em duas. Agora cada perfil traz o bloco `measure` para copiar, e a conferência lê os blocos de todos os perfis e recusa a ferramenta sem conversor. **Projeto antigo:** nada muda até o Arquiteto copiar o bloco para o `guards.json`. **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.69\.3' -Suites check` → 65 casos · 0 falharam.
-
-### Addendum v3.69.5 — a medida na subpasta do app: a chave `dir` em cada ferramenta (Arquiteto) — 06/12/2026
-
-**Instrução:** (stakeholder, 06/12/2026) "faça a v3.69.5 com a chave dir", depois de ver como aplicar a régua num projeto com o app em `source/`. **Classificação:** instrumento (`dir` em `quality.measure`, no `quality-lib.ps1`) · formato de documento (`standards/quality-measure.md` §3, perfil Angular).
-**Por quê:** num projeto com o app numa subpasta, a ferramenta que grava caminho relativo à pasta onde rodou tinha as arestas e os clones descartados sem aviso — a régua parecia medida e não estava. Agora o Arquiteto declara a pasta, e o plugin roda lá e corrige os caminhos. **Projeto antigo:** sem `dir`, nada muda. **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.69\.(3|5)' -Suites check` → 66 casos · 0 falharam.
-
-### Addendum v3.69.6 — o detekt medido de verdade: o SARIF pelo nome da regra e o número medido (Arquiteto) — 06/12/2026
-
-**Instrução:** (stakeholder, 06/12/2026) "pode corrigir o plugin primeiro", depois do ensaio da medida sobre o código do SunScape. **Classificação:** instrumento (conversor `sarif`) · formato de documento (comando do CPD nos perfis Kotlin/Android, Java e .NET; `standards/quality-measure.md` §3).
-**Por quê:** num projeto Kotlin/Android, a régua parecia medida e não estava. O método longo e a lista longa de parâmetros do detekt sumiam da Q6, a lista de parâmetros nunca reprovava com o limite do perfil, e o CPD dos perfis não rodava no PMD 7.9. Agora a Q6 do detekt bate com o próprio detekt, e a duplicação é medida. **Projeto antigo:** quem copiou o comando do CPD com `--report-file` troca pela forma do perfil. A Q6 pode passar a mostrar violação que antes sumia. Na régua em aviso, ela avisa. Na régua em vigor, reprova no portão seguinte, como qualquer violação medida. **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.69' -Suites check` → 196 casos · 0 falharam.
-
-### Addendum v3.69.7 — o impasse do alvo e do app que o time resolve sem subir ao stakeholder (SM + Arquiteto) — 06/12/2026
-
-**Instrução:** (stakeholder, 06/12/2026) "verifique o que é correção no plugin para o time poder atuar nesse tipo de situação e não ter subido para mim", sobre o portão do sprint 8 do garden. **Classificação:** instrumento (`lib.ps1` `Test-TargetLockOwnerProcess`; `gate.ps1` alvo preso e app recusado) · regra (`sprint-run.md` §Portão, item 2).
-**Por quê:** duas perguntas falsas no mesmo portão. O accept que o Arquiteto rodou dentro do shell do agente não foi reconhecido como do plugin, e o aceite que passava cenários foi ao stakeholder como "teste preso". Encerrado à mão, ele não gravou resultado. O portão leu a recusa antiga (APK de antes da regeração) como "recusado depois do Arquiteto" e perguntou de novo. A rodada seguinte deu 64/64. Agora o dono com a hora de criação batendo e prova do accept (progress.json ou filho do plugin) é do plugin. O script do plugin parado no próprio projeto é encerrado pela sessão (até 2 vezes). O APK mais novo que a recusa é medido de novo pelo operator. No mesmo portão, o achado de ambiente da régua de qualidade ia ao reparo do alvo e ao aceite, em laço. Agora vai à medição contra a régua, e a régua mais nova que a medição a torna velha. **Projeto antigo:** nada a fazer. **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.69\.7|v3\.65\.1[02]' -Suites check` → 67 casos · 0 falharam.

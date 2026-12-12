@@ -21,6 +21,8 @@ O que muda em `03-architecture`, `04-data-model` e `05-api-model` por causa de u
 |---|---|---|---|---|
 | <verbo /caminho> | <...> | <...> | <cliente, tela, integração> | <sim / não — o que quebra> |
 
+**Compatível?** segue o API-2 de [`implementation-api-design.md`](../../../standards/implementation-api-design.md): acrescentar campo opcional, rota ou valor de enum que o cliente tolera é compatível. Tirar ou renomear campo, rota ou valor de enum, e mudar tipo, obrigatoriedade, formato de erro ou status de uma situação quebram: a linha "não" pede a versão nova da rota (`/v2/`) no `05`, ao lado da antiga, não a troca no lugar.
+
 ## 03-architecture
 <Componente afetado e o que muda nele, ou "sem mudança".>
 

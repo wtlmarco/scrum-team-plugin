@@ -35,12 +35,13 @@ Guias normativos **agnósticos de produto**: regras, princípios e contratos reu
 
 | Arquivo | Nível | Conteúdo |
 |---|---|---|
-| [`implementation-principles.md`](implementation-principles.md) | **1** | Clean Architecture (quatro anéis e regra de dependência verificada por teste), CQRS, Clean Code (limites numéricos e regras verificáveis), testes e **gate de cobertura de 80%**, **desempenho (§5.6)**, Ficha de Vinculação de Stack (§6), **quadro de verificação (§7, regras Q1–Q29)**, módulos pelo SDD (§2.4), responsabilidade e substituição (§4.8), a régua (§4.9) e adoção em projeto existente |
+| [`implementation-principles.md`](implementation-principles.md) | **1** | Clean Architecture (quatro anéis e regra de dependência verificada por teste), CQRS, Clean Code (limites numéricos e regras verificáveis), testes e **gate de cobertura de 80%**, **desempenho (§5.6)**, Ficha de Vinculação de Stack (§6), **quadro de verificação (§7, regras Q1–Q33)**, módulos pelo SDD (§2.4), responsabilidade e substituição (§4.8), a régua (§4.9) e adoção em projeto existente |
 | [`quality-measure.md`](quality-measure.md) | **1** | **Medida de qualidade** (v3.69.0): o formato comum `measure.json` que toda stack entrega, o adaptador `guards.json → quality.measure`, a régua `baseline.json` e quando "não configurado" reprova |
 | [`test-ids.md`](test-ids.md) | **1** | **Padrão de ids de teste** (v3.55.0): quais elementos levam id, gramática única, atributo por alvo (web `data-testid`, híbrido `id` lido pelo CDP, Compose `testTag`), quem consome, prova em app híbrido (`locator: "cdp"`, CONFIGURAÇÃO DO ALVO) |
 | [`scenario-language.md`](scenario-language.md) | **1** | **Linguagem de cenário** (v3.62.0): semântica de cada verbo do `.scn`, igual em `web`, `android/uiautomator` e `android/cdp` — renderizado, `hiddenScopes`, hit-test, `type` que substitui, leitura de valor, lista inteira, prontidão (`readyExpr`/`failExpr`), vereditos |
 | [`implementation-security-lgpd-copyright.md`](implementation-security-lgpd-copyright.md) | transversal | Segurança, Privacidade (LGPD) e Direitos Autorais |
 | [`implementation-appsec-web-api.md`](implementation-appsec-web-api.md) | transversal | Segurança de superfície web/API — validação, injeção, saída, token na borda, CORS, cabeçalhos, rate limiting, SSRF, erros, SCA. O eixo que o pentest (`/sec`) valida |
+| [`implementation-api-design.md`](implementation-api-design.md) | transversal | **Desenho de API HTTP** (v3.72.0): rotas, versão, verbos, idempotência, resposta de sucesso, erro em Problem Details com a tabela canônica de status, coleções, JSON, cache HTTP, controller fino, log de acesso e OpenAPI — `API-1` a `API-12`. Só para a unidade com borda HTTP |
 | [`stacks/dotnet/guide.md`](stacks/dotnet/guide.md) · [`quality.md`](stacks/dotnet/quality.md) · [`desktop.md`](stacks/dotnet/desktop.md) | 2 — .NET | API e workers (estrutura, CQRS, portas, logging, configuração, carga) · analisadores, cobertura, métricas e pipeline · **desktop WPF, WinForms, WinUI** (MVVM, `AutomationId`) |
 | [`stacks/kotlin-android/guide.md`](stacks/kotlin-android/guide.md) · [`quality.md`](stacks/kotlin-android/quality.md) | 2 — Kotlin/Android | anéis em pacotes, estado com `StateFlow`, Compose, `testTag`, testes por nível · detekt, ktlint, Lint, JaCoCo/Kover, Ficha pré-preenchida |
 | [`stacks/react/guide.md`](stacks/react/guide.md) · [`quality.md`](stacks/react/quality.md) | 2 — React | anéis em pastas, estado do servidor × de tela, `data-testid`, testes por nível · ESLint, Prettier, Vitest, fronteira de import, Ficha pré-preenchida |
@@ -63,7 +64,8 @@ Cada regra verificável tem um identificador estável. **O plano e o veredito ci
 
 | Identificador | Onde | Exemplo |
 |---|---|---|
-| `Q1`–`Q29` | `implementation-principles.md` §7 (Quadro de Verificação) — também as linhas do `scripts/checks/quality.ps1` | `Q11` cobertura ≥ 80 % em cada módulo |
+| `Q1`–`Q33` | `implementation-principles.md` §7 (Quadro de Verificação) — também as linhas do `scripts/checks/quality.ps1` | `Q11` cobertura ≥ 80 % em cada módulo |
+| `API-<n>` | `implementation-api-design.md` (desenho de API HTTP) | `API-6` formato de erro e tabela de status |
 | `§n.n` do nível 1 | `implementation-principles.md` | `§4.4` limites numéricos |
 | `KA-<n>` · `KA-Q<n>` | `stacks/kotlin-android/` | `KA-6` identificadores de teste |
 | `RE-<n>` · `RE-Q<n>` | `stacks/react/` | `RE-3` estado e efeitos |

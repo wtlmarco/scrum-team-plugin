@@ -345,7 +345,8 @@ try {
                 $nst++; $nm = $st.Groups[1].Value; $body = $st.Groups[2].Value
                 if ($body -notmatch '\*\*Anel:\*\*\s*(dom[íi]nio|aplica[çc][ãa]o|adaptador(?:/infraestrutura)?|infraestrutura|borda)\b') { $iss += "$nm sem **Anel:** domínio | aplicação | adaptador/infraestrutura | borda (regra 8)" }
                 $sa = [regex]::Match($body, '\*\*Standard aplic[áa]vel:\*\*\s*([^\r\n]*)')
-                if (-not $sa.Success -or ($sa.Groups[1].Value -notmatch '§\s*\d' -and $sa.Groups[1].Value -notmatch '(?i)^\s*`?n/a\b')) { $iss += "$nm sem **Standard aplicável:** ``standards/<arquivo>.md`` §<n> — <obrigação> (ou n/a) (regra 10)" }
+                # v3.72.0: o standard de API se cita pelo identificador (API-<n>), como o README dos standards manda
+                if (-not $sa.Success -or ($sa.Groups[1].Value -notmatch '§\s*\d' -and $sa.Groups[1].Value -notmatch '\bAPI-\d+\b' -and $sa.Groups[1].Value -notmatch '(?i)^\s*`?n/a\b')) { $iss += "$nm sem **Standard aplicável:** ``standards/<arquivo>.md`` §<n> (ou API-<n>) — <obrigação> (ou n/a) (regra 10)" }
             }
             if ($iss.Count) { Add-Result 'passos' 'falhou' ($iss -join '; ') }
             elseif (-not $nst) { Add-Result 'passos' 'n-a' 'a §4 sem ### Passo' }
@@ -384,6 +385,31 @@ try {
         }
     }
     Add-Result 'estrutural' $r37 $r37Why
+
+    # ---------- 39 · Task que toca a borda HTTP declara o contrato (v3.72.0; standards/implementation-api-design.md) ----------
+    # O passo de **Anel:** borda (obrigatório desde a v3.69.1, regras 8 e 10) pede o bloco **Contrato HTTP** da §5, com as
+    # API-<n> que governam cada operação, ou "**Contrato HTTP:** n/a — <motivo>" quando a borda não é HTTP (tela, componente).
+    # Os números válidos saem do próprio standard (### API-<n>), sem lista fixa aqui.
+    $r39S4 = Get-Section $text '^##\s+4\.'
+    $r39Steps = @(if ($null -ne $r39S4) { [regex]::Matches($r39S4, '(?ms)^#{3,4}\s+(Passo\s+[\w.]+)(.*?)(?=^#{2,4}\s|\z)') | Where-Object { $_.Groups[2].Value -match '\*\*Anel:\*\*\s*borda\b' } | ForEach-Object { $_.Groups[1].Value } })
+    $r39Std = Join-Path $PSScriptRoot '..\..\standards\implementation-api-design.md'
+    $r39Valid = @(if (Test-Path -LiteralPath $r39Std) { [regex]::Matches((Read-Text $r39Std), '(?m)^###\s+API-(\d+)\b') | ForEach-Object { [int]$_.Groups[1].Value } })
+    $r39Unknown = @(if ($r39Valid.Count) { [regex]::Matches($text, '\bAPI-(\d+)\b') | Where-Object { $r39Valid -notcontains [int]$_.Groups[1].Value } | ForEach-Object { $_.Value } | Select-Object -Unique })
+    $r39C = [regex]::Match($text, '(?m)^[ \t]*(?:[-*][ \t]*)?\*\*Contrato HTTP(?::\*\*|\*\*:?)(.*)$')
+    $r39Sm = [regex]::Match(($path -replace '\\', '/'), 'sprints/(\d+)/plan/')
+    if ($r39Sm.Success -and (Test-QmSprintBefore $Root $r39Sm.Groups[1].Value '2026-12-11')) { Add-Result 'http' 'n-a' 'sprint com o ③ aprovado antes da v3.72.0 (2026-12-11): vale a partir do próximo sprint' }
+    elseif (-not $r39Steps.Count) { Add-Result 'http' 'n-a' 'nenhum passo com **Anel:** borda' }
+    elseif (-not $r39C.Success) { Add-Result 'http' 'falhou' "$($r39Steps -join ', ') com **Anel:** borda e o plano sem o bloco **Contrato HTTP** na §5 — uma linha por operação criada ou mudada (rota, verbo, sucesso, erros, cache · idempotência, as API-<n> de standards/implementation-api-design.md), ou **Contrato HTTP:** n/a — <motivo> quando a borda não é HTTP (regra 39)" }
+    elseif ($r39C.Groups[1].Value -match '(?i)^[\s*()]*n/?a\b') {
+        if ($r39C.Groups[1].Value -match '(?i)n/?a\s*[—–-]\s*\S') { Add-Result 'http' 'ok' "n/a: $((($r39C.Groups[1].Value -replace '^[\s*:]+', '').Trim()))" }
+        else { Add-Result 'http' 'falhou' '**Contrato HTTP:** n/a sem o motivo — escreva n/a — <por que a borda desta Task não é HTTP> (regra 39)' }
+    }
+    else {
+        $r39Rest = $text.Substring($r39C.Index); $r39End = [regex]::Match($r39Rest.Substring($r39C.Length), '(?m)^(?:##\s|-\s+\*\*)'); $r39Blk = if ($r39End.Success) { $r39Rest.Substring(0, $r39C.Length + $r39End.Index) } else { $r39Rest }
+        if ($r39Blk -notmatch '\bAPI-\d+\b') { Add-Result 'http' 'falhou' 'o bloco **Contrato HTTP** não cita nenhuma API-<n> — cada operação diz as regras de standards/implementation-api-design.md que a governam (regra 39)' }
+        elseif ($r39Unknown.Count) { Add-Result 'http' 'falhou' "$($r39Unknown -join ', ') não existe em standards/implementation-api-design.md (API-$(($r39Valid | Measure-Object -Minimum).Minimum) a API-$(($r39Valid | Measure-Object -Maximum).Maximum)) (regra 39)" }
+        else { Add-Result 'http' 'ok' "Contrato HTTP com $(@([regex]::Matches($r39Blk, '\bAPI-\d+\b') | ForEach-Object { $_.Value } | Select-Object -Unique).Count) regra(s) API-<n> citada(s); $($r39Steps.Count) passo(s) na borda" }
+    }
 
     # ---------- 22 · plano enxuto (v3.51; sem corte por tamanho desde a v3.53.2) ----------
     # v3.53.2 (plugin-report prévio do sprint 5 do garden, decisão do stakeholder): o teto de 20 KB fazia o Arquiteto escrever

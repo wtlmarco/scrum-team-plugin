@@ -875,34 +875,20 @@ Versionamento obrigatório para qualquer mudança incompatível de contrato. Est
 
 ## 11. Formato de Resposta de Erro
 
-### 11.1 Body padrão
+> **v3.72:** o formato e a tabela são os da [`implementation-api-design.md`](../../implementation-api-design.md) **API-6** (RFC 9457, Problem Details). Esta seção é o **mecanismo** no .NET. O corpo próprio de antes (`error` · `message` · `details`) só continua na versão da API que já o publicou, por ADR (API-2).
 
-```json
-{
-  "error": "snake_case_code",
-  "message": "Descrição legível pelo desenvolvedor",
-  "details": [
-    { "field": "{campo}", "issue": "descrição da violação" }
-  ],
-  "traceId": "00-abc123def456-789abc01-00"
-}
-```
+### 11.1 Problem Details no ASP.NET Core
 
-### 11.2 Convenções de HTTP Status Code
+- `builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = ctx => { ctx.ProblemDetails.Extensions["traceId"] = Activity.Current?.TraceId.ToString() ?? ctx.HttpContext.TraceIdentifier; })` registra o formato e põe o `traceId` (o trace-id do `traceparent`, API-11) em toda resposta de erro.
+- **Um `IExceptionHandler` só** (`builder.Services.AddExceptionHandler<DomainExceptionHandler>()` + `app.UseExceptionHandler()`) traduz a exceção de domínio no status da tabela da API-6. Não há `try/catch` no endpoint (API-10).
+- O 400 do validador (FluentValidation) sai como `ValidationProblemDetails`, com a lista na extensão `errors` (`{ field, issue }`).
+- O `type` de cada erro vem do catálogo no topo do `05`; sem tipo específico, `about:blank`.
 
-| Status | Quando usar |
-|---|---|
-| `400 Bad Request` | Payload sintaticamente inválido |
-| `401 Unauthorized` | Token ou API Key ausente/inválido |
-| `403 Forbidden` | Autenticado mas sem permissão sobre o recurso |
-| `404 Not Found` | Recurso não encontrado no escopo autenticado (inclusive tentativa de acessar um sub-recurso de outro tenant — ver §4.3) |
-| `409 Conflict` | Violação de regra de negócio (duplicata, conflito de estado) |
-| `422 Unprocessable Entity` | Payload sintaticamente válido, semanticamente inválido |
-| `429 Too Many Requests` | Rate limit atingido — incluir header `Retry-After` |
-| `500 Internal Server Error` | Erro inesperado não tratado |
-| `503 Service Unavailable` | Dependência indisponível — readiness falhou |
+### 11.2 Status
 
-**Regra:** nunca retornar `500` para erros de validação de negócio — usar `400`, `409` ou `422` conforme o caso.
+A tabela é a da **API-6**, sem cópia aqui. No .NET, a exceção de domínio de **regra de negócio** é **422**; **409** é só duplicata ou conflito de estado; **412** é a versão desatualizada (`If-Match`). O `404` também cobre o sub-recurso de outro tenant (ver §4.3).
+
+**Regra:** erro de negócio nunca é `500`.
 
 ---
 

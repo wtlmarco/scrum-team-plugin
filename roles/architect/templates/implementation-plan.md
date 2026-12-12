@@ -73,7 +73,7 @@ Salvo em `.team-project/sprints/<n>/plan/<T-ID>-<slug>.md` (sem sprint corrente,
   <classe / método / propriedade / rota / DTO — literal>
   ```
 - **Modelo a espelhar:** <arquivo concreto do projeto>
-- **Standard aplicável:** `${CLAUDE_PLUGIN_ROOT}/standards/<arquivo>.md` §<n> — <a obrigação em uma linha> *(ou "n/a" — regra 10)*
+- **Standard aplicável:** `${CLAUDE_PLUGIN_ROOT}/standards/<arquivo>.md` §<n> (no de API, `API-<n>`) — <a obrigação em uma linha> *(ou "n/a" — regra 10)*
 - **NÃO fazer:** <o desvio previsível que este passo tende a provocar>
 - **Conferência:** <o que o QA observa para marcar "conforme" sem julgar desenho — regra 13>
 
@@ -83,7 +83,10 @@ Salvo em `.team-project/sprints/<n>/plan/<T-ID>-<slug>.md` (sem sprint corrente,
 - **Injeção de dependência / registro de componente:** <o registro literal e onde>
 - **Migration de banco:** <nome exato> — <tabelas/colunas>
 - **Configuração:** <chave, onde declarar, se é obrigatória no start>
-- **Mapeamento de erro:** <exceção nova → status HTTP>
+- **Contrato HTTP** *(regra 39: obrigatório quando um passo tem **Anel:** borda; `standards/implementation-api-design.md`)*: uma linha por operação que a Task cria ou muda — ou `**Contrato HTTP:** n/a — <motivo>` (borda de interface, sem rota HTTP).
+  | Rota | Verbo | Sucesso | Erros (API-6) | Cache · idempotência | Regras |
+  |---|---|---|---|---|---|
+  | `/v1/<recursos>/{id}` | GET | 200 | 404 | `no-store` · — | API-1, API-5, API-9 |
 
 ## 6. Testes obrigatórios
 | Arquivo | Nome do teste | Caso coberto | Deve falhar se… |
@@ -175,7 +178,7 @@ Salvo em `.team-project/sprints/<n>/plan/<T-ID>-<slug>.md` (sem sprint corrente,
 7. **Contrato, não código.** Se o dev puder escolher entre duas formas que **mudam comportamento, contrato, camada ou o que um standard exige**, o plano está incompleto. O corpo é do dev: assinatura, Conferência, teste com "Deve falhar se…" e mutação fecham o resultado.
 8. ✓ **Todo passo declara o anel.** Domínio dependendo de fora, ou regra de negócio na borda, é erro de plano (`${CLAUDE_PLUGIN_ROOT}/standards/implementation-principles.md` §2).
 9. **Sem refatoração "de passagem".** Melhoria fora do objetivo vira Task própria; sem História que a cubra, o PO a escreve (§4.5 do mesmo normativo · R20).
-10. ✓ **Passo com regra de engenharia cita a seção de `${CLAUDE_PLUGIN_ROOT}/standards/`, com número** (R16) — o dev lê só o citado; "seguir os standards" não é citação. Regra ausente ou contraditória no normativo: resolver por `/review` antes de liberar o plano. O `plan.ps1` (linha `passos`, v3.69.1) reprova o `### Passo` sem `**Anel:**` (domínio, aplicação, adaptador/infraestrutura, borda) ou sem `**Standard aplicável:**` com `§<n>` ou `n/a` — regras 8 e 10.
+10. ✓ **Passo com regra de engenharia cita a seção de `${CLAUDE_PLUGIN_ROOT}/standards/`, com número** (R16) — o dev lê só o citado; "seguir os standards" não é citação. Regra ausente ou contraditória no normativo: resolver por `/review` antes de liberar o plano. O `plan.ps1` (linha `passos`, v3.69.1) reprova o `### Passo` sem `**Anel:**` (domínio, aplicação, adaptador/infraestrutura, borda) ou sem `**Standard aplicável:**` com `§<n>`, `API-<n>` (v3.72) ou `n/a` — regras 8 e 10.
 11. ✓ **Ambiente medido antes dos passos** (R26 · R28). A §3 traz comando, saída real, código de saída e o `report` do job (meu ou do `operator`; nunca `inconclusivo`); nenhum passo cita comando que eu não vi existir na versão medida; a parada cobre **ausência**, não só versão fora da faixa. Plano sem a §3 não entra em construção.
 12. **Task retomada de outro sprint ganha plano novo**, com `Retomada de:`. O antigo é registro fechado: não se edita, não se copia, não se referencia. O novo declara o feito (pelo "Parei no passo" do relatório) e **reconfere no código** as assinaturas dos passos restantes.
 13. **Todo passo é conferível pelo QA sem julgar desenho** (frente 2, [`workflow.md` §4a](../../scrum-master/process/workflow.md)): a **Conferência** diz o que se observa no código; o standard citado, contra o quê. Passo que o QA não marca sem decidir volta a mim (🔺 GAP → `/arc question`); divergência de execução volta ao dev.
@@ -247,6 +250,8 @@ Salvo em `.team-project/sprints/<n>/plan/<T-ID>-<slug>.md` (sem sprint corrente,
 37. ✓ **Mudança estrutural da evolução só com o ② aprovado** (v3.67.0). Na Task de uma História com Origem `A-<nnn>`, migration na lista (ou caminho de `guards.json` → `structural.paths`) pede o Delta técnico `.team-project/architect/deltas/A-<nnn>.md` com a linha `aprovado` da História no **Portão ②**; o plano cita o delta em **Fontes** em vez de redesenhar o modelo. Sem ele, o `plan.ps1` reprova (linha `estrutural`) e a Task volta ao delta e ao ② antes do dev.
 
 38. ✓ **Arquivo acima da régua tem saída; arquivo novo vai no seu módulo** (v3.69.1; `standards/quality-measure.md`). A ficha traz as **Medidas — régua de qualidade**: linhas de cada arquivo da Task contra o limite, maior complexidade, módulo e débito. Arquivo de produção da lista **acima do limite** tem na §2a uma das saídas: `split:` (o novo entra na lista), `split-by: T-<nnn>` (a Task que divide, no Depende de do quadro) ou `debt: DT-<nnn>` (exceção da linha de base com o caminho, ou linha do Product Backlog com o DT e o caminho). Todo `new:` de código vai numa pasta de módulo definitivo do 03 §Módulos. O `plan.ps1` (linha `régua`) reprova o que falta; sprint com o ③ aprovado antes da v3.69.1 fica n-a. O `verify.ps1` full mede a Task e o `close.ps1` (R7-qualidade) não fecha com violação medida no diff.
+
+39. ✓ **Task que toca a borda HTTP declara o contrato** (v3.72; [`standards/implementation-api-design.md`](../../../standards/implementation-api-design.md)). Plano com um `### Passo` de **Anel:** `borda` traz o bloco **Contrato HTTP** da §5: uma linha por operação criada ou mudada, com rota, verbo, status de sucesso e de erro, cache e idempotência e as `API-<n>` que a governam. Borda que não é HTTP (tela, componente, comando de terminal) escreve `**Contrato HTTP:** n/a — <motivo>`. O `plan.ps1` (linha `http`) reprova o plano com passo na borda sem o bloco, o bloco sem nenhuma `API-<n>`, e `API-<n>` que o standard não tem.
 
 ## Variante leve (R23)
 
