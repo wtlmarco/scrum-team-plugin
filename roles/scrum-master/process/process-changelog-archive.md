@@ -9,6 +9,43 @@ Entradas anteriores, **íntegras e inalteradas**. Arquivar é relocar para tirar
 ---
 
 
+## v3.68 — O comando tratado pelo que ele faz: o prazo anda com a suíte que anda, o teto duro é a última trava e cada falha de ambiente diz a causa (SM + Arquiteto + Dev + QA) — 05/12/2026
+
+**Instrução:** (stakeholder, 04/12/2026) "verifique no projeto garden sprint 8 as tasks T-108 e T-122 que ambos falharam por problema de ambiente no docker, veja se não é um problema que o plugin poderia tratar"; depois, "não seria possível ter uma indicação do que foi o comando iniciado e sobre a sua função determinar se realmente precisa encerrá-lo além de medi-lo e tratá-lo devidamente como o comando precisa?" e "pode implementar como v3.68.0". Plano em `melhorias/plano-v3.68.0-comando-pelo-que-faz.md`.
+**Classificação:** instrumento (`lib.ps1` `Invoke-ProjectCommand`, perfil e histórico; `verify.ps1`; `run.ps1` rota da queda; `accept.ps1`; `plain.ps1`) · formato de documento (`command-history.jsonl`, `cause` e `limits` no `result.json`, `verify.profiles` no `guards.json`).
+
+### O caso
+No S8 do garden, a T-108, a T-111 e a T-122 pararam como "problema no ambiente de teste (emulador ou Docker)". O garden não usa Docker, e a T-108 nem usa emulador. A suíte do Karma andava sem falha (3363 de 3497, 2978 de 3388) quando o teto fixo de 40 min (`verify.timeoutMinutes`) a derrubou. A mensagem era a de processo travado. O run mandou reparar o alvo e abriu um dev novo, que rodou a mesma suíte até o mesmo teto, e na 2ª queda subiu ao stakeholder pedindo um "reparo fora do repositório". As suítes verdes do sprint já levavam 93–99% do teto desde 02/12, e o aviso dos 80% saía em toda Task sem que ninguém o lesse.
+
+### O que mudou
+| Documento | Seção | Mudança |
+|---|---|---|
+| `scripts/checks/lib.ps1` | `Get-CommandProfile` · `Invoke-ProjectCommand` | O perfil sai da chave: **contado** (`suite*`, `focused`, `accept-*`), **finito** (o resto) e **residente** (`watch`, fora deste laço). `verify.profiles.<chave>` troca `kind`, `pattern`, `stallMinutes`, `silenceMinutes` e `hardCapMinutes`. O `timeoutMinutes` vira o prazo de **partida**. Contado: depois de 5% do total, ou de 2 min de contagem, o prazo é a projeção pelo ritmo. Finito: no prazo, com bytes novos no log dentro da janela, ganha mais uma janela. Calado no prazo: o "não devolveu o controle" de sempre. Teto duro: o maior entre 3× o tempo esperado e 2× a partida; chegar nele andando é `cap`, com o fato no log (`TEMPO MÁXIMO:`) |
+| `scripts/checks/lib.ps1` | histórico | `.team-project/verify/command-history.jsonl`: uma linha por rodada, com hash de chave e comando, desfecho, tempo, contagem e segundos por teste, semeado pelos `result.json` na primeira leitura. Com 3 verdes, a partida sobe ao p90 × 1,5 quando passa do configurado. O ritmo 2× o histórico no comando calado vira a causa `slow` |
+| `scripts/checks/verify.ps1` | `Invoke-Logged` · aviso de 80% | `cap` → repete uma vez com o teto dobrado. Passou: vale, com o aviso de ajustar o prazo. Chegou de novo: exit 4 com causa `ceiling` e o caminho do Arquiteto. Cada comando grava `cause` e `limits`. O verde que estendeu o prazo avisa. O aviso dos 80% (v3.52.3) traz a tendência e não diz mais que passar do teto vira falha de ambiente |
+| `scripts/checks/run.ps1` | `done -Result env` | Sem queda do accept na árvore, a causa do verify decide: `ceiling` vai ao `/arc question` (prazo do projeto ou tamanho da suíte), sem reparo, sem dev novo e sem contar queda. Outra causa do verify segue como queda, mas sem `target.ps1 -Repair` e com a causa no texto e no run-log |
+| `scripts/checks/accept.ps1` | executor do projeto | Executor que chega ao teto duro andando diz isso. O prazo citado é o final, não o de partida |
+| `scripts/checks/plain.ps1` | `Get-PlainReason` | Cada causa tem a sua frase: a suíte que passou do tempo máximo, a máquina ocupada ou suspensa, o emulador ou aparelho, o Docker só com Docker, e "problema no ambiente de teste" por último. "emulador ou Docker" saiu |
+| `how-to.md` | verify | O prazo pelo que o comando faz, `verify.profiles`, o histórico e as causas |
+
+### Fora desta versão
+- CPU da árvore como sinal de vida e o encerramento por silêncio antes do prazo. Sem a CPU, um `ng build` calado por 2 min seria encerrado. O silêncio só decide no prazo, como antes.
+- A tendência de crescimento da suíte como dívida técnica no fechamento do sprint: por ora, só no aviso do verify.
+
+### Addendum v3.68.1 — o app se fecha pelo plugin, a permissão negada vai ao Arquiteto e a pergunta ao stakeholder já sai no formato (SM + Arquiteto + Dev) — 05/12/2026
+
+**Instrução:** (stakeholder, 05/12/2026) "pode corrigir na v3.68.1 com os pontos 2 e 4", sobre o relato do S8 do garden. **Classificação:** instrumento (`target.ps1` `-StopApp`/`-RestartApp`; `run.ps1` `done -Result env`; `lib.ps1` `Add-AskRoutePlain`, `Get-AskFormLine`, `Get-PermissionDeniedPattern`; `impasse-lib.ps1` `Add-RoutePending`; G14 e G3 no `pre-tool.ps1`) e processo (roteiro do dev; `impasse-matrix.md`, linha `technical` da permissão negada).
+**Por quê:** na T-115, a nota K-55 do Arquiteto mandava rodar `adb shell am force-stop`, o classificador de permissões negou e a Task parou como "ambiente": reparo do alvo e dev novo não mudam uma permissão. Agora o app se fecha e reabre pelo `target.ps1`, a G14 indica esse verbo, e a negação lida no relatório do dev vai ao `/arc question` sem contar queda e sem formulário. A pergunta ao stakeholder da pendência 234 teve 4 recusas da guarda e nenhum formulário. Agora a fala ao stakeholder do run grava a pendência na §7 e imprime o prefixo e o formato que a G3 confere, e a recusa da G3 traz o prefixo já gravado. **Fora desta versão:** não travar a revisão final por Task bloqueada por ambiente, que muda o processo e espera a decisão do stakeholder.
+
+### Addendum v3.68.2 — o impasse pela causa: cada Task parada vai ao dono da causa, e a pergunta ao stakeholder só sai depois do degrau certo (SM + Arquiteto + PO) — 05/12/2026
+
+**Instrução:** (stakeholder, 05/12/2026) "Esse tipo de falha não é tratada o impasse para saber para onde deveria ser encaminhado?", depois "precisa identificar outros furos que podem não passar no impasse" e "implemente e destrave o garden". Plano em `melhorias/plano-v3.68.2-impasse-pela-causa.md`. **Classificação:** processo (`impasse-matrix.md` §1c causas do bloqueio e §1d rota em espera; `sprint-run.md`, Bloqueio com `-Cause`) e instrumento (`mark.ps1 -Cause`; `gate.ps1` pela causa; `impasse.ps1 ladder`; `.ask-route` com `ready`/`waitsFor`; G24 no `pre-tool.ps1`; C3 no `release.ps1`).
+**Por quê:** no portão do S8 do garden, seis Tasks em 🔴 viraram uma pergunta de "ambiente" ao stakeholder, mas as causas eram do time (teto de tempo, passo do executor, falha do plugin já corrigida). A causa agora é campo do bloqueio e decide o dono. O que é do time vai ao dono e, sem solução, ao degrau 1; só a causa do stakeholder abre o formulário. A rota que espera o reparo, o degrau 1 ou o PO não passa pela G24. A trilha distingue "respondido" de "superado", a pendência da rota vence quando as Tasks saem de 🔴, e a Task parada numa versão anterior do plugin é retomada uma vez.
+
+---
+
+---
+
 ## v3.67 — Uma entrada só para o que o stakeholder pede: o `/po analyze` grava a análise e cria as Histórias, a evolução vai direto ao sprint, a mudança estrutural passa pelo ② e o SDD muda na Task do SDD (SM + PO + Arquiteto + UX + QA) — 27/11/2026
 
 **Instrução:** (stakeholder, 27/11/2026) "vamos unificar o /po note no /po analyze; o /sm sdd passa a existir somente após o brainstorm e a parte de prepare pega os itens do product backlog para iniciar um novo sprint; importante é que na plan tenha a task de atualizar o sdd". Depois: o `/po bug` também sai; mudança estrutural passa pelo ② técnico, num documento próprio (não ADR); capacidade nova num sistema que já existe vai pelo analyze, sem brainstorm. Plano em `melhorias/plano-v3.67.0-entrada-unica-analyze.md`.

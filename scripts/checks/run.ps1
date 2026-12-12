@@ -318,21 +318,42 @@ function Get-AgentLine([string]$Role) {
 # Contador de instâncias do dev por Task e bloco (v3.52.2, note.md item 14): sprints/<n>/handoff/<ID>.json. "fail" conta só
 # a instância encerrada por falha de papel (GAP, evidência reprovada no done); "env" (done -Result env) é queda de ambiente
 # e NÃO conta para o escalonamento — 2 quedas de rede subiam o dev para sonnet no piloto.
+# v3.71.0 (M1, medição S7–S9 do garden: 64 GAPs do dev, nenhum de capacidade dele, e 52 instâncias em sonnet): o 🔺 GAP
+# conta em "gap" (vai ao relatório, não decide modelo) — GAP é o que o plugin pede do dev (R4, R9). "fail" é só a falha do
+# código dele (evidência reprovada no done, APP no diagnóstico do operator) e grava "planSig", o SHA-256 do plano naquela
+# hora: o start com o plano emendado desde então zera o "fail" (a falha era contra o plano de antes). Arquivo antigo, sem
+# "gap" nem "planSig", vale com 0 e '' (planSig vazio nunca zera).
 function Get-DevCounter($T, [string]$S) {
     $p = Join-Path $S "handoff/$($T.Id).json"; $all = @{}
-    if (Test-Path -LiteralPath $p) { try { $j = Read-Text $p | ConvertFrom-Json; foreach ($b in $j.blocks.PSObject.Properties) { $all[$b.Name] = @{ starts = [int]$b.Value.starts; fail = [int]$b.Value.fail; env = [int]$b.Value.env; stall = [int]$b.Value.stall } } } catch { } }
+    if (Test-Path -LiteralPath $p) { try { $j = Read-Text $p | ConvertFrom-Json; foreach ($b in $j.blocks.PSObject.Properties) { $all[$b.Name] = @{ starts = [int]$b.Value.starts; fail = [int]$b.Value.fail; env = [int]$b.Value.env; stall = [int]$b.Value.stall; gap = [int]$b.Value.gap; planSig = [string]$b.Value.planSig } } } catch { } }
     return $all
+}
+function Save-DevCounter($T, [string]$S, $All) {
+    $dir = Join-Path $S 'handoff'; New-Item -ItemType Directory -Force $dir | Out-Null
+    $o = [ordered]@{ task = $T.Id; blocks = [ordered]@{} }; foreach ($b in ($All.Keys | Sort-Object)) { $o.blocks[$b] = [ordered]@{ starts = $All[$b].starts; fail = $All[$b].fail; env = $All[$b].env; stall = $All[$b].stall; gap = $All[$b].gap; planSig = [string]$All[$b].planSig } }
+    [System.IO.File]::WriteAllText((Join-Path $dir "$($T.Id).json"), ($o | ConvertTo-Json -Depth 4 -Compress), $utf8)
+}
+function Get-PlanSig($T, [string]$S) {
+    $pf = Get-PlanFull $T $S; if (-not $pf) { return '' }
+    try { return (Get-FileHash -Algorithm SHA256 -LiteralPath $pf).Hash.ToLowerInvariant() } catch { return '' }
 }
 # v3.58.3: "stall" conta o POSSÍVEL TRAVAMENTO que o next mandou encerrar e retomar sem formulário (regra 5 do protocolo de
 # espera: uma tentativa automática por causa); não conta para o escalonamento do dev.
 function Update-DevCounter($T, [string]$S, [string]$Field) {
     $all = Get-DevCounter $T $S; $k = if ($Block) { $Block } else { '-' }
-    if (-not $all.ContainsKey($k)) { $all[$k] = @{ starts = 0; fail = 0; env = 0; stall = 0 } }
+    if (-not $all.ContainsKey($k)) { $all[$k] = @{ starts = 0; fail = 0; env = 0; stall = 0; gap = 0; planSig = '' } }
     $all[$k][$Field]++
-    $dir = Join-Path $S 'handoff'; New-Item -ItemType Directory -Force $dir | Out-Null
-    $o = [ordered]@{ task = $T.Id; blocks = [ordered]@{} }; foreach ($b in ($all.Keys | Sort-Object)) { $o.blocks[$b] = [ordered]@{ starts = $all[$b].starts; fail = $all[$b].fail; env = $all[$b].env; stall = $all[$b].stall } }
-    [System.IO.File]::WriteAllText((Join-Path $dir "$($T.Id).json"), ($o | ConvertTo-Json -Depth 4 -Compress), $utf8)
+    if ($Field -eq 'fail') { $all[$k].planSig = Get-PlanSig $T $S }
+    Save-DevCounter $T $S $all
     return $all[$k]
+}
+# v3.71.0 (M1): zera o "fail" do bloco — plano emendado desde a última falha, ou a instância em sonnet já disparada (D1:
+# o sonnet vale para UMA instância; subir de novo pede duas falhas novas).
+function Reset-DevFail($T, [string]$S) {
+    $all = Get-DevCounter $T $S; $k = if ($Block) { $Block } else { '-' }
+    if (-not $all.ContainsKey($k)) { return }
+    $all[$k].fail = 0; $all[$k].planSig = ''
+    Save-DevCounter $T $S $all
 }
 # v3.65.14 (A · garden S6, Q-S6e: 6 quedas de ambiente seguidas, cada uma com reparo e dev novo — parte era o verify full
 # que estourava o prazo do Karma, defeito da prova e não do alvo). A queda não conta para o escalonamento (R27), mas a partir
@@ -1225,13 +1246,20 @@ try {
         if ($T.Mark -ne $E.Build) { $dargs += @('-Mark', 'build') }
         # v3.52.2 (note.md item 14): o start decide o modelo da linha — duas instâncias encerradas por falha de papel neste
         # bloco → a terceira com sonnet; quedas de ambiente (done -Result env) não contam. Chave do models.json vence.
+        # v3.71.0 (M1): falha de papel é só a do código do dev (o GAP não conta); o plano emendado desde a última falha zera a
+        # conta, e o sonnet vale para UMA instância (D1) — o start que o dispara zera o "fail" depois de gravar a decisão.
         $cnt = Update-DevCounter $T $S 'starts'
+        if ($cnt.fail -gt 0 -and $cnt.planSig -and $cnt.planSig -ne (Get-PlanSig $T $S)) {
+            Add-RunLog $S $n $T.Id 'plano emendado: o escalonamento recomeça' "$($cnt.fail) falha(s) do dev contra o plano de antes deixam de contar (v3.71.0)" "sprints/$n/handoff/$($T.Id).json"
+            Reset-DevFail $T $S; $cnt.fail = 0
+        }
         $mcs = Get-ModelsConfig $Root
         if ($cnt.fail -ge 2 -and -not ($mcs.State -eq 'ok' -and ($mcs.Models.ContainsKey('developer') -or $mcs.Executor))) {
-            $dargs += @('-Model', 'sonnet', '-ModelWhy', "escalonamento: $($cnt.fail) instância(s) encerrada(s) por falha de papel$(if ($cnt.env) { "; $($cnt.env) queda(s) de ambiente não contam" })")
+            $dargs += @('-Model', 'sonnet', '-ModelWhy', "escalonamento: $($cnt.fail) falha(s) do código do dev neste bloco$(if ($cnt.gap) { "; $($cnt.gap) GAP(s) não contam" })$(if ($cnt.env) { "; $($cnt.env) queda(s) de ambiente não contam" }); vale para esta instância")
         }
         $dr = Invoke-Child 'dispatch.ps1' $dargs; $d = $dr.Out
         if ($dr.Code -ne 0) { [Console]::Error.WriteLine("run start: dispatch falhou — $($d.Trim())"); exit 2 }
+        if ($dargs -contains 'sonnet') { Reset-DevFail $T $S }   # v3.71.0 (D1): só depois do disparo gravado
         Remove-Item -LiteralPath (Join-Path $tp '.safe-point') -Force -ErrorAction SilentlyContinue   # v3.52: Task em voo não é ponto seguro
         # v3.58.4 (sprint 6 do garden, T-081): o emulador que sobrou da Task anterior sai antes da construção. O primeiro accept
         # da Task o reinicia de qualquer jeito (freshStart) — ligado até lá, ele só ocupa memória ao lado do focused, do full
@@ -1410,7 +1438,7 @@ try {
             }
             # v3.51.4 (garden item 22): Task que a sessão já marcou 🟪 volta a 🟨 — ela segue na construção até o GAP se resolver.
             if ($T.Mark -eq $E.QA) { $mo = Set-Mark $T.Id 'build' 'sessão (run.ps1 done -Result gap)'; if ($mo) { Out "  $mo" } }
-            $null = Update-DevCounter $T $S 'fail'   # v3.52.2 (item 14): GAP encerra a instância por falha de papel
+            $null = Update-DevCounter $T $S 'gap'   # v3.71.0 (M1): o GAP vai ao relatório e não sobe o modelo do dev (era 'fail' desde a v3.52.2)
             # v3.64.0 (item 6 A): a Task espera a decisão do GAP — o código dela vai num checkpoint (só o escopo do plano).
             $ckG = Save-TaskCheckpoint $Root $S $T 'espera a decisão do 🔺 GAP'; if ($ckG) { Out "  $ckG" }
             $card = Write-Handoff $T $S $n

@@ -13,10 +13,10 @@ Vale igual para todos os braços do benchmark, com ou sem o plugin.
 ## Uso
 
 ```powershell
-node scripts/metrics/transcript-metrics.js <comando> "<pasta do projeto>" [--since 2026-10-04T00:00:00-03:00] [--json saida.json]
+node scripts/metrics/transcript-metrics.js <comando> "<pasta do projeto>" [--since 2026-10-04T00:00:00-03:00] [--until 2026-10-18T00:00:00-03:00] [--json saida.json]
 ```
 
-A pasta do projeto fica em `~/.claude/projects/<projeto>/`, ou em `~/.claude-<perfil>/projects/…` quando há mais de um diretório de configuração. O nome é o caminho do projeto com `-` no lugar dos separadores.
+A pasta do projeto fica em `~/.claude/projects/<projeto>/`, ou em `~/.claude-<perfil>/projects/…` quando há mais de um diretório de configuração. O nome é o caminho do projeto com `-` no lugar dos separadores. `--until` (v3.71.0) fecha a janela, para repetir uma medição antiga com os mesmos limites.
 
 | Comando | O que mede | Medido ou estimado |
 |---|---|---|
@@ -26,6 +26,8 @@ A pasta do projeto fica em `~/.claude/projects/<projeto>/`, ou em `~/.claude-<pe
 | `session` | chamadas da sessão principal por tipo de trabalho (disparo, marcador, `consumption.ps1`, conferências) | **medido** |
 | `waits` | sessão parada à espera do stakeholder × à espera de agente | **medido**. Sessões simultâneas podem contar a mesma hora duas vezes, e a espera inclui máquina suspensa: separe-a com o log de energia do SO (R27). No piloto, ~122 h das esperas foram standby ou sleep |
 | `activity` (v3.51) | custo por **atividade**: plano, código, teste, documentação, verificação (build, teste, lint), aparelho e cenários, leitura e exploração, orquestração e registros, raciocínio sem ferramenta; `--by-role` abre por papel | **medido** o custo de cada chamada; a atividade sai das ferramentas que a chamada usou (chamada com várias divide o custo por igual). Lê o transcript depois, então vale igual para um braço sem o plugin, sem mudar o comportamento dele |
+| `reads` (v3.71.0) | custo de cada **leitura** (Read) enquanto fica no contexto, por papel e por arquivo, com as leituras em partes (`offset`/`limit`) e a razão caracteres/token calibrada | **estimado**: o resultado é gravado no cache na chamada seguinte e lido em cada chamada depois dela, até o contexto cair à metade; tokens pelos caracteres, calibrados pela mediana das chamadas que só leram um arquivo (~2,1 no garden) |
+| `ops` (v3.71.0) | custo por **operação** e papel (script chamado no shell, arquivo editado, onde o Grep procurou, agente disparado), mais os contadores do plano de consumo: o `verify` do dev por modo e resultado (RODANDO, verde, vermelho, ambiente, pela linha de resumo do script), as execuções e reprovações do `plan.ps1` por linha e por regra, os subcomandos do `run.ps1` no executor de Task e os pares seguidos, e as **negações das guardas** por papel | **medido** o custo de cada chamada (a chamada com várias ferramentas divide por igual); os resultados saem do texto que cada ferramenta devolveu |
 
 ## Limites
 

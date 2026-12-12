@@ -4,13 +4,16 @@
 // (<sessão>/subagents/agent-*.jsonl + .meta.json) — e mede o que o usage.jsonl (G16) não vê: a sessão principal,
 // o custo em US$ pelo modelo servido, as quebras de cache e o que enche o contexto.
 //
-// Uso:  node scripts/metrics/transcript-metrics.js <comando> <pasta do projeto> [--since <ISO>] [--json <arquivo>]
+// Uso:  node scripts/metrics/transcript-metrics.js <comando> <pasta do projeto> [--since <ISO>] [--until <ISO>] [--json <arquivo>]
 //   cost     volume × custo por quem (sessão/papel) e modelo; custo sem cache; maiores instâncias
 //   breaks   quebras de cache (leu < 90 % do contexto anterior) e o que estava pendente na pausa
 //   growth   de onde vem o crescimento do contexto (estimado); --session mede a sessão principal
 //   session  chamadas da sessão principal por tipo de trabalho
 //   waits    tempo da sessão parada à espera do stakeholder × à espera de agente
 //   activity custo por atividade (plano, código, teste, documentação, verificação, aparelho…); --by-role abre por papel
+//   reads    custo de cada leitura (Read) enquanto fica no contexto, por papel e arquivo; leituras em partes (v3.71.0)
+//   ops      custo por operação e papel; verify do dev por modo e resultado; plan.ps1 por regra; run.ps1 do executor;
+//            negações das guardas (v3.71.0)
 // Requisito: Node.js 18+. Só lê; não grava nada fora do --json.
 'use strict';
 const fs = require('fs'), path = require('path');
@@ -31,9 +34,10 @@ const argv = process.argv.slice(2);
 const cmd = argv[0], root = argv[1];
 const opt = (k) => { const i = argv.indexOf(k); return i > 0 ? argv[i + 1] : undefined; };
 const SINCE = opt('--since') ? Date.parse(opt('--since')) : 0;
+const UNTIL = opt('--until') ? Date.parse(opt('--until')) : Infinity;   // v3.71.0: janela fechada, para repetir uma medição
 const JSON_OUT = opt('--json');
 if (!cmd || !root || !fs.existsSync(root)) {
-  console.error('uso: node transcript-metrics.js <cost|breaks|growth|session|waits|activity> <pasta do projeto> [--since <ISO>] [--json <arquivo>] [--session] [--by-role]');
+  console.error('uso: node transcript-metrics.js <cost|breaks|growth|session|waits|activity|reads|ops> <pasta do projeto> [--since <ISO>] [--until <ISO>] [--json <arquivo>] [--session] [--by-role]');
   process.exit(2);
 }
 
@@ -84,7 +88,7 @@ function usd(c) {
   return ((u.input_tokens || 0) * p[0] + write * p[0] + (u.cache_read_input_tokens || 0) * p[1] + (u.output_tokens || 0) * p[2]) / M;
 }
 const ttlMin = (c) => ((c.u.cache_creation || {}).ephemeral_1h_input_tokens > 0 ? 60 : 5);
-const inWindow = (c) => !SINCE || c.ts >= SINCE;
+const inWindow = (c) => (!SINCE || c.ts >= SINCE) && c.ts <= UNTIL;
 const pct = (a, b) => (b ? (100 * a / b).toFixed(0) : '0').padStart(3) + ' %';
 const money = (x) => 'US$ ' + x.toFixed(1).padStart(7);
 const out = {};
@@ -364,7 +368,144 @@ function cmdActivity() {
   Object.assign(out, { total_usd: total, calls: n, activities: agg, roles });
 }
 
-const table = { cost: cmdCost, breaks: cmdBreaks, growth: cmdGrowth, session: cmdSession, waits: cmdWaits, activity: cmdActivity };
+// ---------- reads / ops (v3.71.0, M8 do plano de consumo medido) ----------
+// Caminho estável para agrupar: o arquivo do plugin pelo caminho dentro dele; o do projeto relativo à raiz, com os números
+// de sprint, Task, História, cenário e Correção trocados por marcas; o código-fonte por extensão.
+function normPath(p) {
+  const s = String(p || '').replace(/\\/g, '/');
+  const m = s.match(/\/plugins\/(?:cache\/[^/]+\/[^/]+\/[^/]+|marketplaces\/[^/]+)\/(.*)$/i) || s.match(/scrum-team-plugin\/(.*)$/i);
+  if (m) return 'plugin:' + m[1];
+  const r = relPath(s);
+  if (r === s && /^([a-z]:)?\//i.test(s)) return 'fora:' + path.basename(s);
+  if (r.toLowerCase().startsWith('.team-project/'))
+    return r.replace(/sprints\/\d+\//, 'sprints/<n>/').replace(/(verify|accept)\/\d+\//, '$1/<n>/').replace(/\b[TF]-\d+[a-z]?(-[\w.-]+)?/g, '<ID>')
+      .replace(/\bH-[A-Z0-9]+[\w-]*/g, '<H>').replace(/\bB-\d+/g, '<B>').replace(/\bSC-\d+[\w-]*/g, '<SC>').replace(/\bS\d+\.md$/, 'S<n>.md');
+  return 'código:*' + (path.extname(r) || '(sem extensão)');
+}
+const toolText = (b) => typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map(x => (x && x.text) || '').join('') : '';
+function toolResults(ev) {
+  const res = new Map();
+  for (const o of ev) if (o.type === 'user' && o.message && Array.isArray(o.message.content))
+    for (const b of o.message.content) if (b.type === 'tool_result') res.set(b.tool_use_id, toolText(b));
+  return res;
+}
+const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
+
+// Custo de cada leitura (Read) que fica no contexto: o resultado é gravado no cache na chamada seguinte e lido em cada
+// chamada depois dela, até o contexto cair à metade (compactação ou limpeza). Tokens pelos caracteres, com a razão
+// caracteres/token calibrada nas chamadas que só leram um arquivo (mediana do delta de contexto até a chamada seguinte).
+function cmdReads() {
+  findProjectRoot();
+  const rows = [], calib = [];
+  for (const t of transcripts()) {
+    const ev = readJsonl(t.fp), cs = calls(ev).filter(inWindow); if (!cs.length) continue;
+    const res = toolResults(ev);
+    for (let i = 0; i < cs.length; i++) {
+      const c = cs[i];
+      for (const tu of c.tools) {
+        if (tu.name !== 'Read') continue;
+        const txt = res.get(tu.id); if (txt == null) continue;
+        const chars = txt.length, inp = tu.input || {};
+        if (c.tools.length === 1 && i + 1 < cs.length) {
+          const d = cs[i + 1].ctx - c.ctx - (c.u.output_tokens || 0);
+          if (d > 200 && chars > 2000) calib.push(chars / d);
+        }
+        let carry = 0, next = null;
+        for (let j = i + 1; j < cs.length; j++) { if (cs[j].ctx < cs[j - 1].ctx * 0.5) break; if (!next) next = cs[j]; carry++; }
+        rows.push({ role: t.role, file: normPath(inp.file_path), partial: !!(inp.offset || inp.limit), chars, carry, model: c.model,
+          ttl1h: !!(next && (next.u.cache_creation || {}).ephemeral_1h_input_tokens > 0) });
+      }
+    }
+  }
+  const cpt = calib.length ? median(calib) : 3.3;
+  const byFile = {}, byRole = {}; let total = 0;
+  for (const r of rows) {
+    const p = PRICES[r.model] || [0, 0, 0], tok = r.chars / cpt;
+    r.usd = r.carry ? (tok * p[0] * (r.ttl1h ? 2 : 1.25) + tok * p[1] * (r.carry - 1)) / M : 0;
+    total += r.usd;
+    const k = `${r.role} · ${r.file}`, f = byFile[k] = byFile[k] || { n: 0, partial: 0, chars: 0, usd: 0 };
+    f.n++; f.partial += r.partial ? 1 : 0; f.chars += r.chars; f.usd += r.usd;
+    const g = byRole[r.role] = byRole[r.role] || { n: 0, partial: 0, usd: 0 }; g.n++; g.partial += r.partial ? 1 : 0; g.usd += r.usd;
+  }
+  console.log(`Leituras (Read): ${rows.length} · ${money(total).trim()} enquanto no contexto · ${cpt.toFixed(2)} caracteres/token (calibrado em ${calib.length} leituras)\n`);
+  console.log('Por papel:');
+  for (const [k, g] of Object.entries(byRole).sort((a, b) => b[1].usd - a[1].usd))
+    console.log(`  ${k.padEnd(20)} ${String(g.n).padStart(5)} leituras · ${String(g.partial).padStart(4)} em partes · ${money(g.usd)}`);
+  console.log('\nPor papel e arquivo (as que mais custam):');
+  for (const [k, f] of Object.entries(byFile).sort((a, b) => b[1].usd - a[1].usd).slice(0, 30))
+    console.log(`  ${money(f.usd)} · ${String(f.n).padStart(4)}× (${f.partial} em partes) · ${(f.chars / f.n / 1024).toFixed(1).padStart(5)} KB/leitura · ${k}`);
+  Object.assign(out, { chars_per_token: cpt, calib_n: calib.length, total_usd: total, by_role: byRole, by_file: byFile });
+}
+
+// Custo por operação e papel (a chamada com várias ferramentas divide o custo por igual) e os contadores que o plano de
+// consumo compara a cada sprint: o verify do dev por modo e resultado, o plan.ps1 do Arquiteto por regra reprovada, os
+// subcomandos do run.ps1 no executor de Task (e os pares seguidos), e as negações das guardas por papel.
+function psKind(cmd) {
+  const c = String(cmd || '');
+  let m = c.match(/([\w-]+)\.(ps1|mjs|js)\b/); if (m) return m[1] + '.' + m[2];
+  m = c.match(/^\s*(?:&\s*)?(git \w+|npx [\w@/.-]+|npm (?:run )?[\w:-]+|adb(?: -s \S+)? \w+|node|Get-Content|Select-String|Get-ChildItem|Test-Path)/i);
+  return m ? m[1].replace(/adb -s \S+/, 'adb') : 'outro';
+}
+function opKey(b) {
+  const i = b.input || {};
+  if (b.name === 'PowerShell' || b.name === 'Bash') return 'shell ' + psKind(i.command);
+  if (b.name === 'Edit' || b.name === 'Write') return b.name + ' ' + normPath(i.file_path);
+  if (b.name === 'Read') { const f = normPath(i.file_path); return 'Read ' + (f.startsWith('código:') ? f : f.replace(/\/[^/]*$/, '/…')); }
+  if (b.name === 'Grep') { const where = normPath(i.path || projectRoot || '.'); return 'Grep ' + (where.startsWith('plugin:') ? 'plugin' : where.startsWith('.team-project') ? '.team-project' : 'código'); }
+  if (b.name === 'Agent') return 'Agent ' + String(i.subagent_type || '').replace(/^team:/, '');
+  return b.name;
+}
+function cmdOps() {
+  findProjectRoot();
+  const agg = {}, V = {}, PL = { runs: 0, red: 0, perInst: [], keys: {}, rules: {} }, RUN = {}, PAIRS = {}, DENY = {};
+  const inc = (o, k, v = 1) => { o[k] = (o[k] || 0) + v; };
+  for (const t of transcripts()) {
+    const ev = readJsonl(t.fp), cs = calls(ev).filter(inWindow); if (!cs.length) continue;
+    const res = toolResults(ev); let planRuns = 0; const seq = [];
+    for (const c of cs) {
+      const x = usd(c) || 0, r = agg[t.role] = agg[t.role] || {};
+      if (!c.tools.length) { const a = r['(sem ferramenta)'] = r['(sem ferramenta)'] || { n: 0, usd: 0 }; a.n++; a.usd += x; continue; }
+      const share = x / c.tools.length;
+      for (const b of c.tools) {
+        const k = opKey(b), a = r[k] = r[k] || { n: 0, usd: 0 }; a.n++; a.usd += share;
+        const cmdl = String((b.input || {}).command || ''), o = res.get(b.id) || '';
+        const g = o.match(/\[(G\d+)\]/); if (g && /hook error|negad|Deny|\[G\d+\]/i.test(o)) inc(DENY, `${t.role} · ${g[1]}`);
+        if (t.role === 'developer' && /verify\.ps1/.test(cmdl)) {
+          const mode = (cmdl.match(/-Mode\s+(\w+)/) || [])[1] || '?';
+          // pela linha de resumo do verify.ps1 ("verify <modo> <ID> · …"); a mutação e o -Precheck têm resumo próprio: "outro"
+          const st = /· RODANDO em processo próprio/.test(o) ? 'rodando' : /: OCUPADO —/.test(o) ? 'ocupado' : /FALHA DE AMBIENTE/.test(o) ? 'ambiente'
+            : /· tudo exit 0 ·/.test(o) ? 'verde' : /· \d+ comando\(s\) com falha ·/.test(o) ? 'vermelho' : 'outro';
+          const kk = `${mode} · ${st} · ${c.model.replace(/^claude-/, '')}`, v = V[kk] = V[kk] || { n: 0, usd: 0 }; v.n++; v.usd += share;
+        }
+        if (t.role === 'architect' && /plan\.ps1/.test(cmdl)) {
+          PL.runs++; planRuns++;
+          const bad = [...o.matchAll(/^\|\s*([^|]+?)\s*\|\s*falhou\s*\|(.*)$/gm)];
+          if (bad.length) PL.red++;
+          for (const m of bad) { inc(PL.keys, m[1]); for (const rr of m[2].matchAll(/regra\s+(\d+[a-z]?)/gi)) inc(PL.rules, 'regra ' + rr[1]); }
+        }
+        if (t.role === 'task-runner' && /run\.ps1/.test(cmdl)) { const sub = (cmdl.match(/run\.ps1['"]?\s+(\w+)/) || [])[1] || '?'; inc(RUN, sub); seq.push(sub); }
+      }
+    }
+    if (t.role === 'architect' && planRuns) PL.perInst.push(planRuns);
+    for (let i = 1; i < seq.length; i++) inc(PAIRS, seq[i - 1] + '→' + seq[i]);
+  }
+  for (const [role, r] of Object.entries(agg).sort((a, b) => Object.values(b[1]).reduce((s, v) => s + v.usd, 0) - Object.values(a[1]).reduce((s, v) => s + v.usd, 0))) {
+    console.log(`\n== ${role} · ${money(Object.values(r).reduce((s, v) => s + v.usd, 0)).trim()}`);
+    for (const [k, a] of Object.entries(r).sort((x, y) => y[1].usd - x[1].usd).slice(0, 12)) console.log(`  ${k.slice(0, 66).padEnd(67)} ${String(a.n).padStart(5)} · ${money(a.usd)}`);
+  }
+  const top = (o, n = 15) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${k} ×${v}`).join(' · ') || 'nenhum';
+  console.log('\n== verify do dev (modo · resultado · modelo)');
+  for (const [k, v] of Object.entries(V).sort((a, b) => b[1].n - a[1].n)) console.log(`  ${k.padEnd(40)} ${String(v.n).padStart(5)} · ${money(v.usd)}`);
+  console.log(`\n== plan.ps1 do Arquiteto: ${PL.runs} execuções · ${PL.red} reprovadas · ${PL.perInst.length} instâncias · mediana ${median(PL.perInst)} por instância`);
+  console.log(`  linhas reprovadas: ${top(PL.keys)}`);
+  console.log(`  regras citadas nelas: ${top(PL.rules)}`);
+  console.log(`\n== run.ps1 no executor de Task: ${top(RUN, 20)}`);
+  console.log(`  pares seguidos: ${top(PAIRS, 10)}`);
+  console.log(`\n== negações das guardas (papel · guarda): ${top(DENY, 20)}`);
+  Object.assign(out, { by_role: agg, verify: V, plan: PL, run_subcommands: RUN, run_pairs: PAIRS, denials: DENY });
+}
+
+const table = { cost: cmdCost, breaks: cmdBreaks, growth: cmdGrowth, session: cmdSession, waits: cmdWaits, activity: cmdActivity, reads: cmdReads, ops: cmdOps };
 if (!table[cmd]) { console.error(`comando desconhecido: ${cmd}`); process.exit(2); }
 table[cmd]();
 if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify(out, null, 1));
