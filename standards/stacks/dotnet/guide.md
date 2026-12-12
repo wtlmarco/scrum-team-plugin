@@ -47,7 +47,7 @@
 7. Observabilidade e Logging
 8. Configuração — `.env` vs `appsettings`
 9. Estratégia de Testes
-10. Versionamento de API
+10. Borda HTTP — o mecanismo no ASP.NET Core
 11. Formato de Resposta de Erro
 12. Reuse and patterns (exemplos de §4.6 e §4.7 do nível 1)
 
@@ -855,21 +855,47 @@ A saída real deste comando — não a alegação — é o que vai no relatório
 
 ---
 
-## 10. Versionamento de API
+## 10. Borda HTTP — o mecanismo no ASP.NET Core
 
-Versionamento obrigatório para qualquer mudança incompatível de contrato. Estratégia adotada: **URL versioning** (ex.: `/v1/`).
+> **v3.72.1:** a regra é a da [`implementation-api-design.md`](../../implementation-api-design.md) (API-1 a API-12). Esta seção diz **com o que** ela se cumpre no .NET, sem repetir a regra. O que muda de versão e o que não muda é a **API-2**; o formato de erro é a §11.
 
-| Tipo de mudança | Breaking? | Ação |
-|---|---|---|
-| Remover campo do response | Sim | Nova versão obrigatória |
-| Alterar tipo de um campo existente | Sim | Nova versão obrigatória |
-| Tornar campo opcional em obrigatório | Sim | Nova versão obrigatória |
-| Remover ou renomear endpoint | Sim | Nova versão obrigatória |
-| Adicionar campo opcional ao response | Não | Pode ser lançado na versão atual |
-| Adicionar novo endpoint | Não | Pode ser lançado na versão atual |
-| Ampliar enum com novo valor | Não | Consumidores devem tratar valores desconhecidos graciosamente |
+### 10.1 Versionamento (API-2)
 
-**Política de suporte:** máximo de 2 versões simultâneas em produção; a mais antiga entra em deprecação e é desativada após **90 dias**, sinalizada pelos headers `Deprecation`, `Sunset` e `Link`.
+- **`Asp.Versioning.Http`** (minimal API) ou **`Asp.Versioning.Mvc`** (controller), com a versão no segmento da URL (`UrlSegmentApiVersionReader`, rota `/v{version:apiVersion}/...`).
+- `ReportApiVersions = true` devolve as versões suportadas. A versão que vai sair é marcada como `Deprecated`, e a política de sunset (`options.Policies.Sunset(...)`) gera os cabeçalhos `Sunset` e `Link`. O `Deprecation` da API-2 é escrito por um middleware do projeto quando a versão pedida está `Deprecated`.
+- Duas versões vivas no máximo (API-2); o prazo de desligamento da mais antiga é decidido no `03` do produto.
+
+### 10.2 Cache e concorrência (API-9)
+
+- Resposta autenticada: `Cache-Control: no-store` por um filtro de endpoint ou middleware registrado no grupo autenticado, e não ação por ação. É o que o teste da Q33 confere (§10.7).
+- Recurso público: **`OutputCache`** (`builder.Services.AddOutputCache()`, política nomeada com `Expire` e `SetVaryByRouteValue`) e `ETag` calculado da versão do recurso. O `If-None-Match` igual responde 304.
+- Concorrência otimista: o `ETag` vem do `rowversion` (EF Core `IsRowVersion()`), o `If-Match` chega ao comando, e `DbUpdateConcurrencyException` vira **412** no `IExceptionHandler` (§11).
+
+### 10.3 Limite de requisições (appsec §8)
+
+- **`Microsoft.AspNetCore.RateLimiting`**: `AddRateLimiter` com um **limitador global** (`GlobalLimiter`, partição pelo usuário autenticado, pela chave de API ou pelo IP na rota anônima) e **políticas nomeadas** para os endpoints sensíveis (`RequireRateLimiting("login")`).
+- `RejectionStatusCode = 429` e o `OnRejected` escreve `Retry-After` e os cabeçalhos `RateLimit-Policy` e `RateLimit`.
+
+### 10.4 CORS (appsec)
+
+- **Uma política nomeada** (`AddCors(o => o.AddPolicy("web", p => p.WithOrigins(<origens da config>)...))`), aplicada ao grupo de rotas. `AllowAnyOrigin` junto com credenciais é proibido; as origens vêm da configuração (§8), nunca do código.
+
+### 10.5 OpenAPI (API-12)
+
+- **`Microsoft.AspNetCore.OpenApi`** (`AddOpenApi()` + `MapOpenApi()`), ou Swashbuckle ou NSwag onde o projeto já os usa. O documento é OpenAPI 3.x em JSON.
+- O arquivo sai **na build**: `Microsoft.Extensions.ApiDescription.Server` com `<OpenApiGenerateDocuments>true</OpenApiGenerateDocuments>` e `<OpenApiDocumentsDirectory>` apontando para a pasta de artefatos. É esse arquivo que a V23 da Ficha declara e que a medida lê (Q30, Q31).
+- `MapOpenApi()` e a interface navegável (Scalar, Swagger UI) ficam dentro de `if (app.Environment.IsDevelopment() || ...)`, nunca em produção sem a decisão no `03` (API-12).
+- Cada endpoint declara as respostas de erro: `.ProducesProblem(StatusCodes.Status422UnprocessableEntity)`, `.ProducesValidationProblem()`, e `[ProducesResponseType]` no controller.
+
+### 10.6 Log de acesso (API-11)
+
+- **Um middleware** (ou o `UseSerilogRequestLogging()` do Serilog) escreve uma linha por requisição com o **template** da rota (`HttpContext.GetEndpoint()` → `RouteEndpoint.RoutePattern.RawText`), o status, a duração e o `traceId`. O usuário entra pseudonimizado (§7.5).
+- O `UseHttpLogging()` com corpo ou cabeçalhos (`HttpLoggingFields.RequestBody`, `RequestHeaders`) é proibido fora do ambiente local: ele grava `Authorization` e o corpo (API-11).
+
+### 10.7 Os testes da borda (Q32, Q33)
+
+- **Q32, GET só despacha consulta** (no `{Produto}.Architecture.Tests`): as ações de leitura ficam numa classe de endpoints de consulta (`*QueryEndpoints` ou `*QueriesController`). O NetArchTest confere que essas classes não dependem de `CommandDispatcher`, e um teste por reflexão confere que todo método com `[HttpGet]` ou `[HttpHead]`, ou todo `MapGet`, está numa delas (o `MapGet` é lido pelo `EndpointDataSource` de um `WebApplicationFactory`).
+- **Q33, `no-store` na resposta autenticada** (no `{Produto}.Integration.Tests`, com `WebApplicationFactory<Program>`): uma chamada autenticada a uma rota de cada grupo confere `response.Headers.CacheControl.NoStore == true`. O comando que roda o teste vai na V23 da Ficha ([`quality.md`](quality.md) §7).
 
 ---
 

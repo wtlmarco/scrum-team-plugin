@@ -1,6 +1,6 @@
 # Qualidade de Código — Perfil de Stack Java (JV-Q)
 
-> **Nível 2** das regras verificáveis de [`../../implementation-principles.md`](../../implementation-principles.md) §7 (Q1–Q29) num back-end Java (Maven ou Gradle): a ferramenta e o comando que vão no `.team-project/guards.json`. Perfil **só de qualidade** (v3.69.3): o guia de escrita da stack ainda não existe; a estrutura segue o nível 1 (§2, os quatro anéis em pacotes).
+> **Nível 2** das regras verificáveis de [`../../implementation-principles.md`](../../implementation-principles.md) §7 (Q1–Q33) num back-end Java (Maven ou Gradle): a ferramenta e o comando que vão no `.team-project/guards.json`. Perfil **só de qualidade** (v3.69.3): o guia de escrita da stack ainda não existe; a estrutura segue o nível 1 (§2, os quatro anéis em pacotes).
 
 ## JV-Q1 Ferramenta por regra
 
@@ -54,3 +54,16 @@
 | V17 | Pipeline transversal | filtro HTTP (autenticação, correlação, log) |
 | V18–V21 | Desempenho | latência p95 da operação de V18 e memória; ambiente = o de homologação |
 | V22 | Render | não aplicável (sem interface) — ou o perfil da interface |
+| V23 | Borda HTTP | springdoc-openapi (`springdoc-openapi-maven-plugin`, goal `generate` na fase `integration-test`, ou `generateOpenApiDocs` no Gradle) → `target/openapi.json`; teste da linha 33: `mvn -q verify -Dit.test=*CacheControl*` |
+
+## JV-Q4 Borda HTTP (v3.72.1)
+
+A regra é a [`implementation-api-design.md`](../../implementation-api-design.md). Por unidade com borda HTTP:
+
+| Regra | Java | **Ecossistema restrito** |
+|---|---|---|
+| V23 · Q30 · Q31 OpenAPI gerada | springdoc-openapi (Spring) ou SmallRye OpenAPI (Quarkus), em JSON 3.x, gravado na build. Até a v3.72.2, Q30 e Q31 ficam com a frente 2 do QA lendo esse arquivo contra o `05` | a OpenAPI mantida à mão + teste de contrato (V23 "não aplicável" com o substituto) |
+| Q32 GET só despacha consulta | ArchUnit: `methods().that().areAnnotatedWith(GetMapping.class).should().beDeclaredInClassesThat().haveSimpleNameEndingWith("QueryController")`, e essas classes não dependem do despachante de comando | o teste de imports por pacote, com as consultas num pacote só |
+| Q33 `no-store` em resposta autenticada | teste de integração (`MockMvc` ou `WebTestClient`) que confere `Cache-Control: no-store`; no Spring Security, `headers().cacheControl()` já liga o `no-store` | igual |
+| API-6 erro | `ProblemDetail` do Spring 6 (`@RestControllerAdvice` com `ErrorResponseException`), `spring.mvc.problemdetails.enabled=true` | — |
+| appsec §8 limite geral | Bucket4j (filtro com partição por usuário, chave ou IP) | o filtro do gateway |

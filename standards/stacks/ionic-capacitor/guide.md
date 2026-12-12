@@ -2,6 +2,7 @@
 
 > **Nível 2** de [`../../implementation-principles.md`](../../implementation-principles.md) para aplicação híbrida Ionic (Angular) empacotada pelo Capacitor. Soma ao perfil [`../angular/guide.md`](../angular/guide.md) — anéis, portas, signals e testes de lá valem aqui; este guia só traz o que muda com o Ionic e a WebView. Onde divergirem, o nível 1 vence.
 > **Stack alvo:** Ionic 8 · Angular 17+ · Capacitor 6+ · Karma/Jasmine · emulador Android (inclusive em container).
+> **Borda HTTP (v3.72.1):** a do perfil Angular — V23 "não aplicável — sem borda HTTP própria", e o cliente segue a API-8 de [`implementation-api-design.md`](../../implementation-api-design.md) ao serializar.
 > **Identificadores:** `IONIC-<n>` para as seções deste guia; `IONIC-P<n>` para as armadilhas em [`pitfalls.md`](pitfalls.md).
 > **Origem:** um projeto Ionic + Angular + Capacitor, sprints 1 a 5 (v3.56.0); IONIC-3 revisto na v3.62.0. Pacote de **um projeto só** até aqui: cada armadilha diz "confirmar em segundo projeto".
 

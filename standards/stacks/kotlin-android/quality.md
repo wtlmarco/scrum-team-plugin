@@ -66,6 +66,7 @@ Copie para o documento de arquitetura do produto (§2b ou equivalente) e ajuste 
 | V17 | Pipeline transversal | log e validação na aplicação; sem autenticação local, "não aplicável" |
 | V18–V21 | Desempenho | arranque a frio (`am start -W`, mediana de 3), tamanho do APK; ambiente = o AVD de referência |
 | V22 | Render | Compose UI Test com caixas medidas em 3 escalas de fonte (sem navegador: o próprio emulador é o render real) |
+| V23 | Borda HTTP | não aplicável — sem borda HTTP própria. O cliente segue a API-8 de [`implementation-api-design.md`](../../implementation-api-design.md) ao serializar (camelCase, data ISO-8601 com fuso, enum como texto, dinheiro sem ponto flutuante) e lê o erro como Problem Details (API-6) |
 
 ## KA-Q4 Ids de teste (v3.53.6, regra que reprova o verify)
 
