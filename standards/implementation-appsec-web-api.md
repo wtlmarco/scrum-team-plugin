@@ -20,6 +20,7 @@
 |---|---|
 | [`implementation-security-lgpd-copyright.md`](implementation-security-lgpd-copyright.md) | Identidade, autorização (RBAC + ownership + 404), segredos, auditoria, LGPD, direitos autorais — o outro eixo |
 | [`implementation-principles.md`](implementation-principles.md) | Nível 1: Clean Architecture, DTOs (comando/consulta não retornam entidade), gate de 80% |
+| [`implementation-api-design.md`](implementation-api-design.md) | Desenho de API HTTP: formato de erro e tabela de status (API-6), cache HTTP (API-9), log de acesso (API-11) |
 | `stacks/<stack>/guide.md` · `quality.md` | O mecanismo concreto por stack e a ferramenta de verificação (SCA, lint de segurança) |
 
 ---
@@ -96,7 +97,8 @@ Toda resposta carrega os cabeçalhos de defesa, e o transporte é cifrado:
 - **HSTS** em produção; HTTP redireciona para HTTPS;
 - `X-Content-Type-Options: nosniff`, `X-Frame-Options`/CSP `frame-ancestors`, `Referrer-Policy`;
 - **CSP** declarada para conteúdo servido como HTML;
-- cookie de sessão com `Secure`, `HttpOnly` e `SameSite`.
+- cookie de sessão com `Secure`, `HttpOnly` e `SameSite`;
+- resposta **autenticada ou com dado pessoal** leva `Cache-Control: no-store`, para não ficar em cache compartilhado nem no disco do navegador ([`implementation-api-design.md`](implementation-api-design.md) API-9; v3.72).
 
 ## 8. Rate limiting e anti-enumeração
 
@@ -120,8 +122,8 @@ Requisição que o servidor faz a partir de entrada do usuário (URL, webhook, i
 ## 11. Erros sem vazamento
 
 - **produção não expõe stack trace, SQL, caminho de arquivo nem versão de framework** — página de erro detalhada é só de desenvolvimento;
-- resposta de erro é um corpo padrão (código, mensagem legível, `traceId`), sem detalhe interno — alinhada ao formato de erro do perfil de stack;
-- erro de validação de negócio usa **4xx** (400/409/422), nunca 500.
+- resposta de erro é o **Problem Details** (RFC 9457) com `traceId`, sem detalhe interno — o formato e a tabela de status são os da [`implementation-api-design.md`](implementation-api-design.md) API-6 (v3.72);
+- erro de validação de entrada ou de regra de negócio usa o **4xx** da tabela da API-6, nunca 500.
 
 ## 12. Dependências e plataforma
 
@@ -140,9 +142,10 @@ Requisição que o servidor faz a partir de entrada do usuário (URL, webhook, i
 - [ ] Token: assinatura verificada, algoritmo fixado (sem `alg:none`), issuer/audience/lifetime validados.
 - [ ] CORS por allow-list; sem coringa com credenciais.
 - [ ] HSTS, nosniff, frame-ancestors/CSP, cookie `Secure`/`HttpOnly`/`SameSite`.
+- [ ] Resposta autenticada ou com dado pessoal com `Cache-Control: no-store` (API-9).
 - [ ] Rate limiting em login/recuperação/confirmação; 429 com `Retry-After`.
 - [ ] Login/recuperação/verificação de existência com resposta uniforme (anti-enumeração).
 - [ ] Requisição de saída por allow-list de destino (anti-SSRF); IP interno/metadados bloqueados.
 - [ ] Sem desserialização de tipo arbitrário; redirecionamento por allow-list.
-- [ ] Produção não vaza stack trace/SQL/caminho; erro de negócio em 4xx.
+- [ ] Produção não vaza stack trace/SQL/caminho; erro em Problem Details com o status da tabela da API-6, erro de negócio em 4xx.
 - [ ] SCA no build com limiar que reprova; plataforma em suporte; source map de produção controlado.

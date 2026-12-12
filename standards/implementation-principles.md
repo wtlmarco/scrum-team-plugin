@@ -37,6 +37,7 @@
 | [`stacks/kotlin-android/`](stacks/kotlin-android/guide.md) · [`stacks/react/`](stacks/react/guide.md) · [`stacks/angular/`](stacks/angular/guide.md) | Perfis Kotlin/Android, React e Angular — `guide.md` e `quality.md` com a Ficha pré-preenchida (v3.51) |
 | [`implementation-security-lgpd-copyright.md`](implementation-security-lgpd-copyright.md) | Autenticação, autorização, PII, retenção, direitos autorais |
 | [`quality-measure.md`](quality-measure.md) | O formato comum da medida (`measure.json`) e da régua (`baseline.json`) — igual em toda stack (v3.69) |
+| [`implementation-api-design.md`](implementation-api-design.md) | Desenho de API HTTP (`API-1` a `API-12`): rotas, verbos, erro em Problem Details e tabela de status, coleções, JSON, cache, controller fino, log de acesso e OpenAPI — linhas 30 a 33 do Quadro (v3.72) |
 
 ---
 
@@ -129,6 +130,7 @@ Casos mínimos que esse teste cobre:
 2. Domínio não referencia nenhuma biblioteca externa à linguagem/base padrão, salvo lista fechada aprovada em ADR.
 3. Aplicação não referencia Adaptadores nem Borda.
 4. Nenhum SDK/cliente de um fornecedor específico é referenciado fora do diretório de adaptadores daquela integração.
+5. A Borda não referencia Adaptadores fora do ponto único de composição (V16): o controller despacha o caso de uso e não injeta repositório, contexto de banco nem cliente HTTP ([`implementation-api-design.md`](implementation-api-design.md) API-10; v3.72).
 
 **Ausência desse teste é achado bloqueante de aderência** — não é dívida negociável, porque sem ele a arquitetura degrada em silêncio e ninguém percebe até o custo já estar pago.
 
@@ -436,6 +438,7 @@ Preenchida uma vez por projeto pelo Arquiteto, mantida no documento de arquitetu
 | V20 | **Margem de ruído do ambiente de medição** | percentual de variação aceito entre execuções, **medido** (execuções repetidas sem mudança de código) e como foi medido — nunca estimado |
 | V21 | **Ambiente de medição e onde vive a baseline** | ambiente (dedicado/compartilhado, e o que ele tem de diferente da produção) + arquivo versionado da baseline + quem aprova a atualização dela |
 | V22 | **Navegador headless e comando do teste de render, por unidade com interface** (§5.1) | navegador/driver + versão medida + comando literal que roda o teste de render e sai com código ≠ 0 quando uma medição falha. Unidade sem interface: "não aplicável", escrito |
+| V23 | **Borda HTTP: gerador da OpenAPI e teste de `Cache-Control`, por unidade com borda HTTP** (v3.72; [`implementation-api-design.md`](implementation-api-design.md)) | a ferramenta que gera a OpenAPI 3.0/3.1 em JSON + o comando + onde fica o arquivo (linhas 30 e 31) + o comando do teste de integração da linha 33. Unidade sem borda HTTP: "não aplicável — sem borda HTTP", escrito, sem substituto. Com borda e sem gerador: "não aplicável" só com o substituto escrito (OpenAPI mantida à mão + teste de contrato) |
 
 > **Regra de preenchimento:** V11 e V12 são **por unidade implantável**, não por repositório. Uma ficha com um único comando de cobertura num repositório com back-end e front-end é ficha incompleta — e o front-end é exatamente a unidade que costuma sumir da lista.
 
@@ -488,6 +491,10 @@ Toda regra deste normativo tem uma forma de verificação. Regra sem verificaç�
 | 27 | Ciclo entre módulos (§4.4) | arestas do `measure.json` | Task · portão | Task não fecha |
 | 28 | Bloco duplicado no diff (§4.3, §4.4) | clones do `measure.json` ∩ arquivos da Task | Task | Task não fecha |
 | 29 | Régua: arquivo ou módulo acima do limite cresceu; duplicação do projeto subiu (§4.9) | `measure.json` × `baseline.json` | Task · portão · `fix` | Task não fecha; no portão, ❌ ou débito (`DT`) aceito pelo PO |
+| 30 | Rota da OpenAPI × rota do `05`, nos dois sentidos, e status declarados ([`implementation-api-design.md`](implementation-api-design.md) API-5, API-6, API-12) | parte `http` do `measure.json` × `05` × régua (§4.9); até a medida existir, frente 2 do QA | Task · portão | Task não fecha; no portão, ❌ ou débito (`DT`) aceito pelo PO |
+| 31 | Gramática mecânica da rota (kebab-case, `/v<n>/`, aninhamento ≤ 2, sem extensão nem barra final) e paginação de toda lista (API-1, API-7) | parte `http` do `measure.json` × régua; até a medida existir, frente 2 do QA | Task · portão | Task não fecha; no portão, ❌ ou débito (`DT`) aceito pelo PO |
+| 32 | GET só despacha consulta (API-3; a linha 4 vista da borda) | Teste de arquitetura (V6) | testes | **Bloqueia o merge** |
+| 33 | `Cache-Control: no-store` em resposta autenticada (API-9) | Teste de integração da unidade, comando na Ficha (V23), saída no relatório de entrega | testes | **Bloqueia o merge** |
 
 **Regra sem medida (linhas 1, 6, 8 e 25–28):** a chave de medida vazia no `guards.json` não vira "não se aplica" — reprova o portão, salvo "não aplicável" com o substituto escrito na Ficha. O calendário de adoção (projeto novo, existente, já passou pelo sprint 0) está em [`quality-measure.md`](quality-measure.md).
 
@@ -499,7 +506,7 @@ Ordem obrigatória — cada passo deixa o repositório em estado verificável:
 
 1. **Preencher a Ficha (§6)** com o que já existe, incluindo o que ainda não existe, marcado como ausente. A ficha é o diagnóstico.
 2. **Ligar formatter e linter** em modo verificação. É o passo mais barato e o que gera mais ruído — fazer isolado, numa Task própria, nunca junto de mudança funcional.
-3. **Medir a baseline** de cobertura e de métricas, **por módulo e por unidade implantável — front-end incluído**. O número medido vence qualquer número declarado em documento; unidade sem suíte entra na conta como 0%, não como "não aplicável".
+3. **Medir a baseline** de cobertura e de métricas, **por módulo e por unidade implantável — front-end incluído** — e, na unidade com borda HTTP, as operações da OpenAPI (linhas 30 e 31). O número medido vence qualquer número declarado em documento; unidade sem suíte entra na conta como 0%, não como "não aplicável".
 4. **Ligar os gates na baseline medida**, imediatamente bloqueantes, mais a regra de diff ≥ 80% (§5.4). Gate "aspiracional" nunca é ligado.
 5. **Escrever o teste de arquitetura** (§2.3) com as violações atuais registradas como exceções nomeadas e datadas — cada exceção vira Task de backlog. Exceção sem Task é dívida invisível.
 6. **Subir o limiar** a cada ciclo até 80%, nunca descendo.

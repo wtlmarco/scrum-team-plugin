@@ -108,7 +108,7 @@ Defeito de standard é **achado de processo roteado ao `/review`** — nunca ach
 Como se reconhece — a régua vem da Task, não do plano:
 
 1. **Listar as áreas de engenharia que a Task toca** a partir do critério de aceite e do diff — persistência, atomicidade de transação, autorização, borda HTTP, concorrência, cache, migração de dados, telemetria. Essa lista existe independentemente do que o plano citou.
-2. **Para cada área, achar a seção de [`${CLAUDE_PLUGIN_ROOT}/standards/`](../../standards/README.md) que a governa.** Essa é a régua.
+2. **Para cada área, achar a seção de [`${CLAUDE_PLUGIN_ROOT}/standards/`](../../standards/README.md) que a governa.** Essa é a régua. A borda HTTP tem duas: o desenho do contrato em [`implementation-api-design.md`](../../standards/implementation-api-design.md) (`API-<n>`: rota, verbo, status, Problem Details, cache, idempotência) e a segurança em [`implementation-appsec-web-api.md`](../../standards/implementation-appsec-web-api.md).
 3. **Confrontar com o que o plano citou:** área tocada sem nenhuma seção citada para ela → **omissão**; área tocada com seção citada mas de outro assunto (ex.: cita a de logging para uma questão de atomicidade) → **citação errada**.
 4. **Sinal de alerta:** o plano só cita seções genéricas ou "fáceis" e nenhuma da área de maior risco da Task.
 
