@@ -13,6 +13,23 @@
 
 ---
 
+## v3.72.0 — 2026-12-11
+**Branch:** `feat/v3.72.0` a partir de `develop` (`f74df8d`, com a v3.71.0) · **Origem:** plano `melhorias/plano-api-design.md`, etapa 1, revalidado contra a régua de qualidade em 11/12 (§11, R1 a R10), decisões P1 a P5 · **Processo:** sim, [`v3.72`](roles/scrum-master/process/process-changelog.md) · **Regra nova:** sim, a regra 39 do `plan.ps1` (Contrato HTTP)
+
+**O que muda:**
+- **O standard de API** (`standards/implementation-api-design.md`, novo): API-1 a API-12, de rotas e versionamento até log e documentação. O erro é Problem Details (RFC 9457) com `errors` e `traceId`, e a tabela canônica da API-6 decide o status: 400 entrada inválida, 422 regra de negócio, 409 duplicata ou conflito, 412 versão desatualizada. `standards/README.md` indexa o arquivo, e os identificadores passam a `Q1`–`Q33` e `API-<n>`.
+- **O nível 1 e o appsec** (`implementation-principles.md`, `implementation-appsec-web-api.md`): caso 5 do teste de arquitetura (a borda não referencia adaptador fora da composição), V23 na Ficha, Q30 a Q33 no Quadro (Q30 e Q31 na frente 2 do QA até a medida da v3.72.2; Q32 e Q33 bloqueiam o merge), `no-store` em resposta autenticada, e a escolha 400/409/422 remete à API-6.
+- **O .NET §11** (`standards/stacks/dotnet/guide.md`): §11.1 é o Problem Details do ASP.NET Core (`AddProblemDetails`, um `IExceptionHandler` só, `ValidationProblemDetails`), e §11.2 remete à tabela da API-6. A contradição "409 para regra de negócio" sai.
+- **O `05`** (`deliverables/sdd/05-api-model.md`): Convenções (paginação, cursor, dinheiro, OpenAPI), o contrato de erro em Problem Details com o catálogo de `type`, rotas `/v1/` e o campo "Idempotência · cache · concorrência" por área.
+- **O plano declara o contrato** (`implementation-plan.md`, `fix-plan.md`, `external-plan.md`, `scripts/checks/plan.ps1`): o "Mapeamento de erro" vira o bloco **Contrato HTTP**. A regra 39 reprova o plano com passo **Anel:** borda sem o bloco, com `API-<n>` inexistente ou com `n/a` sem motivo. A regra 10 aceita `API-<n>` como citação.
+- **O Delta e o QA** (`technical-delta.md`, `roles/quality-assurance/skills.md` §10, `verdict.md`): "Compatível?" segue a API-2, a borda HTTP tem duas réguas na frente 2 e o objeto 2 do veredito traz as linhas `API-<n>`.
+
+**Documentos:** o `process-changelog.md` ganha a v3.72 e arquiva a v3.69. O plano registra a nota "Regra sem medida" das linhas 30 e 31 adiada para a etapa 3 (sem a medida, a chave vazia reprovaria o portão), e a regra da M4a do `plano-consumo-medido.md` passa a ser a 40.
+
+**Como verificar:** `run-all-tests.ps1 -Only 'v3\.72\.0'` (sete casos da regra 39: sem bloco, com bloco, `API-99`, `n/a` com e sem motivo, sem borda, sprint aprovado antes).
+
+**Projeto antigo:** nada a fazer. A regra 39 é n-a no sprint aprovado antes de 11/12/2026, e o formato de erro já publicado continua por ADR naquela versão (P1).
+
 ## v3.71.0 — 2026-12-11
 **Branch:** `feat/v3.71.0` a partir de `develop` (`ca4d88a`, com a v3.70.4) · **Origem:** medição dos sprints 7 a 9 do garden (US$ 259,6); plano `melhorias/plano-consumo-medido.md`, Entrega 1 (M1, M2 e M8), decisões D1, D2, D6 e D7 de 11/12 · **Processo:** sim, [`v3.71`](roles/scrum-master/process/process-changelog.md) · **Regra nova:** não. A R27 muda o que conta como falha de papel
 
