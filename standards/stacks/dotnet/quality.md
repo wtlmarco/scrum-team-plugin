@@ -35,6 +35,21 @@ A medida no formato comum ([`quality-measure.md`](../../quality-measure.md)) dá
 - **Arestas (Q1, Q26, Q27):** sem ferramenta, o plugin lê os `using` de cada arquivo e resolve o namespace pela pasta (`Acme.Vendas.Domain` → `src/Acme.Vendas/Domain/`). O teste de arquitetura de §5 continua valendo; a medida é a verificação comum a todas as stacks.
 - **Módulos:** da seção **Módulos** do SDD técnico (`03`), um por projeto ou por pasta de funcionalidade, como o desenho declarar.
 
+
+## 7. Borda HTTP — Ficha e Quadro (v3.72.1)
+
+A regra é a [`implementation-api-design.md`](../../implementation-api-design.md); o mecanismo está no [`guide.md`](guide.md) §10 e §11. Por unidade implantável com borda HTTP:
+
+| Vinculação ou regra | .NET |
+|---|---|
+| **V23** gerador da OpenAPI | `Microsoft.AspNetCore.OpenApi` com `Microsoft.Extensions.ApiDescription.Server` (`<OpenApiGenerateDocuments>true</OpenApiGenerateDocuments>`); o arquivo sai em `dotnet build` na pasta de `<OpenApiDocumentsDirectory>` (ex.: `artifacts/openapi/<unidade>.json`). Swashbuckle (`swagger tofile`) ou NSwag onde o projeto já os usa |
+| **V23** teste da linha 33 | `dotnet test tests/{Produto}.Integration.Tests --filter "Category=CacheControl"` |
+| **Q30 · Q31** rota e status × `05`, gramática e paginação | até a v3.72.2, frente 2 do QA lendo o arquivo da V23 contra o `05`; depois, a entrada `openapi` do `quality.measure` (§6) |
+| **Q32** GET só despacha consulta | `{Produto}.Architecture.Tests` (guide §10.7), no mesmo `dotnet test` da linha 1 |
+| **Q33** `no-store` em resposta autenticada | o teste da V23, linha acima |
+
+Unidade sem borda HTTP (worker, job): V23 "não aplicável — sem borda HTTP".
+
 ## Documentos relacionados
 
 | Documento | Conteúdo |
@@ -512,6 +527,8 @@ O GitLab exibe automaticamente o percentual de coverage no MR quando o artifact 
 | Regressão acima da margem medida (V20) | `perf-compare` contra `tests/perf/baseline.json` (§4.2) | `test-perf` | **Bloqueia** — só passa com baseline atualizada no mesmo merge |
 | Operação de V18 sem cenário `*.perf.js` e sem job | Inspeção: uma linha de V18 ↔ um cenário ↔ um job | auditoria | **Bloqueia** — Task não é dado como verificado |
 | Cenário de carga sem `thresholds` declarado | Busca por padrão em `tests/perf/*.perf.js` | `test-perf` | **Bloqueia** — relatório não é gate |
+| Ação de GET que despacha comando (Q32) | Teste de arquitetura (`{Produto}.Architecture.Tests`, [`guide.md`](guide.md) §10.7) | `test-unit` | **Bloqueia** — API-3 |
+| Resposta autenticada sem `Cache-Control: no-store` (Q33) | Teste de integração com `WebApplicationFactory` (guide §10.7), comando na V23 | `test-integration` | **Bloqueia** — API-9 |
 
 > A lista completa do que bloqueia, independente de stack, está em [`implementation-principles.md`](../../implementation-principles.md) §7. Task daquele quadro **sem** linha correspondente aqui é gate não configurado nesta stack — achado de auditoria, não pendência de organização.
 

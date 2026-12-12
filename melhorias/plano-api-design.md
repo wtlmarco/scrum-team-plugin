@@ -281,7 +281,7 @@ Cada regra traz **o que precisa ser verdade**, **como se verifica** e **onde est
 | Arquivo | Mudança |
 |---|---|
 | `standards/stacks/dotnet/guide.md` | §10 vira **mecanismo** com remissão à API-2 (a §11 já mudou na etapa 1). Entram também: `Asp.Versioning`, `OutputCache` com `ETag`, `RateLimiter` com política global e por endpoint, política de CORS nomeada, `Microsoft.AspNetCore.OpenApi` (ou Swashbuckle/NSwag) e o middleware de log de acesso. O teste de arquitetura da Q32 (GET → `IQuery`) com NetArchTest |
-| `standards/stacks/dotnet/quality.md` | a Ficha pré-preenchida ganha a V23 e as linhas Q30–Q33; o bloco `measure` ganha a entrada `openapi` com o comando que gera o arquivo |
+| `standards/stacks/dotnet/quality.md` | a Ficha pré-preenchida ganha a V23 e as linhas Q30–Q33. **Feito na v3.72.1 sem a entrada `openapi` no bloco `measure`:** sem o conversor (etapa 3), o `quality.measure` gravaria "conversor desconhecido" como falha da medida. A entrada entra nos quatro perfis de back-end junto com o conversor, na v3.72.2 |
 | `standards/stacks/java/quality.md` · `python/quality.md` · `go/quality.md` | um bloco "borda HTTP": a ferramenta que gera a OpenAPI (springdoc, FastAPI ou `drf-spectacular`, `swag`/`ogen`), a entrada `openapi` no bloco `measure`, a V23 e as Q30–Q33 na Ficha |
 | `standards/stacks/react/` · `angular/` · `kotlin-android/` · `ionic-capacitor/` | uma linha só: o cliente segue a API-8 ao serializar. A V23 fica "não aplicável" quando não há borda HTTP própria |
 | `standards/implementation-appsec-web-api.md` §8 | limite geral por cliente ou chave, além dos endpoints sensíveis, e os cabeçalhos `RateLimit-Policy`/`RateLimit` |

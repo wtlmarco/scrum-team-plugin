@@ -1,6 +1,6 @@
 # Qualidade de Código — Perfil de Stack React (RE-Q)
 
-> **Nível 2** das regras verificáveis de [`../../implementation-principles.md`](../../implementation-principles.md) §7 (Q1–Q29) num front-end React em TypeScript: a ferramenta e o comando que vão no `.team-project/guards.json`. Guia de escrita: [`guide.md`](guide.md).
+> **Nível 2** das regras verificáveis de [`../../implementation-principles.md`](../../implementation-principles.md) §7 (Q1–Q33) num front-end React em TypeScript: a ferramenta e o comando que vão no `.team-project/guards.json`. Guia de escrita: [`guide.md`](guide.md).
 
 ## RE-Q1 Ferramenta por regra
 
@@ -58,6 +58,7 @@
 | V17 | Pipeline transversal | interceptador do cliente HTTP (token, erro, log) |
 | V18–V21 | Desempenho | LCP/INP/CLS p75 e tamanho do bundle; ambiente = build de produção no preview |
 | V22 | Render | Playwright (Chromium headless, ou Edge/Chrome do sistema) |
+| V23 | Borda HTTP | não aplicável — sem borda HTTP própria. O cliente segue a API-8 de [`implementation-api-design.md`](../../implementation-api-design.md) ao serializar (camelCase, data ISO-8601 com fuso, enum como texto, dinheiro sem ponto flutuante) e lê o erro como Problem Details (API-6) |
 
 ## RE-Q4 Ids de teste (v3.53.6, regra que reprova o verify)
 

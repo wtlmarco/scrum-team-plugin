@@ -1,6 +1,6 @@
 # Qualidade de Código — Perfil de Stack Python (PY-Q)
 
-> **Nível 2** das regras verificáveis de [`../../implementation-principles.md`](../../implementation-principles.md) §7 (Q1–Q29) num serviço ou biblioteca Python: a ferramenta e o comando que vão no `.team-project/guards.json`. Perfil **só de qualidade** (v3.69.3): o guia de escrita da stack ainda não existe; a estrutura segue o nível 1 (§2, os quatro anéis em pacotes).
+> **Nível 2** das regras verificáveis de [`../../implementation-principles.md`](../../implementation-principles.md) §7 (Q1–Q33) num serviço ou biblioteca Python: a ferramenta e o comando que vão no `.team-project/guards.json`. Perfil **só de qualidade** (v3.69.3): o guia de escrita da stack ainda não existe; a estrutura segue o nível 1 (§2, os quatro anéis em pacotes).
 
 ## PY-Q1 Ferramenta por regra
 
@@ -53,3 +53,16 @@
 | V17 | Pipeline transversal | middleware HTTP (autenticação, correlação, log) |
 | V18–V21 | Desempenho | latência p95 da operação de V18 e memória; ambiente = o de homologação |
 | V22 | Render | não aplicável (sem interface) — ou o perfil da interface |
+| V23 | Borda HTTP | FastAPI: `python -c "import json; from app.main import app; print(json.dumps(app.openapi()))" > openapi.json` · Django REST: `python manage.py spectacular --format openapi-json --file openapi.json`; teste da linha 33: `pytest -m cache_control` |
+
+## PY-Q4 Borda HTTP (v3.72.1)
+
+A regra é a [`implementation-api-design.md`](../../implementation-api-design.md). Por unidade com borda HTTP:
+
+| Regra | Python | **Ecossistema restrito** |
+|---|---|---|
+| V23 · Q30 · Q31 OpenAPI gerada | FastAPI (`app.openapi()`) ou `drf-spectacular` (Django REST), em JSON 3.x, gravado na build. Até a v3.72.2, Q30 e Q31 ficam com a frente 2 do QA lendo esse arquivo contra o `05` | a OpenAPI mantida à mão + teste de contrato (V23 "não aplicável" com o substituto) |
+| Q32 GET só despacha consulta | as rotas de leitura num pacote só (`api.consultas`); o import-linter proíbe `api.consultas` → `aplicacao.comandos`, e um teste pytest percorre `app.routes` e confere que toda rota com `GET` tem o endpoint nesse pacote | o mesmo teste pytest, sem o import-linter |
+| Q33 `no-store` em resposta autenticada | teste com `TestClient` (FastAPI) ou `APIClient` (DRF), marcado `cache_control`, que confere o cabeçalho; o `no-store` sai de um middleware do grupo autenticado | igual |
+| API-6 erro | um tratador de exceção só (`app.exception_handler` ou `EXCEPTION_HANDLER` do DRF) devolvendo `application/problem+json` | — |
+| appsec §8 limite geral | `slowapi` (FastAPI) ou o throttling do DRF, por usuário, chave ou IP | o limite do gateway |

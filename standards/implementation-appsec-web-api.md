@@ -103,6 +103,7 @@ Toda resposta carrega os cabeçalhos de defesa, e o transporte é cifrado:
 ## 8. Rate limiting e anti-enumeração
 
 - **Rate limiting** nos endpoints sensíveis a abuso — login, recuperação de senha, confirmação por e-mail/SMS, verificação de e-mail em uso, qualquer envio que custe —, com **429** e `Retry-After` (ver §11);
+- **limite geral** por cliente autenticado ou por chave de API (e por IP na rota anônima), além do limite dos endpoints sensíveis. O limite vale para a unidade toda, declarado no `03` ou no `05`, e a resposta leva os cabeçalhos `RateLimit-Policy` e `RateLimit` (o 429 continua com `Retry-After`) (v3.72.1);
 - **anti-enumeração:** login, recuperação e verificação de existência respondem de forma **uniforme** para entrada existente e inexistente (mesma mensagem, mesmo status, tempo comparável) — não confirmam a existência de uma conta;
 - sem brute force como design: bloqueio progressivo após falhas repetidas.
 
