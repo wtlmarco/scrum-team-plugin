@@ -3784,6 +3784,72 @@ function Get-ForeignUnchanged([string]$Root, [string]$S, [string]$Id) {
     return @($j.files.PSObject.Properties | Where-Object { $_.Value -and (Get-FileStateHash $Root $_.Name) -eq [string]$_.Value } | ForEach-Object { $_.Name })
 }
 
+# ---------- v3.73.0 · o registro do bloqueio ----------
+# No garden (S9, T-130) o run girou "executor → 🔺 GAP → Arquiteto → executor" até a pausa: cada caminho tinha o seu
+# contador ("fail" zerado pela emenda do plano, "gap" que não subia, a reprovação igual só na mesma árvore) e nenhum via "o
+# dono já respondeu e o bloqueio voltou igual". Agora todo done que não fecha grava um passo em handoff/<ID>-bloqueio.json —
+# a assinatura do bloqueio (as linhas do close que reprovaram, sem data nem hash; no GAP, mais a causa), a árvore e para
+# quem foi — e uma regra só decide (Get-BlockDecision). O registro some quando a Task fecha ou sai de 🔴 (mark.ps1 -Reopen).
+$script:BlockOwners = @('architect', 'product-owner', 'user-experience', 'quality-assurance')
+function ConvertTo-BlockSig([string[]]$Lines, [string]$Gap = '') {
+    $l = @(@($Lines) | Where-Object { $_ } | ForEach-Object { (([string]$_ -replace '\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?', '<data>') -replace '\b[0-9a-f]{7,40}\b', '<hash>') -replace '\s+', ' ' } | ForEach-Object { $_.Trim() } | Sort-Object)
+    return ((@($(if ($Gap) { "gap:$Gap" })) + $l) -join "`n")
+}
+function Get-BlockLedger([string]$S, [string]$Id) {
+    $p = Join-Path $S "handoff/$Id-bloqueio.json"
+    $o = [pscustomobject]@{ Path = $p; Steps = @(); Sonnet = 0 }
+    if (Test-Path -LiteralPath $p) {
+        try { $j = Read-Text $p | ConvertFrom-Json; $o.Steps = @(@($j.steps) | Where-Object { $_ }); $o.Sonnet = [int]$j.sonnet } catch { }
+    }
+    return $o
+}
+function Save-BlockLedger($Led, [string]$Id) {
+    New-Item -ItemType Directory -Force (Split-Path $Led.Path) | Out-Null
+    $o = [ordered]@{ task = $Id; sonnet = [int]$Led.Sonnet; steps = @($Led.Steps) }
+    [System.IO.File]::WriteAllText($Led.Path, ($o | ConvertTo-Json -Depth 4 -Compress), (New-Object System.Text.UTF8Encoding($false)))
+}
+# $To: dev · operator · um dono (architect, product-owner, user-experience, quality-assurance) · ladder. $Kind: fail (o código
+# do dev falhou — conta para o modelo), proof (prova não rodada), gap, repeat (a regra subiu), ladder.
+function Add-BlockStep([string]$S, [string]$Id, [string]$Sig, [string]$Tree, [string]$To, [string]$Kind) {
+    $led = Get-BlockLedger $S $Id
+    $led.Steps = @($led.Steps) + @([pscustomobject]@{ at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); sig = $Sig; tree = $Tree; to = $To; kind = $Kind })
+    Save-BlockLedger $led $Id
+    return $led
+}
+function Clear-BlockLedger([string]$S, [string]$Id) { Remove-Item -LiteralPath (Join-Path $S "handoff/$Id-bloqueio.json") -Force -ErrorAction SilentlyContinue }
+# A regra. $Want: quem a natureza manda (dev, operator ou o dono da causa do GAP). Devolve @{ To; Why; Owner }:
+#   1. a mesma assinatura que um dono já recebeu duas vezes → ladder (o done marca 🔴 -Cause repeated; a fila segue, o
+#      portão leva ao degrau 1 e, sem solução, ao stakeholder) — a mesma conta do portão ("levado 2 vezes ao dono e ainda em
+#      🔴", gate.ps1). No 🔺 GAP, só na mesma árvore: com código novo, outra dúvida da mesma causa é outra pergunta (antes do
+#      verify as linhas do close são as mesmas), e duas dúvidas sem código entre elas ainda vão ao dono;
+#   2. a mesma assinatura na mesma árvore, depois do dev ou do operator → architect (nada mudou: outro igual pararia igual);
+#   3. a mesma assinatura em três idas seguidas ao dev → architect;
+#   4. senão, $Want.
+function Get-BlockDecision($Steps, [string]$Sig, [string]$Tree, [string]$Want) {
+    $st = @(@($Steps) | Where-Object { $_ })
+    $isGap = $Sig.StartsWith('gap:')
+    $got = @($st | Where-Object { [string]$_.sig -eq $Sig -and $script:BlockOwners -contains [string]$_.to -and (-not $isGap -or ($Tree -and [string]$_.tree -eq $Tree)) })
+    $ans = if ($got.Count -ge 2) { $got[$got.Count - 1] } else { $null }
+    if ($ans) { return @{ To = 'ladder'; Owner = [string]$ans.to; Why = "o mesmo bloqueio voltou depois de ir $($got.Count) vezes ao dono ($(Get-ImpasseOwnerName ([string]$ans.to)), a última em $([string]$ans.at))" } }
+    if ($Want -in 'dev', 'operator' -and $st.Count) {
+        $last = $st[$st.Count - 1]
+        if ([string]$last.sig -eq $Sig -and $Tree -and [string]$last.tree -eq $Tree -and [string]$last.to -in 'dev', 'operator') { return @{ To = 'architect'; Owner = ''; Why = 'a mesma reprovação na mesma árvore: outro dev ou outra rodada pararia no mesmo ponto' } }
+        if ($Want -eq 'dev') {
+            $n = 0; for ($i = $st.Count - 1; $i -ge 0; $i--) { if ([string]$st[$i].sig -eq $Sig -and [string]$st[$i].to -eq 'dev') { $n++ } else { break } }
+            if ($n -ge 3) { return @{ To = 'architect'; Owner = ''; Why = "a mesma reprovação em $n idas seguidas ao dev" } }
+        }
+    }
+    return @{ To = $Want; Owner = ''; Why = '' }
+}
+# O modelo do dev pelo mesmo registro (v3.71.0 M1 → v3.73.0): sonnet com duas falhas do código dele desde a última ida a um
+# dono (a resposta do dono é a fronteira que a emenda do plano fazia) e desde o último sonnet. Devolve o número de falhas.
+function Get-BlockDevFails($Led) {
+    $st = @($Led.Steps); $from = [int]$Led.Sonnet
+    for ($i = $st.Count - 1; $i -ge $from; $i--) { if ($script:BlockOwners -contains [string]$st[$i].to -or [string]$st[$i].to -eq 'ladder') { $from = $i + 1; break } }
+    $n = 0; for ($i = $from; $i -lt $st.Count; $i++) { if ([string]$st[$i].kind -eq 'fail') { $n++ } }
+    return $n
+}
+
 # v3.60.1: chave de guards.json → run (o objeto do stakeholder). $null sem o arquivo, sem "run" ou sem a chave.
 function Get-RunSetting([string]$Root, [string]$Name) {
     $g = Join-Path $Root '.team-project/guards.json'

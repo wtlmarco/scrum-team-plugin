@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.70`](process-changelog-archive.md) | O portão por regras, não por casos: uma porta só ao stakeholder, o técnico fica com o time e o desconhecido também (SM + Arquiteto) — 06/12/2026 |
 | [`v3.69`](process-changelog-archive.md) | A régua de qualidade: o sistema cresce dentro do padrão em qualquer tecnologia — uma medida comum, comparada com o estado aceito do projeto (SM + Arquiteto + Dev + QA) — 05/12/2026 |
 | [`v3.68`](process-changelog-archive.md) | O comando tratado pelo que ele faz: o prazo anda com a suíte que anda, o teto duro é a última trava e cada falha de ambiente diz a causa (SM + Arquiteto + Dev + QA) — 05/12/2026 |
 | [`v3.67`](process-changelog-archive.md) | Uma entrada só para o que o stakeholder pede: o `/po analyze` grava a análise e cria as Histórias, a evolução vai direto ao sprint, a mudança estrutural passa pelo ② e o SDD muda na Task do SDD (SM + PO + Arquiteto + UX + QA) — 27/11/2026 |
@@ -111,6 +112,36 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 ---
 
+## v3.73 — O bloqueio que volta depois da resposta do dono sobe, e a régua julga só as linhas da Task (SM + Arquiteto) — 12/12/2026
+
+**Instrução:** (stakeholder, 12/12/2026) leu o `plugin-report.md` da parada da T-130 (garden S9) e perguntou por que o sprint ainda parava se o controle já era central; "pense mais para resolvermos corretamente otimizando o código e não mais criando puxadinhos"; "sim, escreva o plano, ao término pode executá-lo até o final". Plano em `melhorias/plano-v3.73-bloqueio-e-diff.md` (partes A, B e C).
+**Classificação:** instrumento (`lib.ps1` registro do bloqueio e `Get-BlockDecision`; `run.ps1` `start` e `done`; `mark.ps1`; `impasse.ps1 raise`; `quality-lib.ps1` Q6 e `sources`; `quality-phases.ps1` `Get-QmTaskLines`; `verify.ps1` a medida da Task) · regra (`hooks/impasses.json` e `impasse-matrix.md` §1c, causa `repeated`). Papéis movidos: 2 (SM: a matriz, o `mark` e o run; Arquiteto: a saída "não é do time" no prompt do GAP e da reprovação repetida).
+
+| Onde | O que muda |
+|---|---|
+| `verify.ps1` · `quality-phases.ps1` | A medida da Task julga só os arquivos em que ela tem linha, pelo `git blame`: linha de commit cujo assunto começa pelo id da Task, linha ainda sem commit (salvo em arquivo alheio) e arquivo fora do git. A medida grava `owned` (quantas linhas da Task por arquivo); a medida de antes, sem o campo, não é reaproveitada. Sem git, segue como antes. |
+| `quality-lib.ps1` Q6 | Função por função: sem linha da Task, não reprova (o portão do sprint a mede); a nova vale pelo limite cheio; a antiga tocada vale pelo teto da régua e pela exceção com DT; se a régua não mediu funções (baseline sem `maxFnLoc`), ela vira **aviso** com a ordem de regravar a régua. O baseline novo grava `sources`. |
+| `lib.ps1` · `run.ps1 done` | Um registro só, `handoff/<ID>-bloqueio.json`: cada `done` que não fecha grava a assinatura do bloqueio (as linhas do close que reprovaram, sem data nem hash; no GAP, mais a causa), a árvore e para quem foi. Uma regra decide: a mesma assinatura que um dono recebeu **duas vezes** (no GAP, na mesma árvore) → a Task vai a 🔴 com `-Cause repeated` e a fila segue; a mesma na mesma árvore depois do dev ou do operator → Arquiteto (a D4); três idas seguidas ao dev com a mesma → Arquiteto; senão, quem a natureza manda. Saem o `handoff/<ID>-evidencia.json`, o `planSig` e o `fail`/`gap` do `handoff/<ID>.json`. |
+| `run.ps1 start` | O modelo do dev sai do mesmo registro: sonnet com duas falhas do código dele desde a última resposta de um dono e desde o último sonnet. A Task em 🔴 é recusada (exit 2): o executor devolve a linha 🔴 e a fila segue. |
+| `impasses.json` · matriz §1c · `mark.ps1` | Causa nova `repeated` (tipo `blocked`). O `mark` apaga o registro quando a Task sai de 🔴. O Arquiteto que conclui que a decisão não é do time tem a saída escrita no prompt: `mark.ps1 -To blocked -Cause outside`, sem emendar o plano. |
+| `impasse.ps1 raise` | A recusa durante o sprint run diz o comando que leva a decisão (`mark.ps1 … -Cause outside`) e que a fila segue. |
+
+**Por quê:** na T-130 a Q6 reprovou `carregar` (`dashboard.page.ts:167`, 57 linhas), que a Task nunca tocou: a medida usava os **Arquivos tocados** do plano, e a régua do S8 não tinha `maxFnLoc`, então toda função antiga contava como nova. O mesmo GAP voltou ao Arquiteto e ao dev em laço porque cada caminho tinha o seu contador: o `fail` zerava com a emenda do plano, o `gap` não levava a degrau, a D4 só valia na mesma árvore e o retrato do laço mudava a cada relatório novo. O caminho central (dono → 2 vezes → degrau 1 → formulário) já existia no portão, mas o run nunca mandava a Task para lá. A sessão, sem saber como subir a decisão, pausou.
+
+**Quem passa a ser cobrado de forma diferente:** o Arquiteto, quando a decisão não é do time, marca 🔴 `-Cause outside` em vez de emendar o plano de novo. O executor devolve a linha 🔴 quando o `start` recusa. A régua só cobra da Task o que ela escreveu.
+
+**Conflitos:** a R27 (escalonamento por falha do código) segue; muda a fronteira, que passa da emenda do plano para a resposta do dono. A D4 da v3.64.0 vira um caso da regra única.
+
+**Como saberemos que funcionou (no próximo sprint do garden):** nenhuma Task reprovada na Q6 por função sem linha dela; nenhum par dono → dev → dono com o mesmo bloqueio mais de duas vezes por Task; nenhuma pausa da sessão por bloqueio repetido. A Task que sobe aparece em 🔴 `repeated` e chega ao degrau 1 pelo portão.
+
+**Projeto antigo:** a Task parada numa versão anterior é reaberta uma vez pelo `next` (v3.68.2); a T-130 do garden volta e a Q6 deixa de reprovar `carregar`. A régua sem `sources` é regravada no próximo portão (`quality.ps1 -Baseline`). O `handoff/<ID>-evidencia.json` antigo é ignorado.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.73\.0|M1|item 14|item 9: run start'` → 0 falharam · `-Full` → 1580 casos · 1 falhou (intermitente: v3.65.10 A, sozinho 41/0) · C3 ok, 3 entradas vivas
+
+**Pendente do stakeholder:** nada.
+
+---
+
 ## v3.72 — O padrão de API: a borda HTTP tem régua própria, o erro tem um formato só e o plano declara o contrato que a Task muda (Arquiteto + QA) — 11/12/2026
 
 **Instrução:** (stakeholder, 11/12/2026) "pode revalidar o plano-api-design com as boas praticas de qualidade" e "pode iniciar a v3.72.0". Plano em `melhorias/plano-api-design.md` (três etapas; esta é a etapa 1), com as decisões P1 a P5 da §9 e os achados R1 a R10 da revalidação (§11).
@@ -167,84 +198,3 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 **Evidência (R19):** `run-all-tests.ps1 -Only 'M1|M2|models\.ps1|G17|item 14|item 9'` → 242 casos · 0 falharam · `-Full` → 1562 casos · 0 falharam · FIM exit=0 (C3 ok: R17 bloco v3.71 com 4113 bytes, 3 entradas vivas) · `transcript-metrics.js cost|reads|ops` na janela da §2 (23/11 11:36 a 08/12 07:49) → US$ 259,6, Arquiteto US$ 145,4, executor US$ 21,8, 258 `verify` RODANDO, 13 leituras do template e 191 execuções do `plan.ps1` em 79 instâncias, iguais ao plano. As reprovadas dão **95**, não 46: são 97 com exit ≠ 0. O plano foi corrigido.
 
 **Pendente do stakeholder:** nada. `agents/task-runner.md` aplicado pela decisão D2.
-
----
-
-## v3.70 — O portão por regras, não por casos: uma porta só ao stakeholder, o técnico fica com o time e o desconhecido também (SM + Arquiteto) — 06/12/2026
-
-**Instrução:** (stakeholder, 06/12/2026) "o que me incomoda são diversos problemas que não acabam"; "isso está tornando o plugin uma colcha de retalho ou um modelo mais maduro?"; "concordo com a abordagem, pode prosseguir"; decisões em formulário (D1 perguntar sempre na atualização do plugin; D2 nenhum recurso novo até a v3.70.3 no garden; D3 ação física ou externa continua com ele); "segue com a v3.70.0". Plano em `melhorias/plano-v3.70.0-portao-por-regras.md` (quatro entregas; esta é a v3.70.0).
-**Classificação:** instrumento (`lib.ps1` `Set-AskRoute`, `Set-AskRouteRepairFailed`, `Convert-RunOutLine`, `Get-HeldSayText`; `run.ps1` `Out` e `Say`; `impasse.ps1 ladder`; `release.ps1`, regra **porta**) · regra (`impasse-matrix.md` §1 e §1d; `hooks/impasses.json`).
-
-| Onde | O que muda |
-|---|---|
-| `impasse-matrix.md` §1 · `impasses.json` | `environment`, `environment-repeated`, `stalled`, `no-progress` e `target-flapping` passam de `direct` a `afterLadder`. |
-| `Set-AskRoute` (R-A, porta única) | O tipo `afterLadder` ou `never` sem `waitsFor` grava em espera do degrau 1. Exceção: `-Evidence` em tipo que não é só de script, porque o degrau já passou. |
-| `Set-AskRoute` (R-D) | A rota que a matriz não conhece também grava em espera: o estado que nenhuma regra cobre é do time. |
-| `Out` e `Say` do `run.ps1` | Com a rota retida, a PRÓXIMA AÇÃO "formulário ao stakeholder" vira o disparo do Arquiteto, com o prompt dos instrumentos. As linhas com "stakeholder" ou "formulário" viram contexto para ele. A fala diz que o time resolve. |
-| `Set-AskRouteRepairFailed` | O reparo que falhou passa a rota técnica ao degrau 1, não ao formulário. |
-| `impasse.ps1 ladder` | A rota técnica só sobe com `-Type external-action`, `configuration` ou `accepted-risk` e o `-Detail` do que só o stakeholder faz. |
-| C3, regra **porta** | Gravar a `.ask-route` fora do `Set-AskRoute` reprova a entrega. A linha do gancho que só anota o uso leva `# porta-única:`. |
-
-**Por quê:**
-- No garden (S7–S8), 32 de 55 subidas ao stakeholder eram de tipos técnicos, e 30% do run-log repetia a mesma ação.
-- A v3.68.2 já tinha a matriz, mas não uma porta: 36 pontos gravavam a rota e cada ramo novo fez o mesmo.
-- No portão do S8 (06/12), três perguntas seguidas eram do time.
-- Agora a regra mora num lugar e a C3 a garante.
-
-**Projeto antigo:** nada a fazer. A rota técnica que já estava gravada continua como está, e a próxima passa pelo degrau.
-
-**Evidência (R19):** `run-all-tests.ps1 -Full` → 1529 casos, 1 falha intermitente (paridade do CDP, 8/0 na repetição) · `-Only 'v3\.70'` → ver a entrega no `CHANGELOG.md`.
-
-### Addendum v3.70.1 — o laço geral: a mesma ação com o mesmo estado sai no máximo 2 vezes e depois sobe um degrau (SM + Arquiteto + PO) — 07/12/2026
-
-**Instrução:** (stakeholder, 07/12/2026) "Segue com a v3.70.1". Segunda entrega do plano `melhorias/plano-v3.70.0-portao-por-regras.md` (R-B).
-**Classificação:** instrumento (`lib.ps1` `Test-NextLoop`, `Get-NextLoopKey`, `Get-NextLoopState`, `Get-NextLoopLines`, `Convert-LoopContextLine`; `run.ps1` `next` e `Say`) · regra (`impasse-matrix.md` §1d, **Laço**).
-
-| Onde | O que muda |
-|---|---|
-| `Convert-RunOutLine` | A primeira PRÓXIMA AÇÃO do `next` passa pelo histórico. Pela 3ª vez com a mesma chave e o mesmo retrato, o `next` dispara o Arquiteto; pela 4ª, o PO; pela 5ª, a porta única. |
-| Saída depois do laço | O disparo original (agente, prompt, depois) vira "contexto do laço — não repita", e a ação pendente da G20 passa a ser a do degrau. |
-| `Say` | A fala do laço diz que o time vai mudar o caminho, sem formulário. |
-| run-log | Cada subida grava "laço: a mesma ação N vezes sem mudar o estado → <degrau>". |
-
-**Por quê:** no garden (S7–S8), 249 de 833 linhas do run-log (30%) eram laço. Cada caso tinha um contador próprio (73 linhas), e o caso sem contador não parava.
-
-**Projeto antigo:** nada a fazer. O histórico começa no primeiro `next` com a v3.70.1.
-
-**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.70\.1'` → 4/0 · `-Full` → 1533 casos, 1 falha intermitente (v3.65.5, 63/0 na repetição).
-
-### Addendum v3.70.2 — estado gravado: a rodada registra quem é e como terminou, e o achado diz o que o fecha (SM + Arquiteto + QA) — 07/12/2026
-
-**Instrução:** (stakeholder, 07/12/2026) "siga para o próximo passo". Terceira entrega do plano `melhorias/plano-v3.70.0-portao-por-regras.md` (R-C).
-**Classificação:** instrumento (`lib.ps1` `Save-RunRecord`, `Set-RunRecordState`, `Get-RunRecordState`, `Get-RunInterruptedNote`, `Enter-TargetLock`, `Exit-TargetLock`, `Test-TargetLockOwnerProcess`, `Stop-TargetLockHolder`, `Read-ValidationFindings`; `quality.ps1`; `gate.ps1`) · modelo (`sprint-validation.md` do QA, coluna **Fecha com**) · regra (`impasse-matrix.md` §1d, **Estado gravado**).
-
-| Onde | O que muda |
-|---|---|
-| `runs/<id>.json` | O accept e o target (pela trava do alvo) e o `quality.ps1` gravam o registro da rodada. O `-Kill` o marca como encerrada, e o "rodando" com o processo morto é a rodada interrompida. |
-| Trava do alvo | A trava aponta o registro. O dono é reconhecido por ele, mesmo no shell do agente; a heurística da v3.69.7 fica para a trava sem registro. |
-| `gate.ps1` (medir) | A rodada anterior interrompida ou encerrada vira o motivo de medir de novo. |
-| `validation.md` (QA) | Coluna **Fecha com**. O achado de ambiente vai pelo que ela diz: medir, reparar e repetir, ou o comando que o operator roda. |
-
-**Por quê:** no garden (S8), o portão deduzia o dono da trava pela linha de comando e a natureza do achado pelo texto, e errou as duas vezes: o accept no shell do agente foi ao stakeholder, e a régua foi ao reparo do alvo. Gravado, não precisa deduzir.
-
-**Projeto antigo:** nada a fazer. A trava e o `validation.md` sem os campos novos seguem pelo caminho antigo, e o QA passa a escrever a coluna nas rodadas novas.
-
-**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.70\.2|v3\.69\.7'` → 70/0 · `-Full` → 1540 casos, 0 falhas.
-
-### Addendum v3.70.3 — tirar os retalhos que as regras cobrem (SM + Arquiteto) — 07/12/2026
-
-**Instrução:** (stakeholder, 07/12/2026) "Segue com a v3.70.3". Quarta entrega do plano `melhorias/plano-v3.70.0-portao-por-regras.md` (§4, §10).
-**Classificação:** instrumento (`gate.ps1`; `lib.ps1` `Set-AskRoute`, `Update-HeldRunLog`, `Test-TargetLockOwnerProcess`, `Get-GateState`; `run.ps1` `Add-RunLog`).
-
-| Saiu | Quem cobre |
-|---|---|
-| Contador do "pedido 7" (v3.63.1: o mesmo `result.json` pedindo reparo de novo) | R-B (v3.70.1): Arquiteto na 3ª vez |
-| Expressão da régua sobre o texto do achado (v3.69.7) | coluna **Fecha com** (v3.70.2); sem ela, o reparo, e a R-B se não andar |
-| Heurística do dono da trava: `progress.json` e filhos (v3.69.7) | registro da rodada (v3.70.2) |
-| Linha "→ stakeholder" no run-log da rota retida | `Update-HeldRunLog`: a porta única reescreve a linha da chamada |
-
-**Ficou:** os contadores que contam "rodou e falhou de novo" (o estado mudou entre as vezes: a R-B não cobre) e os que levam o conhecimento do caso no prompt. Os 36 pontos de rota passam todos pela porta única, e a C3 garante. O inventário e o critério dos próximos cortes (o campo e o braço NT do benchmark) estão no §10 do plano.
-
-**Projeto antigo:** a trava do alvo de antes da v3.70.2 (sem registro) só é reconhecida pela linha de comando. O `validation.md` sem a coluna **Fecha com** manda o achado de ambiente ao reparo.
-
-**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.70|v3\.69\.7|v3\.63|v3\.65'` → 532/0 · `-Full` → 1543/1 (intermitente v3.66.2, sozinho 7/0); C3 ok.

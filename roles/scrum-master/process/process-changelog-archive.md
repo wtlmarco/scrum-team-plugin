@@ -9,6 +9,87 @@ Entradas anteriores, **íntegras e inalteradas**. Arquivar é relocar para tirar
 ---
 
 
+## v3.70 — O portão por regras, não por casos: uma porta só ao stakeholder, o técnico fica com o time e o desconhecido também (SM + Arquiteto) — 06/12/2026
+
+**Instrução:** (stakeholder, 06/12/2026) "o que me incomoda são diversos problemas que não acabam"; "isso está tornando o plugin uma colcha de retalho ou um modelo mais maduro?"; "concordo com a abordagem, pode prosseguir"; decisões em formulário (D1 perguntar sempre na atualização do plugin; D2 nenhum recurso novo até a v3.70.3 no garden; D3 ação física ou externa continua com ele); "segue com a v3.70.0". Plano em `melhorias/plano-v3.70.0-portao-por-regras.md` (quatro entregas; esta é a v3.70.0).
+**Classificação:** instrumento (`lib.ps1` `Set-AskRoute`, `Set-AskRouteRepairFailed`, `Convert-RunOutLine`, `Get-HeldSayText`; `run.ps1` `Out` e `Say`; `impasse.ps1 ladder`; `release.ps1`, regra **porta**) · regra (`impasse-matrix.md` §1 e §1d; `hooks/impasses.json`).
+
+| Onde | O que muda |
+|---|---|
+| `impasse-matrix.md` §1 · `impasses.json` | `environment`, `environment-repeated`, `stalled`, `no-progress` e `target-flapping` passam de `direct` a `afterLadder`. |
+| `Set-AskRoute` (R-A, porta única) | O tipo `afterLadder` ou `never` sem `waitsFor` grava em espera do degrau 1. Exceção: `-Evidence` em tipo que não é só de script, porque o degrau já passou. |
+| `Set-AskRoute` (R-D) | A rota que a matriz não conhece também grava em espera: o estado que nenhuma regra cobre é do time. |
+| `Out` e `Say` do `run.ps1` | Com a rota retida, a PRÓXIMA AÇÃO "formulário ao stakeholder" vira o disparo do Arquiteto, com o prompt dos instrumentos. As linhas com "stakeholder" ou "formulário" viram contexto para ele. A fala diz que o time resolve. |
+| `Set-AskRouteRepairFailed` | O reparo que falhou passa a rota técnica ao degrau 1, não ao formulário. |
+| `impasse.ps1 ladder` | A rota técnica só sobe com `-Type external-action`, `configuration` ou `accepted-risk` e o `-Detail` do que só o stakeholder faz. |
+| C3, regra **porta** | Gravar a `.ask-route` fora do `Set-AskRoute` reprova a entrega. A linha do gancho que só anota o uso leva `# porta-única:`. |
+
+**Por quê:**
+- No garden (S7–S8), 32 de 55 subidas ao stakeholder eram de tipos técnicos, e 30% do run-log repetia a mesma ação.
+- A v3.68.2 já tinha a matriz, mas não uma porta: 36 pontos gravavam a rota e cada ramo novo fez o mesmo.
+- No portão do S8 (06/12), três perguntas seguidas eram do time.
+- Agora a regra mora num lugar e a C3 a garante.
+
+**Projeto antigo:** nada a fazer. A rota técnica que já estava gravada continua como está, e a próxima passa pelo degrau.
+
+**Evidência (R19):** `run-all-tests.ps1 -Full` → 1529 casos, 1 falha intermitente (paridade do CDP, 8/0 na repetição) · `-Only 'v3\.70'` → ver a entrega no `CHANGELOG.md`.
+
+### Addendum v3.70.1 — o laço geral: a mesma ação com o mesmo estado sai no máximo 2 vezes e depois sobe um degrau (SM + Arquiteto + PO) — 07/12/2026
+
+**Instrução:** (stakeholder, 07/12/2026) "Segue com a v3.70.1". Segunda entrega do plano `melhorias/plano-v3.70.0-portao-por-regras.md` (R-B).
+**Classificação:** instrumento (`lib.ps1` `Test-NextLoop`, `Get-NextLoopKey`, `Get-NextLoopState`, `Get-NextLoopLines`, `Convert-LoopContextLine`; `run.ps1` `next` e `Say`) · regra (`impasse-matrix.md` §1d, **Laço**).
+
+| Onde | O que muda |
+|---|---|
+| `Convert-RunOutLine` | A primeira PRÓXIMA AÇÃO do `next` passa pelo histórico. Pela 3ª vez com a mesma chave e o mesmo retrato, o `next` dispara o Arquiteto; pela 4ª, o PO; pela 5ª, a porta única. |
+| Saída depois do laço | O disparo original (agente, prompt, depois) vira "contexto do laço — não repita", e a ação pendente da G20 passa a ser a do degrau. |
+| `Say` | A fala do laço diz que o time vai mudar o caminho, sem formulário. |
+| run-log | Cada subida grava "laço: a mesma ação N vezes sem mudar o estado → <degrau>". |
+
+**Por quê:** no garden (S7–S8), 249 de 833 linhas do run-log (30%) eram laço. Cada caso tinha um contador próprio (73 linhas), e o caso sem contador não parava.
+
+**Projeto antigo:** nada a fazer. O histórico começa no primeiro `next` com a v3.70.1.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.70\.1'` → 4/0 · `-Full` → 1533 casos, 1 falha intermitente (v3.65.5, 63/0 na repetição).
+
+### Addendum v3.70.2 — estado gravado: a rodada registra quem é e como terminou, e o achado diz o que o fecha (SM + Arquiteto + QA) — 07/12/2026
+
+**Instrução:** (stakeholder, 07/12/2026) "siga para o próximo passo". Terceira entrega do plano `melhorias/plano-v3.70.0-portao-por-regras.md` (R-C).
+**Classificação:** instrumento (`lib.ps1` `Save-RunRecord`, `Set-RunRecordState`, `Get-RunRecordState`, `Get-RunInterruptedNote`, `Enter-TargetLock`, `Exit-TargetLock`, `Test-TargetLockOwnerProcess`, `Stop-TargetLockHolder`, `Read-ValidationFindings`; `quality.ps1`; `gate.ps1`) · modelo (`sprint-validation.md` do QA, coluna **Fecha com**) · regra (`impasse-matrix.md` §1d, **Estado gravado**).
+
+| Onde | O que muda |
+|---|---|
+| `runs/<id>.json` | O accept e o target (pela trava do alvo) e o `quality.ps1` gravam o registro da rodada. O `-Kill` o marca como encerrada, e o "rodando" com o processo morto é a rodada interrompida. |
+| Trava do alvo | A trava aponta o registro. O dono é reconhecido por ele, mesmo no shell do agente; a heurística da v3.69.7 fica para a trava sem registro. |
+| `gate.ps1` (medir) | A rodada anterior interrompida ou encerrada vira o motivo de medir de novo. |
+| `validation.md` (QA) | Coluna **Fecha com**. O achado de ambiente vai pelo que ela diz: medir, reparar e repetir, ou o comando que o operator roda. |
+
+**Por quê:** no garden (S8), o portão deduzia o dono da trava pela linha de comando e a natureza do achado pelo texto, e errou as duas vezes: o accept no shell do agente foi ao stakeholder, e a régua foi ao reparo do alvo. Gravado, não precisa deduzir.
+
+**Projeto antigo:** nada a fazer. A trava e o `validation.md` sem os campos novos seguem pelo caminho antigo, e o QA passa a escrever a coluna nas rodadas novas.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.70\.2|v3\.69\.7'` → 70/0 · `-Full` → 1540 casos, 0 falhas.
+
+### Addendum v3.70.3 — tirar os retalhos que as regras cobrem (SM + Arquiteto) — 07/12/2026
+
+**Instrução:** (stakeholder, 07/12/2026) "Segue com a v3.70.3". Quarta entrega do plano `melhorias/plano-v3.70.0-portao-por-regras.md` (§4, §10).
+**Classificação:** instrumento (`gate.ps1`; `lib.ps1` `Set-AskRoute`, `Update-HeldRunLog`, `Test-TargetLockOwnerProcess`, `Get-GateState`; `run.ps1` `Add-RunLog`).
+
+| Saiu | Quem cobre |
+|---|---|
+| Contador do "pedido 7" (v3.63.1: o mesmo `result.json` pedindo reparo de novo) | R-B (v3.70.1): Arquiteto na 3ª vez |
+| Expressão da régua sobre o texto do achado (v3.69.7) | coluna **Fecha com** (v3.70.2); sem ela, o reparo, e a R-B se não andar |
+| Heurística do dono da trava: `progress.json` e filhos (v3.69.7) | registro da rodada (v3.70.2) |
+| Linha "→ stakeholder" no run-log da rota retida | `Update-HeldRunLog`: a porta única reescreve a linha da chamada |
+
+**Ficou:** os contadores que contam "rodou e falhou de novo" (o estado mudou entre as vezes: a R-B não cobre) e os que levam o conhecimento do caso no prompt. Os 36 pontos de rota passam todos pela porta única, e a C3 garante. O inventário e o critério dos próximos cortes (o campo e o braço NT do benchmark) estão no §10 do plano.
+
+**Projeto antigo:** a trava do alvo de antes da v3.70.2 (sem registro) só é reconhecida pela linha de comando. O `validation.md` sem a coluna **Fecha com** manda o achado de ambiente ao reparo.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.70|v3\.69\.7|v3\.63|v3\.65'` → 532/0 · `-Full` → 1543/1 (intermitente v3.66.2, sozinho 7/0); C3 ok.
+
+---
+
 ## v3.69 — A régua de qualidade: o sistema cresce dentro do padrão em qualquer tecnologia — uma medida comum, comparada com o estado aceito do projeto (SM + Arquiteto + Dev + QA) — 05/12/2026
 
 **Instrução:** (stakeholder, 05/12/2026) "Esses padrões de qualidade e de validação de crescimento da aplicação seguindo as regras e respeitando essas boas práticas precisam ser validados independente da técnologia de construção .NET, Java, Angular, React,... tudo seguindo os padrões no standards"; "como saber se um componente não foi construído de maneira duplicada ou um código ter atingido um nível de crescimento em linhas de código, complexidade e dependências exessivas?"; "sim, escreva o plano da versão em melhorias/"; decisões em formulário (05/12) e "sim, crie a branch e comece". Plano em `melhorias/plano-v3.69.0-regua-de-qualidade.md` (quatro entregas; esta é a v3.69.0).

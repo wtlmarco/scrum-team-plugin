@@ -192,7 +192,8 @@ $escal = Test-ImpasseEscalates $t
 # R25 (c): durante o sprint run, quem leva ao stakeholder é o run.ps1 e o gate.ps1.
 $ar = Get-Marker $Root '.active-run'
 if ($escal -and $ar -and [string]$ar.trilha -eq 'sprint' -and $t.type -ne 'stakeholder-request') {
-    Fail "durante o sprint run a rota ao stakeholder vem do run.ps1 next (R25 c) — '$($t.type)' não sobe por aqui. Leve o impasse ao dono pelo next (GAP de produto, bloqueio) ou, se o stakeholder interrompeu e pediu, run.ps1 pause antes e -Type stakeholder-request com a frase dele."
+    # v3.73.0 (garden S9, T-130: a sessão ficou sem saber como levar a decisão e pausou): a recusa diz o comando que leva.
+    Fail "durante o sprint run a rota ao stakeholder vem do run.ps1 next (R25 c) — '$($t.type)' não sobe por aqui. A Task cuja decisão não é do time sobe pelo bloqueio: mark.ps1 -Task <ID> -To blocked -Reason `"<o que precisa ser decidido>`" -Cause outside — a fila segue, o portão a leva ao degrau 1 (PO + Arquiteto) e, sem solução, impasse.ps1 ladder → formulário. Se o stakeholder interrompeu e pediu, run.ps1 pause antes e -Type stakeholder-request com a frase dele."
 }
 
 # Já decidido (ou em andamento) para a mesma parte e o mesmo assunto.
