@@ -13,6 +13,22 @@
 
 ---
 
+## v3.73.0 — 2026-12-12
+**Branch:** `feat/v3.73.0` a partir de `develop` (`e5e9201`, com a v3.72.1) · **Origem:** `plugin-report.md` do sprint 9 do garden (a parada da T-130) e o plano `melhorias/plano-v3.73-bloqueio-e-diff.md` · **Processo:** sim, [`v3.73`](roles/scrum-master/process/process-changelog.md) · **Regra nova:** sim, a causa `repeated` da matriz §1c
+
+**O que muda:**
+- **A régua julga só as linhas da Task** (`verify.ps1`, `quality-phases.ps1` `Get-QmTaskLines`, `quality-lib.ps1`): a medida da Task usa o `git blame` dos arquivos de produção do plano. É da Task a linha de commit cujo assunto começa pelo id dela, a linha ainda sem commit (salvo em arquivo alheio) e o arquivo fora do git. A Q6 julga função por função: a função sem linha da Task não reprova, a nova vale pelo limite cheio, a antiga tocada vale pelo teto da régua, e sem teto (baseline sem `maxFnLoc`) vira aviso. O baseline grava `sources`, e a medida da Task grava `owned`. A medida de antes da v3.73 não é reaproveitada.
+- **Um registro do bloqueio e uma regra só** (`lib.ps1` `Get-BlockDecision`, `run.ps1 done`): cada `done` que não fecha grava em `handoff/<ID>-bloqueio.json` a assinatura do bloqueio, a árvore e para quem foi. A mesma assinatura que um dono recebeu duas vezes (no 🔺 GAP, na mesma árvore) leva a Task a 🔴 `-Cause repeated`: a fila segue, e o portão a leva ao degrau 1. A mesma na mesma árvore depois do dev ou do operator, ou em três idas seguidas ao dev, vai ao Arquiteto. Saem o `handoff/<ID>-evidencia.json`, o `planSig` e os contadores `fail` e `gap`.
+- **O modelo do dev pelo mesmo registro** (`run.ps1 start`): sonnet com duas falhas do código dele desde a última resposta de um dono e desde o último sonnet. A Task em 🔴 é recusada (exit 2), e o executor devolve a linha 🔴.
+- **A saída "não é do time"** (`run.ps1`, `impasse.ps1`, `mark.ps1`, `hooks/impasses.json`, `impasse-matrix.md`): o prompt do Arquiteto no GAP e na reprovação repetida diz como marcar 🔴 `-Cause outside` sem emendar o plano. A recusa do `impasse raise` no sprint run diz o mesmo comando. O `mark` apaga o registro quando a Task sai de 🔴.
+- **Correção achada pelos testes:** com uma linha só da Task no arquivo, a Q6 quebrava, porque o PowerShell desembrulhava o conjunto num número. A atribuição passou a ser direta.
+
+**Documentos:** o `process-changelog.md` ganha a v3.73 e arquiva a v3.70. O plano ficou em `melhorias/`.
+
+**Como verificar:** `run-all-tests.ps1 -Only 'v3\.73\.0|M1'` (a regra em 15 casos, o GAP que sobe a 🔴, a reprovação depois de 2 idas ao Arquiteto, o `start` em 🔴, o `-Reopen`, a Q6 pelas linhas da Task, o `git blame`, o `sources` e a recusa do `raise`).
+
+**Projeto antigo:** a Task parada numa versão anterior é reaberta uma vez pelo `next`. No garden, a T-130 volta, e a Q6 deixa de reprovar `carregar`. A régua sem `sources` é regravada no próximo portão (`quality.ps1 -Baseline`). O `handoff/<ID>-evidencia.json` antigo é ignorado.
+
 ## v3.72.1 — 2026-12-11
 **Branch:** `fix/v3.72.1` a partir de `develop` (`77a3d5b`, com a v3.72.0) · **Origem:** plano `melhorias/plano-api-design.md`, etapa 2 · **Processo:** não (`PATCH`) · **Regra nova:** não. É o mecanismo, por stack, das regras da v3.72.0
 

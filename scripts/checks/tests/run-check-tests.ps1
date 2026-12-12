@@ -1834,33 +1834,35 @@ Check 'item 14: 1 queda de ambiente + 1 GAP — o dev segue sem escalar' @{ Code
 $null = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'gap', '-Nature', 'desenho', '-Root', $p)
 $null = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'gap', '-Nature', 'desenho', '-Root', $p)
 $r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
-$hjP = Join-Path $p '.team-project/sprints/1/handoff/T-041.json'
-$hj = [System.IO.File]::ReadAllText($hjP, $utf8)
-Check 'v3.71.0 M1: 3 GAPs seguidos — o start dispara sem sonnet; o GAP conta em "gap", não em "fail"' @{ Code = $(if ($r.Code -eq 0 -and $r.Out -notmatch 'sonnet') { 0 } else { 1 }); Out = $r.Out + "`n" + $hj } 0 @('"fail":0,"env":1,"stall":0,"gap":3')
-# Arquivo antigo (sem "gap" nem "planSig") com 2 falhas do código → sonnet, lido sem erro; depois do disparo, o fail zera (D1).
-[System.IO.File]::WriteAllText($hjP, '{"task":"T-041","blocks":{"-":{"starts":4,"fail":2,"env":1,"stall":0}}}', $utf8)
+# v3.73.0: o contador saiu do handoff/T-041.json (fail/gap/planSig) para o registro do bloqueio (handoff/T-041-bloqueio.json).
+$blP = Join-Path $p '.team-project/sprints/1/handoff/T-041-bloqueio.json'
+$bl = [System.IO.File]::ReadAllText($blP, $utf8)
+Check 'v3.73.0 M1: 3 GAPs seguidos — o start dispara sem sonnet; o registro grava os GAPs (kind gap), nenhuma falha do código' @{ Code = $(if ($r.Code -eq 0 -and $r.Out -notmatch 'sonnet') { 0 } else { 1 }); Out = $r.Out + "`n" + $bl } 0 @('"to":"architect","kind":"gap"', '^(?![\s\S]*"kind":"fail")')
+# 2 falhas do código do dev desde a última resposta de um dono → sonnet; depois do disparo, a contagem recomeça (D1).
+$stF = '{"at":"2026-12-10 10:00:00","sig":"| R7-verify | falhou | suite exit 1 |","tree":"","to":"dev","kind":"fail"}'
+$stA = '{"at":"2026-12-10 11:00:00","sig":"| R7-verify | falhou | suite exit 1 |","tree":"","to":"architect","kind":"repeat"}'
+[System.IO.File]::WriteAllText($blP, ('{"task":"T-041","sonnet":0,"steps":[' + $stF + ',' + $stF + ']}'), $utf8)
 $r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
-$hj = [System.IO.File]::ReadAllText($hjP, $utf8)
-Check 'v3.71.0 M1: 2 falhas do código (arquivo antigo, sem planSig) — a instância seguinte com sonnet; o fail zera depois do disparo' @{ Code = $r.Code; Out = $r.Out + "`n" + $hj } 0 @('model "sonnet" \(escalonamento: 2 falha\(s\) do código do dev neste bloco; 1 queda\(s\) de ambiente não contam; vale para esta instância\)', '"starts":5,"fail":0')
+$bl = [System.IO.File]::ReadAllText($blP, $utf8)
+Check 'v3.73.0 M1: 2 falhas do código desde a última resposta de um dono — a instância seguinte com sonnet; o registro marca onde o sonnet rodou' @{ Code = $r.Code; Out = $r.Out + "`n" + $bl } 0 @('model "sonnet" \(escalonamento: 2 falha\(s\) do código do dev desde a última resposta de um dono; 1 queda\(s\) de ambiente não contam; o GAP não conta; vale para esta instância\)', '"sonnet":2')
 $r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
 Check 'v3.71.0 M1 (D1): depois da instância em sonnet, o start seguinte volta sem sonnet' @{ Code = $(if ($r.Code -eq 0 -and $r.Out -notmatch 'sonnet') { 0 } else { 1 }); Out = $r.Out } 0 @()
-# 2 falhas contra um plano que mudou desde então → o escalonamento recomeça (run-log), sem sonnet.
-[System.IO.File]::WriteAllText($hjP, '{"task":"T-041","blocks":{"-":{"starts":6,"fail":2,"env":0,"stall":0,"gap":0,"planSig":"plano-de-antes"}}}', $utf8)
+# A resposta de um dono é a fronteira (antes, a emenda do plano): falha, falha, Arquiteto, falha → 1 falha, sem sonnet.
+[System.IO.File]::WriteAllText($blP, ('{"task":"T-041","sonnet":0,"steps":[' + $stF + ',' + $stF + ',' + $stA + ',' + $stF + ']}'), $utf8)
 $r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
-$rlP = Join-Path $p '.team-project/sprints/1/run-log.md'
-$rl = if (Test-Path -LiteralPath $rlP) { [System.IO.File]::ReadAllText($rlP, $utf8) } else { '' }
-Check 'v3.71.0 M1: 2 falhas, plano emendado depois — o start dispara sem sonnet e o run-log diz que o escalonamento recomeça' @{ Code = $(if ($r.Code -eq 0 -and $r.Out -notmatch 'sonnet') { 0 } else { 1 }); Out = $r.Out + "`n" + $rl + "`n" + [System.IO.File]::ReadAllText($hjP, $utf8) } 0 @('plano emendado: o escalonamento recomeça', '"fail":0')
-# A falha gravada pelo script leva a assinatura do plano de agora: com o mesmo plano, 2 falhas sobem.
-$sig = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $p '.team-project/sprints/1/plan/T-041-export.md')).Hash.ToLowerInvariant()
-[System.IO.File]::WriteAllText($hjP, ('{"task":"T-041","blocks":{"-":{"starts":7,"fail":2,"env":0,"stall":0,"gap":0,"planSig":"' + $sig + '"}}}'), $utf8)
-$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
-Check 'v3.71.0 M1: 2 falhas com o mesmo plano — sonnet' $r 0 @('model "sonnet" \(escalonamento: 2 falha')
+Check 'v3.73.0 M1: 2 falhas antes da resposta do Arquiteto e 1 depois — sem sonnet (a resposta do dono recomeça a conta)' @{ Code = $(if ($r.Code -eq 0 -and $r.Out -notmatch 'sonnet') { 0 } else { 1 }); Out = $r.Out } 0 @()
 # Chave developer no models.json vence o escalonamento.
-[System.IO.File]::WriteAllText($hjP, ('{"task":"T-041","blocks":{"-":{"starts":8,"fail":2,"env":0,"stall":0,"gap":0,"planSig":"' + $sig + '"}}}'), $utf8)
+[System.IO.File]::WriteAllText($blP, ('{"task":"T-041","sonnet":0,"steps":[' + $stF + ',' + $stF + ']}'), $utf8)
 Put $p '.team-project/models.json' '{ "developer": "haiku" }'
 $r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
 Check 'v3.71.0 M1: models.json com "developer" — a chave vence, sem escalonamento' @{ Code = $(if ($r.Code -eq 0 -and $r.Out -notmatch 'escalonamento') { 0 } else { 1 }); Out = $r.Out } 0 @()
 Remove-Item -LiteralPath (Join-Path $p '.team-project/models.json') -Force
+# v3.73.0: Task em 🔴 — o start recusa (exit 2) e manda devolver a linha 🔴 à sessão; mark -Reopen apaga o registro.
+$null = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'decidir a regra do lote', '-Cause', 'outside', '-Root', $p)
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
+Check 'v3.73.0: start com a Task em 🔴 — recusa (exit 2), sem dev, e o executor devolve a linha 🔴 · a fila segue' $r 2 @('está em 🔴', 'T-041 🔴 bloqueada · a fila segue', '^(?![\s\S]*dispatch: developer)')
+$null = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'build', '-Reopen', 'resume', '-Root', $p)
+Check 'v3.73.0: sair de 🔴 (mark -Reopen) apaga o registro do bloqueio' @{ Code = 0; Out = "BL=" + (Test-Path -LiteralPath $blP) } 0 @('BL=False')
 
 # 12d. item 10: commit pela mensagem em arquivo (aspas, corte no espaço), stage só do escopo do plano.
 $p = Join-Path $tmp 'commit'; New-Project $p
@@ -4411,14 +4413,14 @@ $pv691 = Join-Path $tmp 'quality-task'; New-Project $pv691
 Edit-File (Join-Path $pv691 '.team-project/sprints/1/sprint-backlog.md') '| **Aprovado em** | 2026-09-01 |' '| **Aprovado em** | 2026-12-07 |'
 $ErrorActionPreference = 'Continue'
 & git -C $pv691 init -q 2>$null; Put $pv691 'src/vendas/a.ts' $big691; Put $pv691 'docs/sdd/03-architecture.md' $sdd691; Put $pv691 '.gitignore' ".team-project/`n"
-& git -C $pv691 add -A 2>$null; & git -C $pv691 -c user.email=t@t -c user.name=t commit -qm init 2>$null
+& git -C $pv691 add -A 2>$null; & git -C $pv691 -c user.email=t@t -c user.name=t commit -qm 'T-041: exportação' 2>$null   # v3.73.0: a régua mede as linhas da Task (git blame)
 $ErrorActionPreference = 'Stop'
 Put $pv691 '.team-project/guards.json' '{ "verify": { "build": "Write-Output \"Build succeeded. 0 Warning(s)\"", "suite": "Write-Output \"Tests: 12 passed\"" } }'
 Put $pv691 '.team-project/sprints/0/foundation.md' "# Sprint 0`n`n| Campo | Valor |`n|---|---|`n| **Tipo** | novo |`n| **Estado** | concluído |`n"
 $plv691 = Join-Path $pv691 '.team-project/sprints/1/plan/T-041-export.md'
 Put $pv691 '.team-project/sprints/1/plan/T-041-export.md' ([System.IO.File]::ReadAllText($plv691, $utf8) + "`n**Arquivos tocados:** ``src/vendas/a.ts```n``tests/a.spec.ts```n")
 $r = Invoke-Check 'verify.ps1' @('-Task', 'T-041', '-Mode', 'full', '-Root', $pv691)
-Check 'v3.69.1: verify full verde mede a Task — arquivo acima do limite no projeto novo é violação (o exit do verify não muda)' $r 0 @('tudo exit 0', 'qualidade \(1 arquivo\(s\) de produção da Task, régua: reprova\): 1 violação', 'Q25: .*src/vendas/a\.ts \(306 linhas\)', 'sem medida: .*Q6')
+Check 'v3.69.1: verify full verde mede a Task — arquivo acima do limite no projeto novo é violação (o exit do verify não muda)' $r 0 @('tudo exit 0', 'qualidade \(1 de 1 arquivo\(s\) de produção do plano com linha da Task \(git blame\), régua: reprova\): 1 violação', 'Q25: .*src/vendas/a\.ts \(306 linhas\)', 'sem medida: .*Q6')
 $r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $pv691)
 Check 'v3.69.1: R7-qualidade — a violação no diff não deixa a Task fechar' $r 1 @('\| R7-qualidade \| falhou.*violação da régua no diff \(reprova\): Q25', 'Não fecha:.*R7-qualidade')
 $r = Invoke-Check 'quality.ps1' @('-Baseline', '-Init', '-EnforceFrom', '0', '-Root', $pv691)
@@ -6332,6 +6334,109 @@ $prS682 = Join-Path $tmp 'v3682-route-probe.ps1'
 [System.IO.File]::WriteAllText($prS682, (". '$(Join-Path $checks 'lib.ps1')'; . '$com66'" + "`n" + "Set-AskRoute '$p682s' 'bloqueio' 'T-200' 'nenhuma Task elegível' -WaitsFor 'ladder'; 'A=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/.ask-route'); `$x = Set-AskRouteReady '$p682s' 'o par concluiu que falta decidir o escopo'; 'B=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/.ask-route'); `$null = Set-ImpassePendingResolved '$p682s' ([int]`$x.pendencia) 'tirar do sprint'; Set-AskRoute '$p682s' 'bloqueio' 'T-200' 'nenhuma Task elegível' -WaitsFor 'ladder'; 'C=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/.ask-route'); Set-AskRoute '$p682s' ''; Set-AskRoute '$p682s' 'ambiente' 'T-201' 'queda' -WaitsFor 'repair'; Set-AskRouteRepairFailed '$p682s' 'adb offline'; 'D=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/.ask-route'); Set-AskRoute '$p682s' '' -Because 'o dev começou de novo'; 'J=' + (Get-Content -Raw -Encoding UTF8 '$p682s/.team-project/sprints/1/team-decisions.jsonl')"), (New-Object System.Text.UTF8Encoding($true)))
 $oS682 = & powershell -NoProfile -ExecutionPolicy Bypass -File $prS682 2>&1 | Out-String
 Check 'v3.68.2 F1 · F4 · F9: a rota em espera não grava pendência; o ladder a passa a ready com a pendência; o next repetido não a volta a esperar; o reparo que falha passa a de ambiente ao degrau 1 (v3.70.0); a trilha diz respondido × superado' @{ Code = 0; Out = $oS682 } 0 @('A=\{"rota":"bloqueio"[^\r\n]*"ready":false,"waitsFor":"ladder"', 'A=(?![^\r\n]*pendencia)', 'B=[^\r\n]*"ready":true[^\r\n]*"prefix":"\[HORTA · S1 · T-200 bloqueio\]"', 'C=[^\r\n]*"ready":true', 'D=[^\r\n]*"rota":"ambiente"[^\r\n]*"ready":false,"waitsFor":"ladder"[^\r\n]*o reparo do alvo falhou[^\r\n]*adb offline', '"event":"raise"[^\r\n]*"type":"blocked"[^\r\n]*"consulted":"run\.ps1 next"[^\r\n]*"waitsFor":"ladder"', '"event":"close"[^\r\n]*"summary":"respondido: tirar do sprint"', '"event":"close"[^\r\n]*"summary":"superado: o dev começou de novo"')
+
+# ---- v3.73.0: o registro único do bloqueio e a régua pelas linhas da Task (garden S9, T-130) ----
+# A regra (lib.ps1 Get-BlockDecision): o mesmo bloqueio que um dono recebeu 2 vezes sobe; o mesmo na mesma árvore depois do dev
+# ou do operator vai ao Arquiteto; 3 idas seguidas ao dev com o mesmo vai ao Arquiteto; senão, quem a natureza manda.
+$pr73 = Join-Path $tmp 'v3730-rule.ps1'
+[System.IO.File]::WriteAllText($pr73, (". '$(Join-Path $checks 'lib.ps1')'" + "`n" + @'
+function St($sig, $tree, $to, $kind) { [pscustomobject]@{ at = '2026-12-10 10:00:00'; sig = $sig; tree = $tree; to = $to; kind = $kind } }
+'D1=' + (Get-BlockDecision @() 'S' 'T1' 'dev').To
+'D2=' + (Get-BlockDecision @((St 'S' 'T1' 'dev' 'fail')) 'S' 'T1' 'dev').To
+'D2b=' + (Get-BlockDecision @((St 'S' 'T1' 'operator' 'proof')) 'S' 'T1' 'operator').To
+'D3=' + (Get-BlockDecision @((St 'S' 'T1' 'dev' 'fail'), (St 'S' 'T2' 'dev' 'fail'), (St 'S' 'T3' 'dev' 'fail')) 'S' 'T4' 'dev').To
+'D4=' + (Get-BlockDecision @((St 'S' 'T1' 'dev' 'fail'), (St 'S' 'T2' 'dev' 'fail')) 'S' 'T3' 'dev').To
+'D5=' + (Get-BlockDecision @((St 'S' 'T1' 'architect' 'repeat')) 'S' 'T2' 'dev').To
+$d6 = Get-BlockDecision @((St 'S' 'T1' 'architect' 'repeat'), (St 'S' 'T2' 'dev' 'fail'), (St 'S' 'T3' 'architect' 'repeat')) 'S' 'T4' 'dev'
+'D6=' + $d6.To + ' · ' + $d6.Why
+'D7=' + (Get-BlockDecision @((St 'gap:design' 'T1' 'architect' 'gap'), (St 'gap:design' 'T1' 'architect' 'gap')) 'gap:design' 'T1' 'architect').To
+'D8=' + (Get-BlockDecision @((St 'gap:design' 'T1' 'architect' 'gap'), (St 'gap:design' 'T1' 'architect' 'gap')) 'gap:design' 'T2' 'architect').To
+'D9=' + (Get-BlockDecision @((St 'S' 'T1' 'dev' 'fail')) 'outra' 'T1' 'dev').To
+'F1=' + (Get-BlockDevFails ([pscustomobject]@{ Steps = @((St 'S' '' 'dev' 'fail'), (St 'S' '' 'dev' 'fail')); Sonnet = 0 }))
+'F2=' + (Get-BlockDevFails ([pscustomobject]@{ Steps = @((St 'S' '' 'dev' 'fail'), (St 'S' '' 'dev' 'fail'), (St 'S' '' 'architect' 'repeat'), (St 'S' '' 'dev' 'fail')); Sonnet = 0 }))
+'F3=' + (Get-BlockDevFails ([pscustomobject]@{ Steps = @((St 'S' '' 'dev' 'fail'), (St 'S' '' 'dev' 'fail')); Sonnet = 2 }))
+'F4=' + (Get-BlockDevFails ([pscustomobject]@{ Steps = @((St 'S' '' 'dev' 'fail'), (St 'gap:design' '' 'architect' 'gap'), (St 'S' '' 'dev' 'fail')); Sonnet = 0 }))
+'G1=' + (ConvertTo-BlockSig @('| R7 | falhou | verify em 2026-12-10 10:00:01 árvore abcdef123456 |', '| R12 | falhou |   x  |') 'design').Replace("`n", ' ¦ ')
+'@), (New-Object System.Text.UTF8Encoding($true)))
+$o73 = & powershell -NoProfile -ExecutionPolicy Bypass -File $pr73 2>&1 | Out-String
+Check 'v3.73.0 regra única: novo → quem a natureza manda; igual na mesma árvore → Arquiteto; 3 idas ao dev → Arquiteto; 2 idas ao dono → sobe; no GAP só na mesma árvore; a conta do modelo recomeça na resposta do dono' @{ Code = 0; Out = $o73 } 0 @('(?m)^D1=dev\s*$', '(?m)^D2=architect\s*$', '(?m)^D2b=architect\s*$', '(?m)^D3=architect\s*$', '(?m)^D4=dev\s*$', '(?m)^D5=dev\s*$', '(?m)^D6=ladder · o mesmo bloqueio voltou depois de ir 2 vezes ao dono \(Arquiteto', '(?m)^D7=ladder\s*$', '(?m)^D8=architect\s*$', '(?m)^D9=dev\s*$', '(?m)^F1=2\s*$', '(?m)^F2=1\s*$', '(?m)^F3=0\s*$', '(?m)^F4=1\s*$', '(?m)^G1=gap:design ¦ \| R12 \| falhou \| x \| ¦ \| R7 \| falhou \| verify em <data> árvore <hash> \|')
+
+# O mesmo 🔺 GAP, na mesma árvore, depois de ir 2 vezes ao Arquiteto → 🔴 -Cause repeated e a fila segue (antes: o Arquiteto de novo).
+$pG73 = Join-Path $tmp 'v3730-gap'; New-Project $pG73
+$ErrorActionPreference = 'Continue'; & git -C $pG73 init -q 2>$null; Put $pG73 '.gitignore' ".team-project/`n"; Put $pG73 'src/a.ts' "export const a = 1`n"; & git -C $pG73 add -A 2>$null; & git -C $pG73 -c user.email=t@t -c user.name=t commit -qm i 2>$null; $ErrorActionPreference = 'Stop'
+Put $pG73 '.team-project/sprints/1/delivery/T-041.md' "## Entrega — T-041`n`n🔺 GAP — T-041 — passo 2 do plano`n`n**Cause:** design`n**O que encontrei no código:** a.ts:1 — o plano manda um lote que não existe`n"
+$r1 = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'gap', '-Root', $pG73)
+$r2 = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'gap', '-Root', $pG73)
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'gap', '-Root', $pG73)
+$sbG73 = [System.IO.File]::ReadAllText((Join-Path $pG73 '.team-project/sprints/1/sprint-backlog.md'), $utf8)
+Check 'v3.73.0: o mesmo 🔺 GAP na mesma árvore — 1ª e 2ª ao Arquiteto, a 3ª vai a 🔴 com causa repeated, a fila segue e nenhum dono é disparado' @{ Code = $r.Code; Out = "R1=$(if ($r1.Out -match 'Arquiteto em instância NOVA') { 'arq' })`nR2=$(if ($r2.Out -match 'Arquiteto em instância NOVA') { 'arq' })`n" + $r.Out + "`n" + $sbG73 } 0 @('R1=arq', 'R2=arq', 'o mesmo bloqueio voltou depois de ir 2 vezes ao dono', 'T-041 🔴 bloqueada: o mesmo bloqueio depois da resposta do dono · a fila segue', 'causa repeated', '^(?![\s\S]*Decida o 🔺 GAP)')
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $pG73)
+Check 'v3.73.0: depois do 🔴 repeated, o start recusa a Task (exit 2)' $r 2 @('está em 🔴', 'a fila segue')
+
+# A mesma reprovação do done que já foi 2 vezes ao Arquiteto → sobe (🔴 repeated), sem um 3º Arquiteto.
+$pR73 = Join-Path $tmp 'v3730-repro'; New-Project $pR73
+Remove-Item -LiteralPath (Join-Path $pR73 '.team-project/sprints/1/evidence/T-041.md') -Force
+Edit-File (Join-Path $pR73 '.team-project/sprints/1/sprint-backlog.md') "| $($e.qa) T-041 |" "| $($e.build) T-041 |"
+Edit-File (Join-Path $pR73 '.team-project/sprints/1/burndown.md') "| T-041 | $($e.build) → $($e.qa) | 2026-09-03 15:00 | QA |" ''
+Remove-Line (Join-Path $pR73 '.team-project/sprints/1/burndown.md') "| 2 | 2026-09-03 15:00 | T-041 $($e.build) → $($e.qa) | 2 | 2 |"
+Put $pR73 '.team-project/guards.json' '{ "verify": { "suite": "echo ok" } }'
+Put $pR73 'src/a.ts' "export const a = 1`n"
+$ErrorActionPreference = 'Continue'; & git -C $pR73 init -q 2>$null; Put $pR73 '.gitignore' ".team-project/`n"; & git -C $pR73 add -A 2>$null; & git -C $pR73 -c user.email=t@t -c user.name=t commit -qm i 2>$null; $ErrorActionPreference = 'Stop'
+$plR73 = Join-Path $pR73 '.team-project/sprints/1/plan/T-041-export.md'
+[System.IO.File]::WriteAllText($plR73, [System.IO.File]::ReadAllText($plR73, $utf8).Replace("## 3. Ambiente", "**Verificação:** comando — ``npm test```n**Aceite:** não roda — sem alvo neste projeto`n**Documentos vivos:** ``docs/api.md```n`n## 3. Ambiente"), $utf8)
+$tR73 = (& powershell -NoProfile -Command ". '$(Join-Path $checks 'lib.ps1')'; Get-WorkTree '$pR73'" | Out-String).Trim()
+Put $pR73 '.team-project/verify/1/T-041/result.json' (@{ task = 'T-041'; full = @{ at = '2026-12-10 10:00:00'; tree = $tR73; commands = @(@{ key = 'suite'; command = 'echo ok'; exit = 1; environment = $null }) } } | ConvertTo-Json -Depth 5)
+Put $pR73 '.team-project/sprints/1/delivery/T-041.md' "## Entrega — T-041`n`nrodei a suíte`n"
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'ok', '-Root', $pR73)
+$blR73 = Join-Path $pR73 '.team-project/sprints/1/handoff/T-041-bloqueio.json'
+$ledR73 = [System.IO.File]::ReadAllText($blR73, $utf8) | ConvertFrom-Json
+Check 'v3.73.0: a 1ª reprovação (suíte vermelha) vai ao dev e grava o passo dev/fail no registro' @{ Code = $r.Code; Out = $r.Out + "`nTO=$($ledR73.steps[0].to)/$($ledR73.steps[0].kind)" } 0 @('run\.ps1 start -Task T-041', 'TO=dev/fail')
+$sR73 = [string]$ledR73.steps[0].sig
+[System.IO.File]::WriteAllText($blR73, (@{ task = 'T-041'; sonnet = 0; steps = @(@{ at = '2026-12-10 11:00:00'; sig = $sR73; tree = 'outra1'; to = 'architect'; kind = 'repeat' }, @{ at = '2026-12-10 12:00:00'; sig = $sR73; tree = 'outra2'; to = 'architect'; kind = 'repeat' }) } | ConvertTo-Json -Depth 4 -Compress), $utf8)
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'ok', '-Root', $pR73)
+Check 'v3.73.0: a mesma reprovação depois de 2 idas ao Arquiteto → 🔴 repeated, sem 3º Arquiteto nem dev' $r 0 @('o mesmo bloqueio voltou depois de ir 2 vezes ao dono \(Arquiteto', 'T-041 🔴 bloqueada: o mesmo bloqueio depois da resposta do dono · a fila segue', '^(?![\s\S]*team:architect)', '^(?![\s\S]*team:developer)')
+
+# A régua julga só as linhas da Task (git blame): a função antiga intocada não reprova; a nova vale pelo limite cheio; a antiga
+# tocada, sem teto na régua (baseline sem maxFnLoc, como o do garden), vira aviso.
+$pQ73 = Join-Path $tmp 'v3730-regua'
+Put $pQ73 'm.json' '{"limits":{"fileLoc":900,"fanOut":10,"complexity":10,"functionLoc":50,"params":5,"cloneLines":20,"cloneTokens":100},"files":[{"path":"x.ts","loc":200,"module":"a","layer":"dominio","functions":[{"name":"velha","line":1,"complexity":2,"loc":60,"params":1},{"name":"nova","line":70,"complexity":2,"loc":60,"params":1},{"name":"tocada","line":140,"complexity":2,"loc":60,"params":1}]}],"edges":[],"clones":[],"modules":{"map":[{"name":"a"}],"source":"03"},"sources":{"edges":"scan","functions":"tool","clones":"tool"},"layers":{"dominio":[""]},"duplication":{"pct":0}}'
+Put $pQ73 'b-sem.json' '{"schema":1,"sprint":"8","files":{"x.ts":{"loc":200}},"modules":{},"project":{"cycles":[],"clonePairs":[],"layerEdges":[]},"exceptions":[]}'
+Put $pQ73 'b-com.json' '{"schema":1,"sprint":"8","files":{"x.ts":{"loc":200,"maxFnLoc":60}},"modules":{},"project":{"cycles":[],"clonePairs":[],"layerEdges":[]},"exceptions":[],"sources":{"functions":"tool","edges":"scan","clones":"tool"}}'
+$qp73 = Join-Path $tmp 'v3730-rows.ps1'
+[System.IO.File]::WriteAllText($qp73, @'
+param([string]$Checks, [string]$MPath, [string]$BPath, [string]$Lines)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $Checks 'lib.ps1'); . (Join-Path $Checks 'quality-lib.ps1')
+$mo = Get-Content -Raw -Encoding UTF8 $MPath | ConvertFrom-Json
+$bo = Get-Content -Raw -Encoding UTF8 $BPath | ConvertFrom-Json
+$set = New-Object 'System.Collections.Generic.HashSet[int]'; foreach ($i in @($Lines -split ',' | Where-Object { $_ })) { [void]$set.Add([int]$i) }
+$r = Get-QmRows $mo $bo @('x.ts') @{ Mode = 'reprova'; Why = 't' } @{ architecture = $false; metrics = $false; duplication = $false } @{ 'x.ts' = $set }
+foreach ($x in $r.Rows) { if ($x.regra -eq 'Q6') { "Q6=$($x.resultado) :: $($x.linha)" } }
+'@, (New-Object System.Text.UTF8Encoding($true)))
+$oQ73a = & powershell -NoProfile -ExecutionPolicy Bypass -File $qp73 -Checks $checks -MPath (Join-Path $pQ73 'm.json') -BPath (Join-Path $pQ73 'b-sem.json') -Lines '70,71,72,150' 2>&1 | Out-String
+Check 'v3.73.0 régua: a função nova acima do limite reprova; a antiga intocada não; a antiga tocada sem teto na régua vira aviso' @{ Code = 0; Out = $oQ73a } 0 @('(?m)^Q6=falhou :: 1: x\.ts:70 nova \(60 linhas\)', '(?m)^Q6=aviso :: 1: x\.ts:140 tocada \(60 linhas\)[^\r\n]*a régua não mediu funções', '^(?![\s\S]*x\.ts:1 velha)')
+$oQ73b = & powershell -NoProfile -ExecutionPolicy Bypass -File $qp73 -Checks $checks -MPath (Join-Path $pQ73 'm.json') -BPath (Join-Path $pQ73 'b-com.json') -Lines '150' 2>&1 | Out-String
+Check 'v3.73.0 régua: só a antiga tocada, dentro do teto da régua → ok, e a linha conta as antigas fora do que a Task mudou' @{ Code = 0; Out = $oQ73b } 0 @('(?m)^Q6=ok :: 3 função\(ões\) medidas por tool · 2 antiga\(s\) acima do limite fora do que a Task mudou', '^(?![\s\S]*Q6=aviso)', '^(?![\s\S]*Q6=falhou)')
+# As linhas da Task pelo git blame: commit "T-041: …", o que ainda não tem commit (salvo arquivo alheio) e o arquivo fora do git.
+$pB73 = Join-Path $tmp 'v3730-blame'
+$ErrorActionPreference = 'Continue'
+& git init -q $pB73 2>$null
+Put $pB73 'a.ts' "l1`nl2`nl3`n"; & git -C $pB73 add -A 2>$null; & git -C $pB73 -c user.email=t@t -c user.name=t commit -qm 'init' 2>$null
+[System.IO.File]::AppendAllText((Join-Path $pB73 'a.ts'), "l4`nl5`n"); & git -C $pB73 -c user.email=t@t -c user.name=t commit -qam 'T-041: soma' 2>$null
+[System.IO.File]::AppendAllText((Join-Path $pB73 'a.ts'), "l6`n"); & git -C $pB73 -c user.email=t@t -c user.name=t commit -qam 'T-041a: outra' 2>$null
+[System.IO.File]::AppendAllText((Join-Path $pB73 'a.ts'), "l7`n")
+Put $pB73 'c.ts' "n1`nn2`n"
+$ErrorActionPreference = 'Stop'
+$oB73 = & $lib63 ". '$(Join-Path $checks 'quality-lib.ps1')'; . '$(Join-Path $checks 'quality-phases.ps1')'; `$o = Get-QmTaskLines '$pB73' 'T-041' @('a.ts', 'c.ts'); 'A=' + ((@(`$o['a.ts']) | Sort-Object) -join ','); 'C=' + ((@(`$o['c.ts']) | Sort-Object) -join ','); `$f = Get-QmTaskLines '$pB73' 'T-041' @('a.ts') @('a.ts'); 'F=' + ((@(`$f['a.ts']) | Sort-Object) -join ',')"
+Check 'v3.73.0 régua: as linhas da Task são as do commit dela (não as da T-041a), as sem commit e as do arquivo novo; no arquivo alheio, o sem commit não conta' @{ Code = 0; Out = $oB73 } 0 @('(?m)^A=4,5,7\s*$', '(?m)^C=1,2\s*$', '(?m)^F=4,5\s*$')
+$oS73 = & $lib63 ". '$(Join-Path $checks 'quality-lib.ps1')'; `$m = Get-Content -Raw -Encoding UTF8 '$(Join-Path $pQ73 'm.json')' | ConvertFrom-Json; `$b = New-QmBaseline `$m `$null '9' 0 'qa'; 'S=' + `$b.sources.functions + '/' + `$b.sources.edges; 'M1=' + (Test-QmBaselineMeasured (Get-Content -Raw -Encoding UTF8 '$(Join-Path $pQ73 'b-sem.json')' | ConvertFrom-Json) 'functions'); 'M2=' + (Test-QmBaselineMeasured (Get-Content -Raw -Encoding UTF8 '$(Join-Path $pQ73 'b-com.json')' | ConvertFrom-Json) 'functions')"
+Check 'v3.73.0 régua: o baseline grava o que a medida trouxe (sources); o antigo sem maxFnLoc conta como sem medida de funções' @{ Code = 0; Out = $oS73 } 0 @('S=tool/scan', 'M1=False', 'M2=True')
+
+# A recusa do impasse raise durante o sprint run diz o comando que leva a decisão (antes a sessão pausou sem saber).
+$pI73 = Join-Path $tmp 'v3730-raise'; New-Project $pI73
+Put $pI73 '.team-project/.active-run' '{ "trilha": "sprint", "id": "1", "desde": "2026-12-10 10:00" }'
+$r = Invoke-Check 'impasse.ps1' @('raise', '-Type', 'strategic', '-Part', 'PROJETO', '-Subject', 'banco', '-Origin', 'arc', '-Consulted', 'none', '-Text', 'trocar o banco?', '-Detail', 'trocar o SQLite', '-Root', $pI73)
+Check 'v3.73.0: impasse raise durante o sprint run — recusado, com o mark.ps1 -Cause outside que leva a decisão e a fila seguindo' @{ Code = $(if ($r.Code -ne 0) { 0 } else { 1 }); Out = $r.Out } 0 @('mark\.ps1 -Task <ID> -To blocked', '-Cause outside', 'a fila segue', 'impasse\.ps1 ladder')
 
 # ---- v3.66.1: a suíte do plugin mais rápida e que sobrevive à sessão (run-all-tests.ps1, suite-blocks.ps1) ----
 # Um repositório falso (develop + branch) com scripts, hooks, um documento e duas suítes falsas — uma de conferências, uma de

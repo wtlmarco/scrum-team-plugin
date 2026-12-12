@@ -94,6 +94,7 @@ Sem `-Cause`, o `mark.ps1` só aceita os motivos com etiqueta do próprio script
 | `design` | `technical` | decisão técnica que o plano não cobre |
 | `requirement` | `product-gap` | regra de produto que muda o que o usuário vê |
 | `outside` | `blocked` | fora da Task: teste vermelho de outra parte, premissa, ordem da fila |
+| `repeated` | `blocked` | o mesmo bloqueio voltou depois da resposta do dono: o time não o resolve sozinho |
 | `starting-state` | `starting-state` | o estado de partida do app no aparelho |
 | `target-configuration` | `target-configuration` | a configuração do aparelho de teste ou do build de debug |
 
@@ -199,7 +200,8 @@ Os casos medidos nos projetos piloto, que até a v3.65 viviam na tabela "a decis
 | `routine` | cenário que só se prova por teste de código | o roteiro | o QA declara `# teste: SC-… — <por quê>` no `.scn`; o `run.ps1 next` marca `(teste)` na coluna Cenários e a linha no run-log (v3.67.4), sem formulário |
 | `technical` | massa de dados (`seed`) ou id de teste que os cenários pedem e nenhuma Task do sprint cria; o QA voltou duas vezes sem escrever nem declarar os mesmos cenários (v3.67.4) | Arquiteto | `impasse.ps1 raise -Type technical` (o `next` imprime o comando): ele põe no plano ou na ficha a Task que cria o script da massa ou o id, e o QA declara `# aguarda <T-ID>`; ou decide a prova por teste (`# teste:`). A declaração da massa em `guards.json` → `targets.<alvo>.seeds` é da sessão quando a Task fecha |
 | `technical` | nome de teste (id) que falta na tela | Arquiteto | 🔺 GAP: ele estende o plano ou o contrato de ids |
-| `blocked` | teste vermelho fora da Task, premissa da sessão, em que commit entra uma correção, ordem da fila | par PO + Arquiteto (degrau 1) | `mark.ps1 -To blocked -Reason "<motivo>" -Cause outside`; a fila segue nas independentes |
+| `blocked` | teste vermelho fora da Task, premissa da sessão, em que commit entra uma correção, ordem da fila; o dono que recebeu o 🔺 GAP conclui que a decisão não é do time (v3.73.0) | par PO + Arquiteto (degrau 1) | `mark.ps1 -To blocked -Reason "<motivo>" -Cause outside`; a fila segue nas independentes |
+| `blocked` | o mesmo bloqueio (as linhas do close que reprovam, e a causa do 🔺 GAP) volta depois que um dono o recebeu (v3.73.0) | par PO + Arquiteto (degrau 1) | o `run.ps1 done` marca a Task 🔴 com `-Cause repeated`, sem outro dev nem outro dono igual; a fila segue, e o portão a leva ao degrau 1 |
 | `technical` | dois planos para a mesma Task, ajuste de lint previsto no plano | Arquiteto / o próprio plano | comparar e seguir; avisar em uma linha |
 | `routine` | "sigo?", "tento de novo?", "retomo o sprint?" | o roteiro | `run.ps1 next` (ou, em outro comando, dizer em uma linha como retomar) |
 | `routine` | estado de um processo, de um arquivo, de um log | quem pergunta | ler; nunca pedir ao stakeholder que rode um comando de leitura |

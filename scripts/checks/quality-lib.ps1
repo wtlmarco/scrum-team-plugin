@@ -514,7 +514,22 @@ function Get-QmList($Items, [int]$Max = 5) { $a = @($Items); $s = (@($a | Select
 
 # As linhas Q1, Q6, Q8 e Q25–Q29 a partir da medida. $Files limita ao pedaço (Task, correção); $Have diz quais regras já têm
 # comando próprio em guards.json → quality (architecture, metrics, duplication) — a linha da medida só soma a elas.
-function Get-QmRows($M, $Base, [string[]]$Files, $Enf, $Have) {
+# v3.73.0: a régua mediu esta dimensão? O baseline novo grava "sources" (o que a medida trouxe); no antigo, sem o campo,
+# "mediu funções" é algum arquivo com maxFnLoc — a régua do garden (S8) tem 176 arquivos e nenhum, e reprovava toda função
+# antiga acima do limite como se fosse nova.
+function Test-QmBaselineMeasured($Base, [string]$Kind) {
+    if (-not $Base) { return $false }
+    $src = Get-QmProp $Base 'sources'
+    if ($src) { return [bool](Get-QmProp $src $Kind) }
+    if ($Kind -eq 'functions') { foreach ($k in (Get-QmNames (Get-QmProp $Base 'files'))) { $bf = Get-QmProp (Get-QmProp $Base 'files') $k; if ($bf -and $bf.PSObject.Properties['maxFnLoc']) { return $true } } }
+    return $false
+}
+
+# $Own (v3.73.0, Get-QmTaskLines): arquivo → as linhas da Task. Com ele, a Q6 julga função por função: sem linha da Task,
+# antiga e fora do que ela mudou (não reprova); com a primeira linha da Task, nova (limite cheio); antiga que ela tocou, o
+# teto da régua — e, se a régua não mediu funções, aviso com a ordem de regravá-la. $Files já vem só com os arquivos em
+# que a Task tem linha (Q25 e as regras por módulo).
+function Get-QmRows($M, $Base, [string[]]$Files, $Enf, $Have, $Own = $null) {
     $lim = $M.limits; $an = Get-QmAnalysis $M
     $sel = @{}; foreach ($f in @($Files | Where-Object { $_ })) { $sel[((([string]$f) -replace '\\', '/').Trim() -replace '^\./', '')] = $true }
     $scoped = $sel.Count -gt 0
@@ -606,21 +621,41 @@ function Get-QmRows($M, $Base, [string[]]$Files, $Enf, $Have) {
     # Q6 — funções (soma à ferramenta de métricas, quando ela existe)
     $q6m = [bool]$src.functions
     if ($q6m -or -not $Have.metrics) {
-        $bad = @(); $nf = 0; $nx = 0
+        $bad = @(); $nf = 0; $nx = 0; $untouched = 0; $noRuler = @()
+        $fnRuler = Test-QmBaselineMeasured $Base 'functions'
         foreach ($f in $mf) {
             $bf = Get-QmProp $bFiles ([string]$f.path)
             $ek = "Q6|$($f.path)"   # v3.70.4: a exceção do arquivo (o sprint 0 grava a maior complexidade dele)
+            # atribuição direta: o "if" como expressão desembrulharia o HashSet (com uma linha só, viraria um número)
+            $ol = $null; if ($Own -and $Own.ContainsKey([string]$f.path)) { $ol = $Own[[string]$f.path] }
             foreach ($fn in (QmArr $f.functions)) {
                 $nf++
                 $cx = if ($null -ne $fn.complexity) { [int]$fn.complexity } else { 0 }; $fl = if ($null -ne $fn.loc) { [int]$fn.loc } else { 0 }; $pa = if ($null -ne $fn.params) { [int]$fn.params } else { 0 }
                 $capC = [double]$lim.complexity; $capL = [double]$lim.functionLoc; $capP = [double]$lim.params
-                if ($bf) { if ($null -ne $bf.maxComplexity) { $capC = [Math]::Max($capC, [double]$bf.maxComplexity) }; if ($null -ne $bf.maxFnLoc) { $capL = [Math]::Max($capL, [double]$bf.maxFnLoc) }; if ($null -ne $bf.maxParams) { $capP = [Math]::Max($capP, [double]$bf.maxParams) } }
-                if ($cx -gt $capC -and $exc.ContainsKey($ek) -and $cx -le $exc[$ek]) { $nx++; $capC = $exc[$ek] }
+                $over = ($cx -gt $capC) -or ($fl -gt $capL) -or ($pa -gt $capP)
+                $isNew = $false
+                if ($Own) {
+                    # A faixa da função: da linha dela até linha + linhas − 1 (sem a contagem, só a linha da assinatura).
+                    $a = [int]$fn.line; $z = if ($fl -gt 0) { $a + $fl - 1 } else { $a }
+                    $hit = $false; if ($ol) { for ($i = $a; $i -le $z; $i++) { if ($ol.Contains($i)) { $hit = $true; break } } }
+                    if (-not $hit) { if ($over) { $untouched++ }; continue }
+                    $isNew = $ol.Contains($a)
+                }
+                if (-not $isNew) {
+                    if ($bf) { if ($null -ne $bf.maxComplexity) { $capC = [Math]::Max($capC, [double]$bf.maxComplexity) }; if ($null -ne $bf.maxFnLoc) { $capL = [Math]::Max($capL, [double]$bf.maxFnLoc) }; if ($null -ne $bf.maxParams) { $capP = [Math]::Max($capP, [double]$bf.maxParams) } }
+                    if ($cx -gt $capC -and $exc.ContainsKey($ek) -and $cx -le $exc[$ek]) { $nx++; $capC = $exc[$ek] }
+                }
                 $why = @(); if ($cx -gt $capC) { $why += "complexidade $cx" }; if ($fl -gt $capL) { $why += "$fl linhas" }; if ($pa -gt $capP) { $why += "$pa parâmetros" }
-                if ($why.Count) { $bad += "$($f.path):$($fn.line) $($fn.name) ($($why -join ', '))" }
+                if (-not $why.Count) { continue }
+                $item = "$($f.path):$($fn.line) $($fn.name) ($($why -join ', '))"
+                # Antiga que a Task tocou, sem teto porque a régua não mediu funções: não se sabe se ela cresceu — aviso.
+                if ($Own -and -not $isNew -and $Base -and -not $fnRuler) { $noRuler += $item; continue }
+                $bad += $item
             }
         }
-        & $emit 'Q6' "funções: complexidade ≤ $($lim.complexity), ≤ $($lim.functionLoc) linhas, ≤ $($lim.params) parâmetros (§4.4)" $q6m 'sem ferramenta de métricas (quality.metrics) nem funções em quality.measure (V13)' 'V13' $bad ("$nf função(ões) medidas por $($src.functions)" + (& $byExc $nx))
+        $q6ok = "$nf função(ões) medidas por $($src.functions)" + (& $byExc $nx) + $(if ($untouched) { " · $untouched antiga(s) acima do limite fora do que a Task mudou (o portão do sprint as mede)" } else { '' })
+        & $emit 'Q6' "funções: complexidade ≤ $($lim.complexity), ≤ $($lim.functionLoc) linhas, ≤ $($lim.params) parâmetros (§4.4)" $q6m 'sem ferramenta de métricas (quality.metrics) nem funções em quality.measure (V13)' 'V13' $bad $q6ok
+        if ($noRuler.Count) { [void]$rows.Add((New-QmRow 'Q6' 'funções antigas tocadas, sem teto na régua' 'aviso' ("$($noRuler.Count): " + (Get-QmList $noRuler) + ' — a régua não mediu funções (baseline.json sem a medida delas): não se sabe se cresceram. Regrave a régua com a medida de hoje (quality.ps1 -Baseline, no portão)'))) }
     }
 
     # Q8 — duplicação do projeto (soma ao detector, quando ele existe)
@@ -671,6 +706,8 @@ function New-QmBaseline($M, $Old, [string]$Sprint, $EnforceFrom, [string]$By) {
         })
     return [ordered]@{
         schema = 1; at = (Get-QmNow); tree = [string]$M.tree; sprint = $Sprint; enforceFrom = $EnforceFrom; by = $By
+        # v3.73.0: o que a medida trouxe — a régua que não mediu uma dimensão não a julga (Test-QmBaselineMeasured)
+        sources = [ordered]@{ functions = [string](Get-QmProp $M.sources 'functions'); edges = [string](Get-QmProp $M.sources 'edges'); clones = [string](Get-QmProp $M.sources 'clones') }
         files = $files; modules = $mods
         project = [ordered]@{ duplicationPct = $M.duplication.pct; cycles = @($an.Cycles); clonePairs = @($an.ClonesOver | ForEach-Object { $_.Key }); layerEdges = @($an.LayerEdges) }
         exceptions = $exc

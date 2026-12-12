@@ -1178,12 +1178,20 @@ try {
             $baseAt = [string](Get-QmProp (Read-QmBaseline $Root) 'at')
             $scopeQ = if ($planFile -and (Test-Path -LiteralPath $planFile -PathType Leaf)) { @(Get-PlanScope (Read-Text $planFile)) } else { @() }
             $prodKey = (@($scopeQ | ForEach-Object { ConvertTo-QmPath $_ } | Where-Object { Test-QmProdCode $Root $_ } | Sort-Object -Unique) -join '|')
-            # mesma árvore, mesma régua e a mesma lista de produção do plano: a medida vale
-            if ($qjOld -and [string]$qjOld.tree -eq $tree -and -not $qjOld.error -and [string]$qjOld.base -eq $baseAt -and ((@($qjOld.files) | Sort-Object -Unique) -join '|') -eq $prodKey) { $qm = $qjOld; $qmLines += "qualidade: medida de $($qm.at) reaproveitada (mesma árvore)" }
-            else { $qm = Invoke-QmTaskMeasure $Root $dir $scopeQ $tree $script:timeoutMinutes $verify.env }
+            # mesma árvore, mesma régua e a mesma lista de produção do plano: a medida vale. v3.73.0: a medida de antes dela
+            # (sem "owned") julgava o arquivo inteiro — não se reaproveita.
+            if ($qjOld -and [string]$qjOld.tree -eq $tree -and -not $qjOld.error -and [string]$qjOld.base -eq $baseAt -and ((@($qjOld.files) | Sort-Object -Unique) -join '|') -eq $prodKey -and $qjOld.PSObject.Properties['owned']) { $qm = $qjOld; $qmLines += "qualidade: medida de $($qm.at) reaproveitada (mesma árvore)" }
+            else {
+                # v3.73.0: só as linhas da Task (git blame) — o alheio que segue igual desde o início dela não é dela.
+                $sQ = if ($planFile) { Split-Path (Split-Path $planFile) } else { '' }
+                $alienQ = if ($sQ -and (Test-Path -LiteralPath (Join-Path $sQ 'handoff'))) { @(Get-ForeignUnchanged $Root $sQ $Task) } else { @() }
+                $qm = Invoke-QmTaskMeasure $Root $dir $scopeQ $tree $script:timeoutMinutes $verify.env $Task $alienQ
+            }
             if (-not $qm.applies) { $qmLines += "qualidade: n-a — $($qm.why)" }
             else {
-                $qmLines += "qualidade ($(@($qm.files).Count) arquivo(s) de produção da Task, régua: $($qm.enforcement)): " + $(if (@($qm.violations).Count) { "$(@($qm.violations).Count) violação(ões) — o close não fecha (R7-qualidade): corrija dentro do plano; mudança de desenho é 🔺 GAP; afrouxar limite ou mexer na régua nunca é do dev" } else { 'nenhuma violação no diff' })
+                $ownN = -1; $ow = $qm.owned   # a medida nova é um [ordered]; a reaproveitada vem do JSON
+                if ($ow -is [System.Collections.IDictionary]) { $ownN = @($ow.Values | Where-Object { [int]$_ -gt 0 }).Count } elseif ($ow) { $ownN = @($ow.PSObject.Properties | Where-Object { [int]$_.Value -gt 0 }).Count }
+                $qmLines += "qualidade ($(if ($ownN -ge 0) { "$ownN de $(@($qm.files).Count) arquivo(s) de produção do plano com linha da Task (git blame)" } else { "$(@($qm.files).Count) arquivo(s) de produção da Task" }), régua: $($qm.enforcement)): " + $(if (@($qm.violations).Count) { "$(@($qm.violations).Count) violação(ões) — o close não fecha (R7-qualidade): corrija dentro do plano; mudança de desenho é 🔺 GAP; afrouxar limite ou mexer na régua nunca é do dev" } else { 'nenhuma violação no diff' })
                 foreach ($v in @($qm.violations | Select-Object -First 8)) { $qmLines += "  $v" }
                 foreach ($w in @($qm.warnings | Select-Object -First 4)) { $qmLines += "  aviso $w" }
                 if (@($qm.unmeasured).Count) { $qmLines += "  sem medida: $(@($qm.unmeasured) -join ', ') — fica com o portão do sprint (standards/quality-measure.md §5)" }
