@@ -588,6 +588,15 @@ $cases = @(
     @{ Name = 'G17 models.json ilegível: falha aberta'; Script = 'pre-tool.ps1'; Expect = 0
        Setup = { Set-Content -LiteralPath (Join-Path $proj '.team-project/models.json') '{ nao-e-json' -Encoding UTF8 }
        Payload = @{ tool_name = 'Agent'; tool_input = @{ subagent_type = 'team:developer'; model = 'opus'; prompt = 'x' } } },
+    # v3.71.0 (M2): o executor de Task é chave do models.json; o agente é haiku.
+    @{ Name = 'v3.71.0 M2: G17 nega o task-runner sem model quando models.json pede sonnet (agente é haiku)'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = "o modelo de 'task-runner' é 'sonnet'"
+       Setup = { Set-Content -LiteralPath (Join-Path $proj '.team-project/models.json') '{ "task-runner": "sonnet" }' -Encoding UTF8 }
+       Payload = @{ tool_name = 'Agent'; tool_input = @{ subagent_type = 'team:task-runner'; prompt = 'Conduza a T-041 até fechar ou parar' } } },
+    @{ Name = 'v3.71.0 M2: G17 libera o task-runner com o model do models.json'; Script = 'pre-tool.ps1'; Expect = 0
+       Payload = @{ tool_name = 'Agent'; tool_input = @{ subagent_type = 'team:task-runner'; model = 'sonnet'; prompt = 'Conduza a T-041 até fechar ou parar' } } },
+    @{ Name = 'v3.71.0 M2: G17 cala para o task-runner sem a chave'; Script = 'pre-tool.ps1'; Expect = 0
+       Setup = { Set-Content -LiteralPath (Join-Path $proj '.team-project/models.json') '{ "developer": "opus" }' -Encoding UTF8 }
+       Payload = @{ tool_name = 'Agent'; tool_input = @{ subagent_type = 'team:task-runner'; model = 'sonnet'; prompt = 'Conduza a T-041 até fechar ou parar' } } },
     @{ Name = 'G17 desligada em guards.json'; Script = 'pre-tool.ps1'; Expect = 0
        Setup = { Set-Content -LiteralPath (Join-Path $proj '.team-project/models.json') '{ "developer": "sonnet" }' -Encoding UTF8
                  Set-Content -LiteralPath (Join-Path $proj '.team-project/guards.json') '{ "disabled": ["G17"] }' -Encoding UTF8 }

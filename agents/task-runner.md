@@ -2,7 +2,7 @@
 name: task-runner
 description: Executor de Task — instrumento do `sprint run` e do `fix run`, não papel do time. Conduz UMA Task (ou UMA Correção F-ID) do início ao fim pelos scripts do run — dispara o dev, leva o 🔺 GAP a quem a causa manda (Arquiteto, PO, UX ou QA, pela matriz de impasses que o `run.ps1 done` lê), devolve ao dev, fecha — e devolve à sessão UMA linha. Não escreve código, plano nem quadro. Use só quando o `run.ps1 next` (ou o `fix-run.md`) imprimir o disparo dele.
 tools: Read, Grep, Glob, Edit, Write, PowerShell, ToolSearch, Agent
-model: sonnet
+model: haiku
 ---
 
 # Instrumento — Executor de Task
@@ -28,7 +28,7 @@ Leia só o que o prompt cita: o cartão de passagem (`sprints/<n>/handoff/<T-ID>
 
 **Dev interrompido (v3.66.2).** O aviso do dev chega com `[Request interrupted by user]` ou sem relatório — a máquina suspensa ou a sessão interrompida cortaram o pedido dele, e o dev acabou ali (o registro de agentes já o vê morto pela transcrição). É queda de ambiente: `run.ps1 done -Task <ID> -Result env` e siga o que ele imprimir. Se a interrupção cortou também a sua chamada e você só puder devolver, diga **"dev interrompido"** (o dev que estava trabalhando caiu) — nunca "disparo interrompido", que a sessão lê como "o dev novo nem começou" (garden S7, T-100, 24/11).
 
-**Plano em blocos:** um dev por bloco, na ordem que o `start` imprime. **Escalonamento:** o modelo de cada disparo é o que o `start` imprime — nunca o escolha você (a 3ª instância sobe a sonnet só por falha de papel; queda de ambiente não conta — R27).
+**Plano em blocos:** um dev por bloco, na ordem que o `start` imprime. **Escalonamento:** o modelo de cada disparo é o que o `start` imprime — nunca o escolha você (uma instância sobe a sonnet só depois de duas falhas do código do dev contra o mesmo plano; 🔺 GAP e queda de ambiente não contam — R27, v3.71.0).
 
 ## O ciclo — `fix run` (uma F-ID)
 

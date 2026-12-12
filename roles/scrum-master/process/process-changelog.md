@@ -1,4 +1,4 @@
-﻿# Changelog do Processo
+# Changelog do Processo
 
 > **DOCUMENTO VIVO** · **Dono:** SM · Alimentado por `/review`
 > Modelo da entrada: [`../templates/process-change.md`](../templates/process-change.md)
@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.68`](process-changelog-archive.md) | O comando tratado pelo que ele faz: o prazo anda com a suíte que anda, o teto duro é a última trava e cada falha de ambiente diz a causa (SM + Arquiteto + Dev + QA) — 05/12/2026 |
 | [`v3.67`](process-changelog-archive.md) | Uma entrada só para o que o stakeholder pede: o `/po analyze` grava a análise e cria as Histórias, a evolução vai direto ao sprint, a mudança estrutural passa pelo ② e o SDD muda na Task do SDD (SM + PO + Arquiteto + UX + QA) — 27/11/2026 |
 | [`v3.66`](process-changelog-archive.md) | A matriz de impasses: quem trava declara, a matriz diz quem resolve, e ao stakeholder só sobe o que é dele (SM + PO + Arquiteto + UX + QA) — 23/11/2026 |
 | [`v3.65`](process-changelog-archive.md) | Revisão geral: uma fonte por regra, o plano grande com precedência escrita e o normativo sem história (SM + Arquiteto + Dev) — 19/11/2026 |
@@ -106,6 +107,36 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 | [`v1.2`](process-changelog-archive.md) | Evolução do processo distribuída por papel — 02/09/2026 |
 | [`v1.1`](process-changelog-archive.md) | Comando de evolução do processo — 02/09/2026 · *(substituída pela v1.2)* |
 | [`v1.0`](process-changelog-archive.md) | Linha de base do time — 01–02/09/2026 |
+
+---
+
+## v3.71 — O modelo pelo trabalho: o dev sobe a sonnet só pela falha do código dele, e o executor de Task roda em haiku (SM) — 11/12/2026
+
+**Instrução:** (stakeholder, 11/12/2026) "vamos trabalhar no plano /melhorias/plano-consumo-medido.md"; decisões em formulário, todas pela recomendação: D7 congelamento liberado, D6 este plano antes do padrão de API, D1 o sonnet vale para uma instância, D2 o executor direto para haiku. Plano em `melhorias/plano-consumo-medido.md` (cinco entregas; esta é a Entrega 1: M1, M2 e M8).
+**Classificação:** regra (`sprint-run.md` passo 3 e §Modelo por papel; `working-rules.md` R27) · instrumento (`run.ps1` `Get-DevCounter`, `Save-DevCounter`, `Get-PlanSig`, `Reset-DevFail`, `start` e `done -Result gap`; `hooks/common.ps1` `$script:ModelRoles`; `scripts/metrics/transcript-metrics.js` `reads`, `ops` e `--until`) · comportamento de agente (`agents/task-runner.md`, `model: haiku`). Papéis movidos: 1 (SM; o executor de Task é instrumento).
+
+| Onde | O que muda |
+|---|---|
+| `run.ps1 done -Result gap` | O 🔺 GAP soma em `gap` no `handoff/<ID>.json` (vai ao relatório) e não em `fail`: não sobe o modelo do dev. |
+| `run.ps1` (falha do código) | Evidência reprovada no `done` e APP no diagnóstico do operator continuam em `fail`, agora com `planSig` (SHA-256 do plano na hora). |
+| `run.ps1 start` | Plano emendado desde a última falha zera o `fail` (run-log: "plano emendado: o escalonamento recomeça"). O sonnet vale para **uma** instância: depois do disparo, o `fail` zera (D1). A chave `developer` do `models.json` continua vencendo. |
+| `agents/task-runner.md` · `models.json` | O executor de Task passa a `haiku`. A chave `"task-runner"` entra no `models.json` (`"sonnet"` desfaz a troca sem versão nova), e a G17 confere. Não confundir com `"executor"`, o perfil Arquiteto executor. |
+| `sprint-run.md` · R27 · `how-to.md` | O texto do escalonamento e do modelo do executor seguem as duas mudanças. |
+| `transcript-metrics.js` | `reads` (custo de cada leitura no contexto), `ops` (custo por operação, `verify` do dev, `plan.ps1` por regra, `run.ps1` do executor, negações das guardas) e `--until`. |
+
+**Por quê:** no garden (S7–S9, US$ 259,6), o dev teve 64 GAPs e nenhum era de capacidade dele. Mesmo assim, 17 de 30 Tasks escalaram, com 52 instâncias em sonnet (US$ 25,75), e a T-120 ficou no sonnet com 13 "falhas" que eram GAP de plano. O executor fez trabalho mecânico em sonnet: 71 instâncias, US$ 21,8, saída média de 386 tokens por chamada. A sessão do run já orquestra em haiku.
+
+**Quem passa a ser cobrado de forma diferente:** o executor de Task roda em haiku e segue a linha que o script imprime, como antes. O dev só ganha o sonnet pela falha do próprio código.
+
+**Conflitos:** a R27 dizia "falha de papel (🔺 GAP, teste vermelho, evidência reprovada)". O GAP sai da lista, e a R27 foi reescrita junto.
+
+**Como saberemos que funcionou (no próximo sprint do garden, por Task fechada):** instâncias do dev em sonnet de 35 % para ≤ 10 %; US$ do executor por instância de 0,248 para ≤ 0,03 (mediana). Freios que não podem subir: GAPs do dev por Task (2,1), negações das guardas ao executor (G7 ×3, G8 ×3) e o `done` repetido (34 pares `done→done` em 182). Se um freio subir, `"task-runner": "sonnet"` no `models.json` do projeto desfaz a M2 antes da próxima entrega.
+
+**Projeto antigo:** nada a fazer. O `handoff/<ID>.json` sem `gap` nem `planSig` vale com 0 e vazio, e o `planSig` vazio nunca zera a conta.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'M1|M2|models\.ps1|G17|item 14|item 9'` → 242 casos · 0 falharam · `-Full` → 1562 casos · 0 falharam · FIM exit=0 (C3 ok: R17 bloco v3.71 com 4113 bytes, 3 entradas vivas) · `transcript-metrics.js cost|reads|ops` na janela da §2 (23/11 11:36 a 08/12 07:49) → US$ 259,6, Arquiteto US$ 145,4, executor US$ 21,8, 258 `verify` RODANDO, 13 leituras do template e 191 execuções do `plan.ps1` em 79 instâncias, iguais ao plano. As reprovadas dão **95**, não 46: são 97 com exit ≠ 0. O plano foi corrigido.
+
+**Pendente do stakeholder:** nada. `agents/task-runner.md` aplicado pela decisão D2.
 
 ---
 
@@ -260,39 +291,3 @@ Nada nesta entrega. As fases de plano, construção e `fix` (v3.69.1), o sprint 
 
 **Instrução:** (stakeholder, 06/12/2026) "verifique o que é correção no plugin para o time poder atuar nesse tipo de situação e não ter subido para mim", sobre o portão do sprint 8 do garden. **Classificação:** instrumento (`lib.ps1` `Test-TargetLockOwnerProcess`; `gate.ps1` alvo preso e app recusado) · regra (`sprint-run.md` §Portão, item 2).
 **Por quê:** duas perguntas falsas no mesmo portão. O accept que o Arquiteto rodou dentro do shell do agente não foi reconhecido como do plugin, e o aceite que passava cenários foi ao stakeholder como "teste preso". Encerrado à mão, ele não gravou resultado. O portão leu a recusa antiga (APK de antes da regeração) como "recusado depois do Arquiteto" e perguntou de novo. A rodada seguinte deu 64/64. Agora o dono com a hora de criação batendo e prova do accept (progress.json ou filho do plugin) é do plugin. O script do plugin parado no próprio projeto é encerrado pela sessão (até 2 vezes). O APK mais novo que a recusa é medido de novo pelo operator. No mesmo portão, o achado de ambiente da régua de qualidade ia ao reparo do alvo e ao aceite, em laço. Agora vai à medição contra a régua, e a régua mais nova que a medição a torna velha. **Projeto antigo:** nada a fazer. **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.69\.7|v3\.65\.1[02]' -Suites check` → 67 casos · 0 falharam.
----
-
-## v3.68 — O comando tratado pelo que ele faz: o prazo anda com a suíte que anda, o teto duro é a última trava e cada falha de ambiente diz a causa (SM + Arquiteto + Dev + QA) — 05/12/2026
-
-**Instrução:** (stakeholder, 04/12/2026) "verifique no projeto garden sprint 8 as tasks T-108 e T-122 que ambos falharam por problema de ambiente no docker, veja se não é um problema que o plugin poderia tratar"; depois, "não seria possível ter uma indicação do que foi o comando iniciado e sobre a sua função determinar se realmente precisa encerrá-lo além de medi-lo e tratá-lo devidamente como o comando precisa?" e "pode implementar como v3.68.0". Plano em `melhorias/plano-v3.68.0-comando-pelo-que-faz.md`.
-**Classificação:** instrumento (`lib.ps1` `Invoke-ProjectCommand`, perfil e histórico; `verify.ps1`; `run.ps1` rota da queda; `accept.ps1`; `plain.ps1`) · formato de documento (`command-history.jsonl`, `cause` e `limits` no `result.json`, `verify.profiles` no `guards.json`).
-
-### O caso
-No S8 do garden, a T-108, a T-111 e a T-122 pararam como "problema no ambiente de teste (emulador ou Docker)". O garden não usa Docker, e a T-108 nem usa emulador. A suíte do Karma andava sem falha (3363 de 3497, 2978 de 3388) quando o teto fixo de 40 min (`verify.timeoutMinutes`) a derrubou. A mensagem era a de processo travado. O run mandou reparar o alvo e abriu um dev novo, que rodou a mesma suíte até o mesmo teto, e na 2ª queda subiu ao stakeholder pedindo um "reparo fora do repositório". As suítes verdes do sprint já levavam 93–99% do teto desde 02/12, e o aviso dos 80% saía em toda Task sem que ninguém o lesse.
-
-### O que mudou
-| Documento | Seção | Mudança |
-|---|---|---|
-| `scripts/checks/lib.ps1` | `Get-CommandProfile` · `Invoke-ProjectCommand` | O perfil sai da chave: **contado** (`suite*`, `focused`, `accept-*`), **finito** (o resto) e **residente** (`watch`, fora deste laço). `verify.profiles.<chave>` troca `kind`, `pattern`, `stallMinutes`, `silenceMinutes` e `hardCapMinutes`. O `timeoutMinutes` vira o prazo de **partida**. Contado: depois de 5% do total, ou de 2 min de contagem, o prazo é a projeção pelo ritmo. Finito: no prazo, com bytes novos no log dentro da janela, ganha mais uma janela. Calado no prazo: o "não devolveu o controle" de sempre. Teto duro: o maior entre 3× o tempo esperado e 2× a partida; chegar nele andando é `cap`, com o fato no log (`TEMPO MÁXIMO:`) |
-| `scripts/checks/lib.ps1` | histórico | `.team-project/verify/command-history.jsonl`: uma linha por rodada, com hash de chave e comando, desfecho, tempo, contagem e segundos por teste, semeado pelos `result.json` na primeira leitura. Com 3 verdes, a partida sobe ao p90 × 1,5 quando passa do configurado. O ritmo 2× o histórico no comando calado vira a causa `slow` |
-| `scripts/checks/verify.ps1` | `Invoke-Logged` · aviso de 80% | `cap` → repete uma vez com o teto dobrado. Passou: vale, com o aviso de ajustar o prazo. Chegou de novo: exit 4 com causa `ceiling` e o caminho do Arquiteto. Cada comando grava `cause` e `limits`. O verde que estendeu o prazo avisa. O aviso dos 80% (v3.52.3) traz a tendência e não diz mais que passar do teto vira falha de ambiente |
-| `scripts/checks/run.ps1` | `done -Result env` | Sem queda do accept na árvore, a causa do verify decide: `ceiling` vai ao `/arc question` (prazo do projeto ou tamanho da suíte), sem reparo, sem dev novo e sem contar queda. Outra causa do verify segue como queda, mas sem `target.ps1 -Repair` e com a causa no texto e no run-log |
-| `scripts/checks/accept.ps1` | executor do projeto | Executor que chega ao teto duro andando diz isso. O prazo citado é o final, não o de partida |
-| `scripts/checks/plain.ps1` | `Get-PlainReason` | Cada causa tem a sua frase: a suíte que passou do tempo máximo, a máquina ocupada ou suspensa, o emulador ou aparelho, o Docker só com Docker, e "problema no ambiente de teste" por último. "emulador ou Docker" saiu |
-| `how-to.md` | verify | O prazo pelo que o comando faz, `verify.profiles`, o histórico e as causas |
-
-### Fora desta versão
-- CPU da árvore como sinal de vida e o encerramento por silêncio antes do prazo. Sem a CPU, um `ng build` calado por 2 min seria encerrado. O silêncio só decide no prazo, como antes.
-- A tendência de crescimento da suíte como dívida técnica no fechamento do sprint: por ora, só no aviso do verify.
-
-### Addendum v3.68.1 — o app se fecha pelo plugin, a permissão negada vai ao Arquiteto e a pergunta ao stakeholder já sai no formato (SM + Arquiteto + Dev) — 05/12/2026
-
-**Instrução:** (stakeholder, 05/12/2026) "pode corrigir na v3.68.1 com os pontos 2 e 4", sobre o relato do S8 do garden. **Classificação:** instrumento (`target.ps1` `-StopApp`/`-RestartApp`; `run.ps1` `done -Result env`; `lib.ps1` `Add-AskRoutePlain`, `Get-AskFormLine`, `Get-PermissionDeniedPattern`; `impasse-lib.ps1` `Add-RoutePending`; G14 e G3 no `pre-tool.ps1`) e processo (roteiro do dev; `impasse-matrix.md`, linha `technical` da permissão negada).
-**Por quê:** na T-115, a nota K-55 do Arquiteto mandava rodar `adb shell am force-stop`, o classificador de permissões negou e a Task parou como "ambiente": reparo do alvo e dev novo não mudam uma permissão. Agora o app se fecha e reabre pelo `target.ps1`, a G14 indica esse verbo, e a negação lida no relatório do dev vai ao `/arc question` sem contar queda e sem formulário. A pergunta ao stakeholder da pendência 234 teve 4 recusas da guarda e nenhum formulário. Agora a fala ao stakeholder do run grava a pendência na §7 e imprime o prefixo e o formato que a G3 confere, e a recusa da G3 traz o prefixo já gravado. **Fora desta versão:** não travar a revisão final por Task bloqueada por ambiente, que muda o processo e espera a decisão do stakeholder.
-
-### Addendum v3.68.2 — o impasse pela causa: cada Task parada vai ao dono da causa, e a pergunta ao stakeholder só sai depois do degrau certo (SM + Arquiteto + PO) — 05/12/2026
-
-**Instrução:** (stakeholder, 05/12/2026) "Esse tipo de falha não é tratada o impasse para saber para onde deveria ser encaminhado?", depois "precisa identificar outros furos que podem não passar no impasse" e "implemente e destrave o garden". Plano em `melhorias/plano-v3.68.2-impasse-pela-causa.md`. **Classificação:** processo (`impasse-matrix.md` §1c causas do bloqueio e §1d rota em espera; `sprint-run.md`, Bloqueio com `-Cause`) e instrumento (`mark.ps1 -Cause`; `gate.ps1` pela causa; `impasse.ps1 ladder`; `.ask-route` com `ready`/`waitsFor`; G24 no `pre-tool.ps1`; C3 no `release.ps1`).
-**Por quê:** no portão do S8 do garden, seis Tasks em 🔴 viraram uma pergunta de "ambiente" ao stakeholder, mas as causas eram do time (teto de tempo, passo do executor, falha do plugin já corrigida). A causa agora é campo do bloqueio e decide o dono. O que é do time vai ao dono e, sem solução, ao degrau 1; só a causa do stakeholder abre o formulário. A rota que espera o reparo, o degrau 1 ou o PO não passa pela G24. A trilha distingue "respondido" de "superado", a pendência da rota vence quando as Tasks saem de 🔴, e a Task parada numa versão anterior do plugin é retomada uma vez.
-
----

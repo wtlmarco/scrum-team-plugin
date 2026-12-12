@@ -13,6 +13,22 @@
 
 ---
 
+## v3.71.0 — 2026-12-11
+**Branch:** `feat/v3.71.0` a partir de `develop` (`ca4d88a`, com a v3.70.4) · **Origem:** medição dos sprints 7 a 9 do garden (US$ 259,6); plano `melhorias/plano-consumo-medido.md`, Entrega 1 (M1, M2 e M8), decisões D1, D2, D6 e D7 de 11/12 · **Processo:** sim, [`v3.71`](roles/scrum-master/process/process-changelog.md) · **Regra nova:** não. A R27 muda o que conta como falha de papel
+
+**O que muda:**
+- **M1 · o dev sobe pela falha dele** (`scripts/checks/run.ps1`): o `done -Result gap` passa a somar em `gap` no `handoff/<ID>.json`, e não em `fail`. A evidência reprovada e o APP no diagnóstico continuam em `fail` e gravam `planSig` (SHA-256 do plano). No `start`, o plano emendado desde a última falha zera a conta, com a linha "plano emendado: o escalonamento recomeça" no `run-log.md`. O sonnet vale para **uma** instância: o `fail` zera depois do disparo (D1). A chave `developer` do `models.json` continua vencendo.
+- **M2 · o executor de Task em haiku** (`agents/task-runner.md`, `hooks/common.ps1`, `deliverables/team-project/models.json`): `model: haiku`. A chave `"task-runner"` entra no `models.json`, o `models.ps1` a mostra, a linha de disparo do `run.ps1 next` a leva e a G17 confere. `"task-runner": "sonnet"` desfaz a troca sem versão nova.
+- **M8 · medição reproduzível** (`scripts/metrics/transcript-metrics.js`, `scripts/metrics/README.md`): os comandos `reads` (custo de cada leitura enquanto fica no contexto, por papel e por arquivo, com as leituras em partes) e `ops` (custo por operação e papel, o `verify` do dev por modo e resultado, o `plan.ps1` por regra, os subcomandos do `run.ps1` no executor e as negações das guardas), e a opção `--until`.
+
+**Documentos:** `roles/scrum-master/process/sprint-run.md` (passo 3, §Modelo por papel e lista do que é achado), `working-rules.md` R27, `agents/task-runner.md` (escalonamento), `how-to.md` (G17). O `process-changelog.md` arquiva a v3.68.
+
+**Medição de referência** (janela da §2 do plano, reproduzida com `cost`, `reads` e `ops`): os números batem com o plano, menos as reprovações do `plan.ps1`, que são 95 e não 46. O plano foi corrigido.
+
+**Como verificar:** `run-all-tests.ps1 -Only 'v3\.71\.0'` e, no garden, a §6 do plano no sprint seguinte: instâncias do dev em sonnet ≤ 10 %, US$ do executor por instância ≤ 0,03, e GAPs por Task e negações ao executor sem subir.
+
+**Projeto antigo:** nada a fazer. O `handoff/<ID>.json` antigo é lido sem erro, e o `models.json` sem a chave nova segue o agente (haiku).
+
 ## v3.70.4 — 2026-12-11
 **Branch:** `fix/v3.70.4` a partir de `develop` (`8e331aa`, com a v3.70.3) · **Origem:** relato do garden, sprint 9 (a T-141 parou no portão e o run repetiu a mesma ação até a pausa manual); plano `melhorias/plano-v3.70.4-regua-e-laco.md` · **Processo:** não (`PATCH`) · **Regra nova:** não. São correções da v3.69 (régua) e da v3.70.1 (laço)
 

@@ -1590,6 +1590,11 @@ $r = Invoke-Check 'models.ps1' @('-Check', '-Root', $p)
 Check 'models.ps1 -Check arquivo bom: exit 0' $r 0 @('models\.json ok: 3 papel')
 $r = Invoke-Check 'models.ps1' @('-Root', $p)
 Check 'models.ps1 tabela: efetivo e origem de cada papel' $r 0 @('\| developer \| sonnet \| models\.json', '\| architect \| opus \| models\.json', '\| operator \| haiku \| agents/operator\.md', '\| scrum-master \| sonnet \| agents/scrum-master\.md')
+Check 'v3.71.0 M2: models.ps1 lista o executor de Task, haiku pelo agente' $r 0 @('\| task-runner \| haiku \| agents/task-runner\.md')
+Put $p '.team-project/models.json' '{ "task-runner": "sonnet" }'
+$r = Invoke-Check 'models.ps1' @('-Role', 'task-runner', '-Root', $p)
+$dl = & powershell -NoProfile -Command ". '$(Join-Path $checks '..\..\hooks\common.ps1')'; Get-AgentDispatchText '$p' 'task-runner'"
+Check 'v3.71.0 M2: chave "task-runner" vale (models.ps1 -Role) e a linha de disparo do next a leva' @{ Code = $r.Code; Out = $r.Out + "`n" + ($dl -join "`n") } 0 @('(?m)^\s*sonnet\s*$', 'subagent_type "team:task-runner" · model "sonnet" \(models\.json\)')
 Put $p '.team-project/models.json' '{ "developer": "gpt-9", "cozinheiro": "opus", "scrum-master": "opus" }'
 $r = Invoke-Check 'models.ps1' @('-Check', '-Root', $p)
 Check 'models.ps1 -Check valor e papel inválidos: exit 1' $r 1 @('ignorado: developer: modelo ''gpt-9''', 'ignorado: papel desconhecido ''cozinheiro''', 'models\.json ok: 1 papel')
@@ -1827,9 +1832,35 @@ $null = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'gap', '-N
 $r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
 Check 'item 14: 1 queda de ambiente + 1 GAP — o dev segue sem escalar' @{ Code = $(if ($r.Code -eq 0 -and $r.Out -notmatch 'sonnet') { 0 } else { 1 }); Out = $r.Out } 0 @()
 $null = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'gap', '-Nature', 'desenho', '-Root', $p)
+$null = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'gap', '-Nature', 'desenho', '-Root', $p)
 $r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
-$hj = [System.IO.File]::ReadAllText((Join-Path $p '.team-project/sprints/1/handoff/T-041.json'), $utf8)
-Check 'item 14: 2 falhas de papel — a 3ª instância com sonnet, a queda de ambiente fora da conta' @{ Code = $r.Code; Out = $r.Out + "`n" + $hj } 0 @('model "sonnet" \(escalonamento: 2 instância\(s\) encerrada\(s\) por falha de papel; 1 queda\(s\) de ambiente não contam\)', '"starts":3,"fail":2,"env":1')
+$hjP = Join-Path $p '.team-project/sprints/1/handoff/T-041.json'
+$hj = [System.IO.File]::ReadAllText($hjP, $utf8)
+Check 'v3.71.0 M1: 3 GAPs seguidos — o start dispara sem sonnet; o GAP conta em "gap", não em "fail"' @{ Code = $(if ($r.Code -eq 0 -and $r.Out -notmatch 'sonnet') { 0 } else { 1 }); Out = $r.Out + "`n" + $hj } 0 @('"fail":0,"env":1,"stall":0,"gap":3')
+# Arquivo antigo (sem "gap" nem "planSig") com 2 falhas do código → sonnet, lido sem erro; depois do disparo, o fail zera (D1).
+[System.IO.File]::WriteAllText($hjP, '{"task":"T-041","blocks":{"-":{"starts":4,"fail":2,"env":1,"stall":0}}}', $utf8)
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
+$hj = [System.IO.File]::ReadAllText($hjP, $utf8)
+Check 'v3.71.0 M1: 2 falhas do código (arquivo antigo, sem planSig) — a instância seguinte com sonnet; o fail zera depois do disparo' @{ Code = $r.Code; Out = $r.Out + "`n" + $hj } 0 @('model "sonnet" \(escalonamento: 2 falha\(s\) do código do dev neste bloco; 1 queda\(s\) de ambiente não contam; vale para esta instância\)', '"starts":5,"fail":0')
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
+Check 'v3.71.0 M1 (D1): depois da instância em sonnet, o start seguinte volta sem sonnet' @{ Code = $(if ($r.Code -eq 0 -and $r.Out -notmatch 'sonnet') { 0 } else { 1 }); Out = $r.Out } 0 @()
+# 2 falhas contra um plano que mudou desde então → o escalonamento recomeça (run-log), sem sonnet.
+[System.IO.File]::WriteAllText($hjP, '{"task":"T-041","blocks":{"-":{"starts":6,"fail":2,"env":0,"stall":0,"gap":0,"planSig":"plano-de-antes"}}}', $utf8)
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
+$rlP = Join-Path $p '.team-project/sprints/1/run-log.md'
+$rl = if (Test-Path -LiteralPath $rlP) { [System.IO.File]::ReadAllText($rlP, $utf8) } else { '' }
+Check 'v3.71.0 M1: 2 falhas, plano emendado depois — o start dispara sem sonnet e o run-log diz que o escalonamento recomeça' @{ Code = $(if ($r.Code -eq 0 -and $r.Out -notmatch 'sonnet') { 0 } else { 1 }); Out = $r.Out + "`n" + $rl + "`n" + [System.IO.File]::ReadAllText($hjP, $utf8) } 0 @('plano emendado: o escalonamento recomeça', '"fail":0')
+# A falha gravada pelo script leva a assinatura do plano de agora: com o mesmo plano, 2 falhas sobem.
+$sig = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $p '.team-project/sprints/1/plan/T-041-export.md')).Hash.ToLowerInvariant()
+[System.IO.File]::WriteAllText($hjP, ('{"task":"T-041","blocks":{"-":{"starts":7,"fail":2,"env":0,"stall":0,"gap":0,"planSig":"' + $sig + '"}}}'), $utf8)
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
+Check 'v3.71.0 M1: 2 falhas com o mesmo plano — sonnet' $r 0 @('model "sonnet" \(escalonamento: 2 falha')
+# Chave developer no models.json vence o escalonamento.
+[System.IO.File]::WriteAllText($hjP, ('{"task":"T-041","blocks":{"-":{"starts":8,"fail":2,"env":0,"stall":0,"gap":0,"planSig":"' + $sig + '"}}}'), $utf8)
+Put $p '.team-project/models.json' '{ "developer": "haiku" }'
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
+Check 'v3.71.0 M1: models.json com "developer" — a chave vence, sem escalonamento' @{ Code = $(if ($r.Code -eq 0 -and $r.Out -notmatch 'escalonamento') { 0 } else { 1 }); Out = $r.Out } 0 @()
+Remove-Item -LiteralPath (Join-Path $p '.team-project/models.json') -Force
 
 # 12d. item 10: commit pela mensagem em arquivo (aspas, corte no espaço), stage só do escopo do plano.
 $p = Join-Path $tmp 'commit'; New-Project $p
