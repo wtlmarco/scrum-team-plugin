@@ -13,6 +13,21 @@
 
 ---
 
+## v3.72.1 — 2026-12-11
+**Branch:** `fix/v3.72.1` a partir de `develop` (`77a3d5b`, com a v3.72.0) · **Origem:** plano `melhorias/plano-api-design.md`, etapa 2 · **Processo:** não (`PATCH`) · **Regra nova:** não. É o mecanismo, por stack, das regras da v3.72.0
+
+**O que muda:**
+- **.NET** (`standards/stacks/dotnet/guide.md` §10): a tabela de versionamento vira o **mecanismo da borda HTTP** no ASP.NET Core, com remissão à API-2: `Asp.Versioning` com sunset, `OutputCache` com `ETag` e `If-Match` → 412, `RateLimiter` com limitador global e políticas nomeadas, CORS por política nomeada, `Microsoft.AspNetCore.OpenApi` gerando o arquivo na build (interface só fora de produção), o log de acesso pelo template da rota e os testes da Q32 (NetArchTest e reflexão) e da Q33 (`WebApplicationFactory`). `quality.md` ganha a §7 (V23 e Q30 a Q33) e as linhas Q32 e Q33 no resumo do que bloqueia o merge.
+- **Java, Python e Go** (`quality.md`): a V23 na Ficha e um bloco "Borda HTTP" com o gerador da OpenAPI (springdoc ou SmallRye · FastAPI ou `drf-spectacular` · ogen ou huma), o teste da Q32, o da Q33, o tratador único do Problem Details e o limite geral.
+- **React, Angular, Kotlin Android e Ionic:** a V23 "não aplicável — sem borda HTTP própria", e o cliente segue a API-8 ao serializar.
+- **Appsec** (`implementation-appsec-web-api.md` §8): limite geral por cliente, chave ou IP além dos endpoints sensíveis, com os cabeçalhos `RateLimit-Policy` e `RateLimit`.
+
+**Fora do plano:** a entrada `openapi` do bloco `measure` não entrou no perfil .NET. Sem o conversor, a medida gravaria "conversor desconhecido" como falha; ela entra nos perfis de back-end junto com o conversor, na v3.72.2. Até lá, Q30 e Q31 continuam na frente 2 do QA.
+
+**Como verificar:** só texto normativo; `run-all-tests.ps1 -Full` e o C3.
+
+**Projeto antigo:** nada a fazer.
+
 ## v3.72.0 — 2026-12-11
 **Branch:** `feat/v3.72.0` a partir de `develop` (`f74df8d`, com a v3.71.0) · **Origem:** plano `melhorias/plano-api-design.md`, etapa 1, revalidado contra a régua de qualidade em 11/12 (§11, R1 a R10), decisões P1 a P5 · **Processo:** sim, [`v3.72`](roles/scrum-master/process/process-changelog.md) · **Regra nova:** sim, a regra 39 do `plan.ps1` (Contrato HTTP)
 

@@ -1,6 +1,6 @@
 # Qualidade de Código — Perfil de Stack Go (GO-Q)
 
-> **Nível 2** das regras verificáveis de [`../../implementation-principles.md`](../../implementation-principles.md) §7 (Q1–Q29) num serviço Go: a ferramenta e o comando que vão no `.team-project/guards.json`. Perfil **só de qualidade** (v3.69.3): o guia de escrita da stack ainda não existe; a estrutura segue o nível 1 (§2, os quatro anéis em pacotes, `internal/` para o que não é público).
+> **Nível 2** das regras verificáveis de [`../../implementation-principles.md`](../../implementation-principles.md) §7 (Q1–Q33) num serviço Go: a ferramenta e o comando que vão no `.team-project/guards.json`. Perfil **só de qualidade** (v3.69.3): o guia de escrita da stack ainda não existe; a estrutura segue o nível 1 (§2, os quatro anéis em pacotes, `internal/` para o que não é público).
 
 ## GO-Q1 Ferramenta por regra
 
@@ -52,3 +52,16 @@
 | V17 | Pipeline transversal | middleware HTTP (autenticação, correlação, log) |
 | V18–V21 | Desempenho | latência p95 da operação de V18 e memória; ambiente = o de homologação |
 | V22 | Render | não aplicável (sem interface) — ou o perfil da interface |
+| V23 | Borda HTTP | ogen (a OpenAPI é a fonte e o servidor é gerado dela: a V23 declara o arquivo) ou huma (gera 3.1 do código: `go run ./cmd/<serviço> openapi > openapi.json`). O `swag` gera Swagger 2.0, e precisa da conversão para 3.x; teste da linha 33: `go test ./... -run CacheControl` |
+
+## GO-Q4 Borda HTTP (v3.72.1)
+
+A regra é a [`implementation-api-design.md`](../../implementation-api-design.md). Por unidade com borda HTTP:
+
+| Regra | Go | **Ecossistema restrito** |
+|---|---|---|
+| V23 · Q30 · Q31 OpenAPI | ogen (a especificação é a fonte, o código do servidor sai dela) ou huma (a especificação sai do código), em JSON 3.x. Até a v3.72.2, Q30 e Q31 ficam com a frente 2 do QA lendo esse arquivo contra o `05` | a OpenAPI mantida à mão + teste de contrato (V23 "não aplicável" com o substituto) |
+| Q32 GET só despacha consulta | os handlers de leitura num pacote só (`internal/api/consulta`); o depguard proíbe esse pacote de importar o de comandos, e um teste percorre as rotas do roteador (`chi.Walk`, ou a lista do `http.ServeMux` montada na composição) e confere que todo `GET` aponta para esse pacote | o teste de imports por pacote (`go list -deps`) |
+| Q33 `no-store` em resposta autenticada | teste com `httptest` sobre o roteador montado, que confere o cabeçalho; o `no-store` sai do middleware do grupo autenticado | igual |
+| API-6 erro | um escritor só de `application/problem+json` chamado pelos handlers (sem `http.Error` com texto solto) | — |
+| appsec §8 limite geral | `golang.org/x/time/rate` num middleware, por usuário, chave ou IP | o limite do gateway |
