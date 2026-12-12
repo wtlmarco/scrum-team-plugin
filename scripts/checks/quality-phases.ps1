@@ -180,11 +180,62 @@ function Find-QmSimilarPieces([string]$NewPath, $Inventory) {
 # ---------------- construção e fechamento ----------------
 
 # A medida da Task no verify full (B4, decisão 4): só com código de produção na lista do plano. Grava <Dir>/quality.json.
-function Invoke-QmTaskMeasure([string]$Root, [string]$Dir, [string[]]$Scope, [string]$Tree, [double]$LimitMin, $EnvExtra) {
+# v3.73.0 (garden S9, T-130: a Q6 de uma função de 57 linhas que a Task nem tocou reprovou o close e o run girou até a
+# pausa): as linhas da Task, pelo git blame — a régua da Task julga o que ela mudou, não o arquivo inteiro do plano. É da
+# Task a linha de commit cujo assunto começa pelo id dela (o formato do run: "T-130: …" e "T-130 (checkpoint, sem fechar):
+# …") e a linha ainda sem commit, salvo em arquivo alheio (pendente antes do início da Task e ainda igual, $Foreign).
+# Devolve arquivo → HashSet das linhas de hoje; $null sem git ou sem id (quem chama mede o arquivo inteiro, como antes).
+function Get-QmTaskLines([string]$Root, [string]$TaskId, [string[]]$Files, [string[]]$Foreign = @()) {
+    if (-not $TaskId -or -not @($Files).Count) { return $null }
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        $null = & git -C $Root rev-parse --is-inside-work-tree 2>$null
+        if ($LASTEXITCODE -ne 0) { return $null }
+        $idRe = '^' + [regex]::Escape($TaskId) + '(?![\w-])'
+        $alien = @{}; foreach ($x in @($Foreign)) { if ($x) { $alien[(ConvertTo-QmPath $x)] = $true } }
+        $own = @{}
+        foreach ($f in @(@($Files) | ForEach-Object { ConvertTo-QmPath $_ } | Where-Object { $_ } | Select-Object -Unique)) {
+            $set = New-Object 'System.Collections.Generic.HashSet[int]'
+            $own[$f] = $set
+            $full = Join-Path $Root $f
+            if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
+            $tracked = @(& git -C $Root ls-files -- ":(literal)$f" 2>$null | Where-Object { $_ })
+            if (-not $tracked.Count) {
+                # arquivo novo, fora do git: todo ele é da Task (salvo o alheio, que já estava no disco antes dela)
+                if (-not $alien.ContainsKey($f)) { $n = [System.IO.File]::ReadAllLines($full).Count; for ($i = 1; $i -le $n; $i++) { [void]$set.Add($i) } }
+                continue
+            }
+            $sha = ''; $final = 0; $subj = ''
+            foreach ($l in @(& git -C $Root -c core.quotePath=false blame --line-porcelain -- $f 2>$null)) {
+                $s = [string]$l
+                if ($s.StartsWith("`t")) {
+                    $mine = if ($sha -match '^0+$') { -not $alien.ContainsKey($f) } else { $subj -match $idRe }
+                    if ($mine -and $final -gt 0) { [void]$set.Add($final) }
+                    $sha = ''; $final = 0; $subj = ''
+                    continue
+                }
+                $hm = [regex]::Match($s, '^([0-9a-f]{40}) \d+ (\d+)')
+                if ($hm.Success) { $sha = $hm.Groups[1].Value; $final = [int]$hm.Groups[2].Value; continue }
+                if ($s.StartsWith('summary ')) { $subj = $s.Substring(8) }
+            }
+        }
+        return $own
+    } finally { $ErrorActionPreference = $eap }
+}
+
+# $TaskId e $Foreign (v3.73.0): com eles, a régua julga só as linhas da Task (Get-QmTaskLines); sem eles, o arquivo inteiro.
+function Invoke-QmTaskMeasure([string]$Root, [string]$Dir, [string[]]$Scope, [string]$Tree, [double]$LimitMin, $EnvExtra, [string]$TaskId = '', [string[]]$Foreign = @()) {
     $ctx = Get-QmContext $Root
     $prod = @(@($Scope) | ForEach-Object { ConvertTo-QmPath $_ } | Where-Object { $_ -and (Test-QmProdCode $Root $_) } | Select-Object -Unique)
-    $res = [ordered]@{ at = (Get-QmNow); tree = $Tree; base = [string](Get-QmProp $ctx.Base 'at'); applies = $false; why = ''; files = @($prod); enforcement = ''; enforcementWhy = ''; rows = @(); violations = @(); unmeasured = @(); warnings = @(); measure = ''; error = '' }
+    $res = [ordered]@{ at = (Get-QmNow); tree = $Tree; base = [string](Get-QmProp $ctx.Base 'at'); applies = $false; why = ''; files = @($prod); owned = $null; enforcement = ''; enforcementWhy = ''; rows = @(); violations = @(); unmeasured = @(); warnings = @(); measure = ''; error = '' }
+    $own = if ($prod.Count) { Get-QmTaskLines $Root $TaskId $prod $Foreign } else { $null }
+    $judge = @($prod)
+    if ($own) {
+        $res.owned = [ordered]@{}; foreach ($f in $prod) { $res.owned[$f] = $(if ($own.ContainsKey($f)) { $own[$f].Count } else { 0 }) }
+        $judge = @($prod | Where-Object { $own.ContainsKey($_) -and $own[$_].Count })
+    }
     if (-not $prod.Count) { $res.why = 'a Task não muda código de produção (só teste, documentação ou configuração — decisão 4 do plano v3.69)' }
+    elseif (-not $judge.Count) { $res.why = "a Task não tem linha nos arquivos de produção do plano (git blame: nenhum commit $TaskId nem alteração sem commit) — o que já estava neles é do portão do sprint" }
     else {
         $res.applies = $true
         $qdir = Join-Path $Dir 'quality'; New-Item -ItemType Directory -Force $qdir | Out-Null
@@ -194,7 +245,7 @@ function Invoke-QmTaskMeasure([string]$Root, [string]$Dir, [string[]]$Scope, [st
         $enf = Get-QmEnforcement $Root $ctx.Base
         $have = @{}
         foreach ($k0 in 'architecture', 'metrics', 'duplication') { $have[$k0] = [bool]($ctx.Q -and $ctx.Q.PSObject.Properties[$k0] -and @(@($ctx.Q.$k0) | Where-Object { $_ }).Count) }
-        $rows = @((Get-QmRows $m $ctx.Base $prod $enf $have).Rows)
+        $rows = @((Get-QmRows $m $ctx.Base $judge $enf $have $own).Rows)
         $res.enforcement = $enf.Mode; $res.enforcementWhy = $enf.Why; $res.rows = $rows
         $res.violations = @($rows | Where-Object { $_.resultado -eq 'falhou' -and [string]$_.linha -notmatch '^sem medida:' } | ForEach-Object { "$($_.regra): $($_.linha)" })
         $res.unmeasured = @($rows | Where-Object { $_.resultado -eq 'não configurado' -or ($_.resultado -eq 'falhou' -and [string]$_.linha -match '^sem medida:') } | ForEach-Object { [string]$_.regra })

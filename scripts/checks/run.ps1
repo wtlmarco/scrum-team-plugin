@@ -315,46 +315,54 @@ function Get-AgentLine([string]$Role) {
     if ($script:InNext) { Set-NextVerdict $Root 'agir' '' ("disparar team:$Role" + $(if ($script:LastAction) { " — $($script:LastAction)" } else { '' })) }
     return (Get-AgentDispatchText $Root $Role)   # v3.66.0: fonte única em hooks/common.ps1 (também a do impasse.ps1)
 }
-# Contador de instâncias do dev por Task e bloco (v3.52.2, note.md item 14): sprints/<n>/handoff/<ID>.json. "fail" conta só
-# a instância encerrada por falha de papel (GAP, evidência reprovada no done); "env" (done -Result env) é queda de ambiente
-# e NÃO conta para o escalonamento — 2 quedas de rede subiam o dev para sonnet no piloto.
-# v3.71.0 (M1, medição S7–S9 do garden: 64 GAPs do dev, nenhum de capacidade dele, e 52 instâncias em sonnet): o 🔺 GAP
-# conta em "gap" (vai ao relatório, não decide modelo) — GAP é o que o plugin pede do dev (R4, R9). "fail" é só a falha do
-# código dele (evidência reprovada no done, APP no diagnóstico do operator) e grava "planSig", o SHA-256 do plano naquela
-# hora: o start com o plano emendado desde então zera o "fail" (a falha era contra o plano de antes). Arquivo antigo, sem
-# "gap" nem "planSig", vale com 0 e '' (planSig vazio nunca zera).
+# Contador de instâncias do dev por Task e bloco (v3.52.2, note.md item 14): sprints/<n>/handoff/<ID>.json. "env" (done
+# -Result env) é queda de ambiente e NÃO conta para o escalonamento — 2 quedas de rede subiam o dev para sonnet no piloto.
+# v3.71.0 (M1): o GAP não sobe o modelo do dev, só a falha do código dele — regra mantida no registro do bloqueio.
+# v3.73.0: a falha do código do dev, o GAP e a emenda do plano saíram daqui para o registro do bloqueio
+# (handoff/<ID>-bloqueio.json, lib.ps1 Get-BlockDecision): o modelo e a subida saem de uma regra só. Ficam as rodadas
+# (starts), as quedas de ambiente (env) e o travamento (stall), que não decidem subida. Arquivo antigo com "fail", "gap" ou
+# "planSig" é lido sem eles.
 function Get-DevCounter($T, [string]$S) {
     $p = Join-Path $S "handoff/$($T.Id).json"; $all = @{}
-    if (Test-Path -LiteralPath $p) { try { $j = Read-Text $p | ConvertFrom-Json; foreach ($b in $j.blocks.PSObject.Properties) { $all[$b.Name] = @{ starts = [int]$b.Value.starts; fail = [int]$b.Value.fail; env = [int]$b.Value.env; stall = [int]$b.Value.stall; gap = [int]$b.Value.gap; planSig = [string]$b.Value.planSig } } } catch { } }
+    if (Test-Path -LiteralPath $p) { try { $j = Read-Text $p | ConvertFrom-Json; foreach ($b in $j.blocks.PSObject.Properties) { $all[$b.Name] = @{ starts = [int]$b.Value.starts; env = [int]$b.Value.env; stall = [int]$b.Value.stall } } } catch { } }
     return $all
 }
 function Save-DevCounter($T, [string]$S, $All) {
     $dir = Join-Path $S 'handoff'; New-Item -ItemType Directory -Force $dir | Out-Null
-    $o = [ordered]@{ task = $T.Id; blocks = [ordered]@{} }; foreach ($b in ($All.Keys | Sort-Object)) { $o.blocks[$b] = [ordered]@{ starts = $All[$b].starts; fail = $All[$b].fail; env = $All[$b].env; stall = $All[$b].stall; gap = $All[$b].gap; planSig = [string]$All[$b].planSig } }
+    $o = [ordered]@{ task = $T.Id; blocks = [ordered]@{} }; foreach ($b in ($All.Keys | Sort-Object)) { $o.blocks[$b] = [ordered]@{ starts = $All[$b].starts; env = $All[$b].env; stall = $All[$b].stall } }
     [System.IO.File]::WriteAllText((Join-Path $dir "$($T.Id).json"), ($o | ConvertTo-Json -Depth 4 -Compress), $utf8)
-}
-function Get-PlanSig($T, [string]$S) {
-    $pf = Get-PlanFull $T $S; if (-not $pf) { return '' }
-    try { return (Get-FileHash -Algorithm SHA256 -LiteralPath $pf).Hash.ToLowerInvariant() } catch { return '' }
 }
 # v3.58.3: "stall" conta o POSSÍVEL TRAVAMENTO que o next mandou encerrar e retomar sem formulário (regra 5 do protocolo de
 # espera: uma tentativa automática por causa); não conta para o escalonamento do dev.
 function Update-DevCounter($T, [string]$S, [string]$Field) {
     $all = Get-DevCounter $T $S; $k = if ($Block) { $Block } else { '-' }
-    if (-not $all.ContainsKey($k)) { $all[$k] = @{ starts = 0; fail = 0; env = 0; stall = 0; gap = 0; planSig = '' } }
+    if (-not $all.ContainsKey($k)) { $all[$k] = @{ starts = 0; env = 0; stall = 0 } }
     $all[$k][$Field]++
-    if ($Field -eq 'fail') { $all[$k].planSig = Get-PlanSig $T $S }
     Save-DevCounter $T $S $all
     return $all[$k]
 }
-# v3.71.0 (M1): zera o "fail" do bloco — plano emendado desde a última falha, ou a instância em sonnet já disparada (D1:
-# o sonnet vale para UMA instância; subir de novo pede duas falhas novas).
-function Reset-DevFail($T, [string]$S) {
-    $all = Get-DevCounter $T $S; $k = if ($Block) { $Block } else { '-' }
-    if (-not $all.ContainsKey($k)) { return }
-    $all[$k].fail = 0; $all[$k].planSig = ''
-    Save-DevCounter $T $S $all
+# v3.73.0: a regra subiu (Get-BlockDecision → ladder) — o mesmo bloqueio voltou depois de ir a um dono. Sem outro dev nem
+# outro dono igual: a Task vai a 🔴 com a causa repeated (matriz §1c, tipo blocked) e a fila segue; o portão a leva ao degrau
+# 1 (PO + Arquiteto) e, sem solução, impasse.ps1 ladder → formulário. É o caminho central da Task parada — o run não pausa.
+function Write-BlockLadder($T, [string]$S, [string]$n, [string]$Sig, [string]$Tree, $Dec, [string[]]$What) {
+    $w = (@($What | Where-Object { $_ }) | Select-Object -First 2) -join ' · '
+    $w = (($w -replace '\|', '/') -replace '\s+', ' ').Trim(); if ($w.Length -gt 220) { $w = $w.Substring(0, 220) + '…' }
+    if (-not $w) { $w = 'o mesmo bloqueio do close' }
+    $null = Add-BlockStep $S $T.Id $Sig $Tree 'ladder' 'ladder'
+    Clear-GapRoute $Root $T.Id   # a sequência do GAP (G7) não vale mais: ninguém do time é disparado para ele agora
+    $mr = Invoke-Child 'mark.ps1' @('-Task', $T.Id, '-To', 'blocked', '-Reason', "$($Dec.Why): $w", '-Cause', 'repeated', '-By', 'run.ps1 done', '-Root', $Root)
+    $mLine = (($mr.Out -split "`r?`n") | Where-Object { $_ -match '^mark:' }) -join ' · '
+    Add-RunLog $S $n $T.Id "$($Dec.Why) → 🔴 causa repeated, sem outro dev nem outro dono igual; a fila segue e o portão leva ao degrau 1 (v3.73.0)" $w "sprints/$n/handoff/$($T.Id)-bloqueio.json"
+    Out "run: $($T.Id) — $($Dec.Why): $w"
+    Out "  outro dev ou outro $(if ($Dec.Owner) { Get-ImpasseOwnerName $Dec.Owner } else { 'dono' }) igual pararia no mesmo ponto (v3.73.0, registro do bloqueio): a Task vai a 🔴 com a causa repeated e a fila segue."
+    if ($mr.Code -ne 0) { Out "  o mark.ps1 recusou ($(($mr.Out -replace '\s+', ' ').Trim())): rode $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"$($Dec.Why): $w`" -Cause repeated" }
+    elseif ($mLine) { Out "  $mLine" }
+    Out "  o portão do sprint leva a $($T.Id) ao degrau 1 (PO + Arquiteto); sem solução no time, $plugin/impasse.ps1 ladder e só então o formulário ao stakeholder."
+    Out "  executor: não dispare dev nem outro dono. Devolva à sessão a linha `"$($T.Id) 🔴 bloqueada: o mesmo bloqueio depois da resposta do dono · a fila segue`"."
+    Say "$(Get-RunLabel $T.Id) parou no mesmo ponto depois de o time já ter tentado resolver; ela fica de lado e o resto segue. Se o arquiteto e o dono do produto não destravarem, trago a decisão para você."
 }
+# v3.73.0 (parte C do plano): a saída do dono que conclui que a decisão não é do time — a mesma que o portão oferece.
+function Get-NotTeamExit([string]$Id) { return "Se o que resta não é decisão do time (régua do projeto, risco a aceitar, escopo, configuração do stakeholder), não emende o plano: rode $plugin/mark.ps1 -Task $Id -To blocked -Reason `"<o que precisa ser decidido, em linguagem simples>`" -Cause outside (vai ao degrau 1 e, sem solução, ao stakeholder) e diga isso na primeira linha da volta." }
 # v3.65.14 (A · garden S6, Q-S6e: 6 quedas de ambiente seguidas, cada uma com reparo e dev novo — parte era o verify full
 # que estourava o prazo do Karma, defeito da prova e não do alvo). A queda não conta para o escalonamento (R27), mas a partir
 # de guards.json → run.envDropsBeforeDiagnosis (padrão 3) no bloco o operator diagnostica AMBIENTE × PROVA antes de outro dev.
@@ -1180,6 +1188,13 @@ try {
         if (-not $T) { [Console]::Error.WriteLine('run start pede -Task.'); exit 2 }
         if (Test-SddTask $T) { [Console]::Error.WriteLine("run: $($T.Id) é a Task do SDD (Trilha sdd) — não vai ao dev; a consolidação dos documentos vivos a executa depois do portão do QA (run.ps1 next)."); exit 2 }
         $pf = Get-PlanFull $T $S; if (-not $pf) { [Console]::Error.WriteLine("run: $($T.Id) sem plano — o preparo da construção vem antes (run.ps1 next)."); exit 2 }
+        # v3.73.0 (garden S9, T-130): a Task em 🔴 espera o dono da causa (o portão, o degrau 1) — o dev não começa sobre ela. O
+        # dono que concluiu "não é do time" (mark.ps1 -Cause outside) ou a subida do registro do bloqueio a puseram lá.
+        if ($T.Mark -eq $redMk) {
+            $bkS = Get-BlockLines $S; $whyS = if ($bkS.ContainsKey($T.Id)) { Get-PlainReason ([string]@($bkS[$T.Id])[-1]) } else { 'sem linha em Bloqueios' }
+            [Console]::Error.WriteLine("run start: $($T.Id) está em 🔴 ($whyS) — o dev não começa. Executor: devolva à sessão `"$($T.Id) 🔴 bloqueada · a fila segue`"; ela sai de 🔴 pelo dono da causa (o portão a leva a ele) com mark.ps1 -Reopen resume | replan.")
+            exit 2
+        }
         # v3.64.2: a decisão do stakeholder que muda o plano espera o Arquiteto — o dev não começa sobre o plano de antes.
         $rpS = Get-ReplanState $T $S
         if ($rpS -and -not $rpS.Amended) { [Console]::Error.WriteLine("run start: $($T.Id) tem decisão do stakeholder para replanejar (.team-project/sprints/$n/handoff/$($T.Id)-replan.md) e o plano ainda não foi emendado depois dela — o dev não começa. Executor: devolva à sessão `"$($T.Id) ⏸ replanejar`"; o run.ps1 next dispara o Arquiteto."); exit 2 }
@@ -1246,20 +1261,18 @@ try {
         if ($T.Mark -ne $E.Build) { $dargs += @('-Mark', 'build') }
         # v3.52.2 (note.md item 14): o start decide o modelo da linha — duas instâncias encerradas por falha de papel neste
         # bloco → a terceira com sonnet; quedas de ambiente (done -Result env) não contam. Chave do models.json vence.
-        # v3.71.0 (M1): falha de papel é só a do código do dev (o GAP não conta); o plano emendado desde a última falha zera a
-        # conta, e o sonnet vale para UMA instância (D1) — o start que o dispara zera o "fail" depois de gravar a decisão.
+        # v3.71.0 (M1): falha de papel é só a do código do dev (o GAP não conta), e o sonnet vale para UMA instância (D1).
+        # v3.73.0: a conta sai do registro do bloqueio — as falhas desde a última ida a um dono (a resposta dele é a fronteira
+        # que a emenda do plano fazia) e desde o último sonnet.
         $cnt = Update-DevCounter $T $S 'starts'
-        if ($cnt.fail -gt 0 -and $cnt.planSig -and $cnt.planSig -ne (Get-PlanSig $T $S)) {
-            Add-RunLog $S $n $T.Id 'plano emendado: o escalonamento recomeça' "$($cnt.fail) falha(s) do dev contra o plano de antes deixam de contar (v3.71.0)" "sprints/$n/handoff/$($T.Id).json"
-            Reset-DevFail $T $S; $cnt.fail = 0
-        }
+        $ledS = Get-BlockLedger $S $T.Id; $failS = Get-BlockDevFails $ledS
         $mcs = Get-ModelsConfig $Root
-        if ($cnt.fail -ge 2 -and -not ($mcs.State -eq 'ok' -and ($mcs.Models.ContainsKey('developer') -or $mcs.Executor))) {
-            $dargs += @('-Model', 'sonnet', '-ModelWhy', "escalonamento: $($cnt.fail) falha(s) do código do dev neste bloco$(if ($cnt.gap) { "; $($cnt.gap) GAP(s) não contam" })$(if ($cnt.env) { "; $($cnt.env) queda(s) de ambiente não contam" }); vale para esta instância")
+        if ($failS -ge 2 -and -not ($mcs.State -eq 'ok' -and ($mcs.Models.ContainsKey('developer') -or $mcs.Executor))) {
+            $dargs += @('-Model', 'sonnet', '-ModelWhy', "escalonamento: $failS falha(s) do código do dev desde a última resposta de um dono$(if ($cnt.env) { "; $($cnt.env) queda(s) de ambiente não contam" }); o GAP não conta; vale para esta instância")
         }
         $dr = Invoke-Child 'dispatch.ps1' $dargs; $d = $dr.Out
         if ($dr.Code -ne 0) { [Console]::Error.WriteLine("run start: dispatch falhou — $($d.Trim())"); exit 2 }
-        if ($dargs -contains 'sonnet') { Reset-DevFail $T $S }   # v3.71.0 (D1): só depois do disparo gravado
+        if ($dargs -contains 'sonnet') { $ledS.Sonnet = @($ledS.Steps).Count; Save-BlockLedger $ledS $T.Id }   # v3.71.0 (D1): só depois do disparo gravado
         Remove-Item -LiteralPath (Join-Path $tp '.safe-point') -Force -ErrorAction SilentlyContinue   # v3.52: Task em voo não é ponto seguro
         # v3.58.4 (sprint 6 do garden, T-081): o emulador que sobrou da Task anterior sai antes da construção. O primeiro accept
         # da Task o reinicia de qualquer jeito (freshStart) — ligado até lá, ele só ocupa memória ao lado do focused, do full
@@ -1403,7 +1416,7 @@ try {
                 }
                 if ($diagV -eq 'AMBIENTE') { $Result = 'env'; Out "run: o operator diagnosticou AMBIENTE na prova da $($T.Id) ($diagRel) — rota de queda de ambiente:" }
                 elseif ($diagV -eq 'APP') {
-                    $null = Update-DevCounter $T $S 'fail'
+                    $null = Add-BlockStep $S $T.Id (ConvertTo-BlockSig @("APP na prova no alvo: $diagRel")) ([string](Get-WorkTree $Root)) 'dev' 'fail'   # v3.73.0: falha do código do dev
                     $card = Write-Handoff $T $S $n
                     Add-RunLog $S $n $T.Id 'operator: APP (a tela certa estava aberta e o elemento faltou) → dev em instância nova com o diagnóstico' 'veredito do operator pelas capturas da falha' $diagRel
                     Out "run: o operator diagnosticou APP na prova da $($T.Id) — defeito do código, não do alvo nem do plano. Dev em instância NOVA: run.ps1 start -Task $($T.Id) (o cartão .team-project/$card aponta o diagnóstico $diagRel) e rode run.ps1 done de novo"
@@ -1438,7 +1451,16 @@ try {
             }
             # v3.51.4 (garden item 22): Task que a sessão já marcou 🟪 volta a 🟨 — ela segue na construção até o GAP se resolver.
             if ($T.Mark -eq $E.QA) { $mo = Set-Mark $T.Id 'build' 'sessão (run.ps1 done -Result gap)'; if ($mo) { Out "  $mo" } }
-            $null = Update-DevCounter $T $S 'gap'   # v3.71.0 (M1): o GAP vai ao relatório e não sobe o modelo do dev (era 'fail' desde a v3.52.2)
+            # v3.73.0 (garden S9, T-130): a assinatura do bloqueio no GAP — as linhas do close que reprovam (sem -Apply) e a causa.
+            # O mesmo GAP, na mesma árvore, depois de um dono o receber, não vai a ele de novo: sobe (Write-BlockLadder).
+            $gOwn = Resolve-ImpasseOwner $nat
+            $gWant = if ($gOwn -and $gOwn.Role) { [string]$gOwn.Role } else { 'architect' }
+            $prG = Invoke-Child 'close.ps1' @('-Task', $T.Id, '-Root', $Root)
+            $badG = @(if ($prG.Code -ne 0) { $prG.Out -split "`r?`n" | Where-Object { $_ -match '\|\s*(R7[\w-]*|R12)\s*\|\s*falhou' } | ForEach-Object { ($_ -replace '\s+', ' ').Trim() } })
+            $sigG = ConvertTo-BlockSig $badG $nat; $treeG = [string](Get-WorkTree $Root)
+            $decG = Get-BlockDecision (Get-BlockLedger $S $T.Id).Steps $sigG $treeG $gWant
+            if ($decG.To -eq 'ladder') { Write-BlockLadder $T $S $n $sigG $treeG $decG (@($gl | ForEach-Object { $_ -replace '^[#>*\-\s]+', '' }) + $badG); exit 0 }
+            $null = Add-BlockStep $S $T.Id $sigG $treeG $gWant 'gap'   # v3.71.0 (M1): o GAP não sobe o modelo do dev
             # v3.64.0 (item 6 A): a Task espera a decisão do GAP — o código dela vai num checkpoint (só o escopo do plano).
             $ckG = Save-TaskCheckpoint $Root $S $T 'espera a decisão do 🔺 GAP'; if ($ckG) { Out "  $ckG" }
             $card = Write-Handoff $T $S $n
@@ -1455,8 +1477,7 @@ try {
             # v3.63.0: requisito vai ao PO (o canal do stakeholder: o que for dele, ele devolve em STAKEHOLDER:), tela ao UX e
             # cenário ao QA — antes, 'produto' ia direto ao formulário do stakeholder e a especificação da tela ficava sem o caso.
             # v3.66.0 (R36, item G): o dono da causa vem da matriz de impasses (hooks/impasses.json → causes e roles), não de um
-            # mapa daqui; a causa cujo dono é o Arquiteto segue o ciclo do Arquiteto, abaixo.
-            $gOwn = Resolve-ImpasseOwner $nat
+            # mapa daqui; a causa cujo dono é o Arquiteto segue o ciclo do Arquiteto, abaixo. ($gOwn: acima, v3.73.0)
             # v3.66.0 (item H): a sequência que a G7 deixa o executor disparar para este GAP (dono → … → dev), da matriz.
             $gSeq = Set-GapRoute $Root $T.Id $nat
             Out "  sequência deste 🔺 GAP (matriz de impasses, §1a; a G7 a confere): $(@($gSeq | ForEach-Object { $_ }) -join ' → ') (e o operator, que mede)"
@@ -1487,8 +1508,8 @@ try {
             # o cabeçalho do plano e os passos que o GAP cita —, não pelo plano inteiro (30 KB na T-042; 43 decisões de GAP no
             # sprint 5, 69 % do custo dos subagentes no Arquiteto em Opus). O plano inteiro só se o recorte não bastar.
             $cut = Write-GapCut $T $S $n
-            Out "  prompt: `"$($gapPre)Decida o 🔺 GAP da $($T.Id) pelo RECORTE .team-project/$cut (o GAP, o cabeçalho do plano e os passos que ele cita) e o cartão .team-project/$card$(if ($diagV) { ", diagnóstico do operator $diagRel (veredito $diagV)" }). Abra o plano inteiro (.team-project/sprints/$n/$($T.Plan)) ou o relatório (.team-project/sprints/$n/delivery/$($T.Id).md) só se o recorte não bastar, e diga no retorno o que faltou nele. Registre a decisão no plano (R9) com o Edit, no lugar do texto que ela derruba (passo, premissa, teste ou arquivo superado) — delta, não o plano reescrito (o Write de plano existente é negado no run) e não ao lado: o plano tem teto de $($script:PlanMaxKb) KB e o run.ps1 start recusa o plano acima dele. Toda decisão declara duas linhas (v3.56.0, regra 29): **Origem:** previsão | conhecimento | requisito | ambiente | processo (confirme a sugestão do dev) e **Lição:** projeto (fato deste sistema que vai se repetir → K no knowledge.md no fechamento) | stack:<nome> (comportamento do framework, vale para qualquer projeto com a mesma stack → armadilha da camada local) | plugin (defeito ou regra do plugin → ocorrência de plugin, sem contexto do projeto) | nenhuma (previsão única). No plano: **Decisão do GAP $($T.Id) (<data>):** <a decisão>, com as duas linhas embaixo. Grave-a UMA vez como D-<k> em .team-project/architect/decisions/S$n.md (## D-<k> — <título>, **Vale para:** todas | T-… | <glob>, as duas linhas, a regra em até 5 linhas) quando ela vale para mais de uma Task do sprint (alvo, APK, teste instável, regra de processo) OU a Lição é projeto ou stack — e no plano só a referência em **Decisões:** D-<k> — não copie o texto em plano nenhum: o cartão de cada Task a traz. Decisão ou K que já está lá: só a referência. Rode plan.ps1 -Plan .team-project/sprints/$n/$($T.Plan) antes de voltar. Não escreva código nem rode build. Volte em até 15 linhas.`""
-            Out "  depois: dev em instância NOVA com a decisão — run.ps1 start -Task $($T.Id) (o cartão regerado aponta o plano com a decisão) e rode run.ps1 done de novo"
+            Out "  prompt: `"$($gapPre)Decida o 🔺 GAP da $($T.Id) pelo RECORTE .team-project/$cut (o GAP, o cabeçalho do plano e os passos que ele cita) e o cartão .team-project/$card$(if ($diagV) { ", diagnóstico do operator $diagRel (veredito $diagV)" }). Abra o plano inteiro (.team-project/sprints/$n/$($T.Plan)) ou o relatório (.team-project/sprints/$n/delivery/$($T.Id).md) só se o recorte não bastar, e diga no retorno o que faltou nele. Registre a decisão no plano (R9) com o Edit, no lugar do texto que ela derruba (passo, premissa, teste ou arquivo superado) — delta, não o plano reescrito (o Write de plano existente é negado no run) e não ao lado: o plano tem teto de $($script:PlanMaxKb) KB e o run.ps1 start recusa o plano acima dele. Toda decisão declara duas linhas (v3.56.0, regra 29): **Origem:** previsão | conhecimento | requisito | ambiente | processo (confirme a sugestão do dev) e **Lição:** projeto (fato deste sistema que vai se repetir → K no knowledge.md no fechamento) | stack:<nome> (comportamento do framework, vale para qualquer projeto com a mesma stack → armadilha da camada local) | plugin (defeito ou regra do plugin → ocorrência de plugin, sem contexto do projeto) | nenhuma (previsão única). No plano: **Decisão do GAP $($T.Id) (<data>):** <a decisão>, com as duas linhas embaixo. Grave-a UMA vez como D-<k> em .team-project/architect/decisions/S$n.md (## D-<k> — <título>, **Vale para:** todas | T-… | <glob>, as duas linhas, a regra em até 5 linhas) quando ela vale para mais de uma Task do sprint (alvo, APK, teste instável, regra de processo) OU a Lição é projeto ou stack — e no plano só a referência em **Decisões:** D-<k> — não copie o texto em plano nenhum: o cartão de cada Task a traz. Decisão ou K que já está lá: só a referência. Rode plan.ps1 -Plan .team-project/sprints/$n/$($T.Plan) antes de voltar. $(Get-NotTeamExit $T.Id) Não escreva código nem rode build. Volte em até 15 linhas.`""
+            Out "  depois: dev em instância NOVA com a decisão — run.ps1 start -Task $($T.Id) (o cartão regerado aponta o plano com a decisão) e rode run.ps1 done de novo; se o Arquiteto pôs a Task em 🔴, o start recusa — devolva a linha 🔴 à sessão"
             exit 0
         }
         if ($Result -eq 'env') {
@@ -1570,7 +1591,7 @@ try {
                 }
                 $elw = "$(if ($dE.Element) { " · elemento: $($dE.Element)" })$(if ($dE.Where) { " · onde: $($dE.Where)" })"
                 if ($dE.Verdict -eq 'APP') {
-                    $null = Update-DevCounter $T $S 'fail'
+                    $null = Add-BlockStep $S $T.Id (ConvertTo-BlockSig @("APP na prova no alvo$elw")) ([string](Get-WorkTree $Root)) 'dev' 'fail'   # v3.73.0: falha do código do dev
                     $card = Write-Handoff $T $S $n
                     Add-RunLog $S $n $T.Id "operator: APP na prova no alvo$elw → dev em instância nova com o diagnóstico (não é ambiente)" 'veredito do operator pelas capturas e pelo registro do aparelho' $diagRel
                     Out "run: o operator diagnosticou APP na prova da $($T.Id)$elw — defeito do código, não do alvo. Dev em instância NOVA: run.ps1 start -Task $($T.Id) (o cartão .team-project/$card aponta o diagnóstico $diagRel) e rode run.ps1 done de novo"
@@ -1767,16 +1788,25 @@ try {
             $nat = @($bad | ForEach-Object { Get-EvidenceNature $_ $T.Id })
             $evf = Join-Path $S "handoff/$($T.Id)-evidencia.md"
             New-Item -ItemType Directory -Force (Split-Path $evf) | Out-Null
-            # Repetição idêntica (decisão D4): a mesma reprovação na mesma árvore pela 2ª vez não dispara mais ninguém igual.
-            $sig = (@($bad | ForEach-Object { ($_ -replace '\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?', '<data>' -replace '\b[0-9a-f]{7,40}\b', '<hash>') }) | Sort-Object) -join "`n"
+            # v3.73.0 (registro do bloqueio, lib.ps1 Get-BlockDecision): a repetição sai de uma regra só. A mesma reprovação na
+            # mesma árvore pela 2ª vez (a D4 da v3.64.0) ou em três idas seguidas ao dev vai ao Arquiteto; a mesma que um dono
+            # já recebeu sobe (🔴 -Cause repeated, a fila segue, o portão leva ao degrau 1). O handoff/<ID>-evidencia.json saiu.
+            $sig = ConvertTo-BlockSig $bad
             $treeNow = [string](Get-WorkTree $Root)
-            $sigP = Join-Path $S "handoff/$($T.Id)-evidencia.json"
-            $prevSig = $null; if (Test-Path -LiteralPath $sigP) { try { $prevSig = Read-Text $sigP | ConvertFrom-Json } catch { } }
-            if ($prevSig -and [string]$prevSig.sig -eq $sig -and [string]$prevSig.tree -eq $treeNow) {
-                $allEnv = -not @($nat | Where-Object { $_ -ne 'ambiente' }).Count
+            $allEnv = -not @($nat | Where-Object { $_ -ne 'ambiente' }).Count
+            $devNat = @($nat | Where-Object { $_ -in 'vermelha', 'escopo', 'dev' }).Count -gt 0
+            $needOp = @($nat | Where-Object { $_ -in 'faltando', 'reconstruir' }).Count -gt 0
+            $wantR = if ($allEnv -or (-not $devNat -and $needOp)) { 'operator' } else { 'dev' }
+            $ledR = Get-BlockLedger $S $T.Id
+            $decR = Get-BlockDecision $ledR.Steps $sig $treeNow $wantR
+            if ($decR.To -eq 'ladder' -and -not $allEnv) { Write-BlockLadder $T $S $n $sig $treeNow $decR $bad; exit 0 }
+            $lastR = @($ledR.Steps) | Select-Object -Last 1
+            $sameTreeR = $lastR -and [string]$lastR.sig -eq $sig -and $treeNow -and [string]$lastR.tree -eq $treeNow
+            if ($decR.To -eq 'architect' -or ($decR.To -eq 'ladder' -and $allEnv)) {
                 # v3.67.8: o APK recusado de novo depois do pedido de reconstrução → Arquiteto (o build é do time, não do
                 # stakeholder — a régua do portão, v3.65.12), com o que conferir: se a recusa procede e, se procede, a causa.
                 if (-not @($nat | Where-Object { $_ -ne 'reconstruir' }).Count) {
+                    $null = Add-BlockStep $S $T.Id $sig $treeNow 'architect' 'repeat'
                     $accTxt = (($bad | Select-Object -First 1) -replace '^\|\s*R7-aceite\s*\|\s*falhou\s*\|\s*', '' -replace '\s*\|\s*$', '')
                     $lApk = Get-ProjectApk $Root
                     $lTxt = if ($lApk) { "o APK local é $(([string]$lApk).Replace($Root, '').TrimStart('\', '/') -replace '\\', '/') (hash $(Get-FileHash12 $lApk))" } else { 'não há APK local' }
@@ -1790,8 +1820,13 @@ try {
                     Out "  depois: run.ps1 done -Task $($T.Id) -Result ok"
                     exit 0
                 }
-                Add-RunLog $S $n $T.Id "a mesma reprovação do done pela 2ª vez na mesma árvore → $(if ($allEnv) { 'stakeholder (formulário)' } else { 'Arquiteto (/arc question)' }); sem outro dev nem operator" (($bad | Select-Object -First 2) -join ' · ') "sprints/$n/handoff/$($T.Id)-evidencia.md"
-                Out "run: $($T.Id) — o done reprovou IGUAL pela 2ª vez, na mesma árvore (v3.64.0, decisão D4): outro dev ou outra rodada pararia no mesmo ponto."
+                if ($sameTreeR) {
+                    Add-RunLog $S $n $T.Id "a mesma reprovação do done pela 2ª vez na mesma árvore → $(if ($allEnv) { 'stakeholder (formulário)' } else { 'Arquiteto (/arc question)' }); sem outro dev nem operator" (($bad | Select-Object -First 2) -join ' · ') "sprints/$n/handoff/$($T.Id)-evidencia.md"
+                    Out "run: $($T.Id) — o done reprovou IGUAL pela 2ª vez, na mesma árvore (v3.64.0, decisão D4): outro dev ou outra rodada pararia no mesmo ponto."
+                } else {
+                    Add-RunLog $S $n $T.Id "$($decR.Why) → Arquiteto (/arc question); sem outro dev (v3.73.0)" (($bad | Select-Object -First 2) -join ' · ') "sprints/$n/handoff/$($T.Id)-evidencia.md"
+                    Out "run: $($T.Id) — o done reprovou igual: $($decR.Why) (v3.73.0). Outro dev pararia no mesmo ponto."
+                }
                 foreach ($b in $bad) { Out "  $b" }
                 if ($allEnv) {
                     Set-AskRoute $Root 'ambiente' $T.Id (($bad | Select-Object -First 1) -replace '\s+', ' ')
@@ -1802,22 +1837,26 @@ try {
                     Out "  2. $(Get-AskFormLine $Root)"
                     Out "  3. respondido: reparado → mark.ps1 -Task $($T.Id) -To build -Reopen resume; muda o plano → -Reopen replan -Decision `"<a decisão>`""
                 } else {
-                    Out "PRÓXIMA AÇÃO: Arquiteto em instância nova (/arc question) com as duas reprovações iguais (.team-project/sprints/$n/handoff/$($T.Id)-evidencia.md): decidir o que muda — o plano, a prova ou a Task. Não dispare outro dev nem operator; depois, run.ps1 start -Task $($T.Id)."
+                    # O Arquiteto recebe a reprovação: se ela voltar igual depois dele, a regra sobe (o passo fica no registro).
+                    $null = Add-BlockStep $S $T.Id $sig $treeNow 'architect' 'repeat'
+                    Out "PRÓXIMA AÇÃO: Arquiteto em instância nova (/arc question) com as reprovações iguais (.team-project/sprints/$n/handoff/$($T.Id)-evidencia.md): decidir o que muda — o plano, a prova ou a Task. Não dispare outro dev nem operator; depois, run.ps1 start -Task $($T.Id)."
+                    Out "  $(Get-AgentLine 'architect')"
+                    Out "  prompt: `"/arc question — o done da $($T.Id) reprovou igual ($($decR.Why)): $((@($bad) | Select-Object -First 3) -join ' · '). Leia .team-project/sprints/$n/handoff/$($T.Id)-evidencia.md, a seção mais recente de .team-project/sprints/$n/delivery/$($T.Id).md e o plano .team-project/sprints/$n/$($T.Plan). Decida o que muda: o plano (delta no lugar do texto que a decisão derruba, com **Origem:** e **Lição:**, R9; rode plan.ps1 -Plan .team-project/sprints/$n/$($T.Plan)) ou a prova. $(Get-NotTeamExit $T.Id) Não escreva código. Volte em até 10 linhas.`""
+                    Out "  depois: dev em instância NOVA — run.ps1 start -Task $($T.Id) (se o Arquiteto pôs a Task em 🔴, o start recusa: devolva a linha 🔴 à sessão)"
                 }
                 exit 0
             }
-            [System.IO.File]::WriteAllText($sigP, (@{ sig = $sig; tree = $treeNow; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') } | ConvertTo-Json -Compress), $utf8)
-            $allEnvNow = -not @($nat | Where-Object { $_ -ne 'ambiente' }).Count
+            $allEnvNow = $allEnv
             if ($allEnvNow) {
+                $null = Add-BlockStep $S $T.Id $sig $treeNow 'operator' 'env'   # v3.73.0: a rota de ambiente; igual na mesma árvore → o formulário acima
                 $rr = Invoke-Child 'run.ps1' @('done', '-Task', $T.Id, '-Result', 'env', '-By', $By, '-Root', $Root)
                 Out "run: $($T.Id) — só falha de ambiente na prova (o accept parou no ambiente). Rota de ambiente:"
                 Out ($rr.Out.TrimEnd())
                 exit $rr.Code
             }
-            $devNat = @($nat | Where-Object { $_ -in 'vermelha', 'escopo', 'dev' }).Count -gt 0
-            $needOp = @($nat | Where-Object { $_ -in 'faltando', 'reconstruir' }).Count -gt 0
             if (-not $devNat -and $needOp) {
                 # Prova não rodada (decisão D3): um comando, sem dev — não conta como falha de papel.
+                $null = Add-BlockStep $S $T.Id $sig $treeNow 'operator' 'proof'   # v3.73.0
                 # v3.67.8: o APK recusado por velho é o mesmo caso — gerar o APK e repetir o accept, sem dev e sem stakeholder.
                 $rebuild = @($nat | Where-Object { $_ -eq 'reconstruir' }).Count -gt 0
                 $cmds = @()
@@ -1835,7 +1874,7 @@ try {
                 Out "  depois: run.ps1 done -Task $($T.Id) -Result ok"
                 exit 0
             }
-            $null = Update-DevCounter $T $S 'fail'   # v3.52.2 (item 14): evidência reprovada é falha de papel
+            $null = Add-BlockStep $S $T.Id $sig $treeNow 'dev' 'fail'   # v3.52.2 (item 14): evidência reprovada é falha de papel — v3.73.0: no registro do bloqueio
             if ($devNat) {
                 [System.IO.File]::WriteAllText($evf, (@("# O done da $($T.Id) reprovou em $(Get-Date -Format 'yyyy-MM-dd HH:mm') — modo: dev", '') + @($bad | ForEach-Object { "- $_" })) -join "`n", $utf8)
                 Add-RunLog $S $n $T.Id 'reprovou no done → dev em instância nova pelo cartão (pode mudar código e teste dentro do plano)' (($bad | Select-Object -First 2) -join ' · ') "sprints/$n/handoff/$($T.Id)-evidencia.md"
@@ -1860,7 +1899,8 @@ try {
         $cr = Invoke-Child 'close.ps1' @('-Task', $T.Id, '-Apply', '-Root', $Root); $c = $cr.Out
         $code = $cr.Code
         if ($code -eq 0) {
-            Remove-Item -LiteralPath (Join-Path $S "handoff/$($T.Id)-evidencia.md"), (Join-Path $S "handoff/$($T.Id)-evidencia.json") -Force -ErrorAction SilentlyContinue   # v3.57.2 (item 22); v3.64.0: e a assinatura da repetição
+            Remove-Item -LiteralPath (Join-Path $S "handoff/$($T.Id)-evidencia.md"), (Join-Path $S "handoff/$($T.Id)-evidencia.json") -Force -ErrorAction SilentlyContinue   # v3.57.2 (item 22); v3.64.0: e a assinatura da repetição (o .json é de antes da v3.73.0)
+            Clear-BlockLedger $S $T.Id   # v3.73.0: a Task fechou — o registro do bloqueio não vale mais
             # v3.57.2 (note.md item 21): a sessão principal entra no consumo a cada Task fechada, não só no close do sprint — o
             # consumption.ps1 -Session existia, mas nenhum script o chamava, e o sprint 5 do garden ficou com ≈ 1/3 do custo fora
             # da conta. Script, sem token; falha não impede o fechamento.

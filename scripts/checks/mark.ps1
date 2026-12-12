@@ -11,7 +11,7 @@
 #        ou o quadro antigo) com o motivo na Natureza e o degrau nomeado. "prova no alvo pendente — <motivo>" é a etiqueta que o
 #        run.ps1 next lê para reabrir a Task quando o alvo voltar; ao sair de 🔴, a linha vira "prova no alvo retomada em <data>".
 #   -Cause (v3.68.2, garden S8; com -Reason): a causa do bloqueio, da matriz de impasses §1c (environment · ceiling · executor
-#        · plugin · design · requirement · outside · starting-state · target-configuration). Ela dá o dono e a subida (Degrau e
+#        · plugin · design · requirement · outside · repeated · starting-state · target-configuration). Ela dá o dono e a subida (Degrau e
 #        Quem), e a coluna Degrau grava "causa <c> · v<versão do plugin>" — o portão leva a Task ao dono da causa e o run.ps1
 #        next a reabre uma vez depois de uma atualização. Sem -Cause, só os motivos com etiqueta do script ("prova no alvo
 #        pendente", "estado de partida", "configuração do alvo"); antes, "ambiente" no texto bastava para o stakeholder ser o
@@ -293,6 +293,8 @@ try {
     if ($recFs) { Exit-FileLock $recFs $bdPath }
     if ($recause) { [Console]::Out.WriteLine("mark: $Task segue $target · nova causa ($($bc.Cause) → $(if ($bc.Reaches -eq 'afterLadder') { 'PO + Arquiteto (degrau 1)' } else { Get-ImpasseOwnerName $bc.Owner }))$blkTxt") }
     else { [Console]::Out.WriteLine("mark: $Task $from → $target · quadro, Série e Registro gravados (Registro em $where; por quem: $By)$blkTxt") }
+    # v3.73.0: a Task saiu de 🔴 — o registro do bloqueio do run.ps1 done recomeça (a subida já foi consumida).
+    if ($from -eq $red -and $target -ne $red) { Remove-Item -LiteralPath (Join-Path $S "handoff/$Task-bloqueio.json") -Force -ErrorAction SilentlyContinue }
     if ($Reopen -eq 'replan') {
         $rpf = Join-Path $S "handoff/$Task-replan.md"
         New-Item -ItemType Directory -Force (Split-Path $rpf) | Out-Null
