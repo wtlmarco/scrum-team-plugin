@@ -491,12 +491,12 @@ Toda regra deste normativo tem uma forma de verificação. Regra sem verificaç�
 | 27 | Ciclo entre módulos (§4.4) | arestas do `measure.json` | Task · portão | Task não fecha |
 | 28 | Bloco duplicado no diff (§4.3, §4.4) | clones do `measure.json` ∩ arquivos da Task | Task | Task não fecha |
 | 29 | Régua: arquivo ou módulo acima do limite cresceu; duplicação do projeto subiu (§4.9) | `measure.json` × `baseline.json` | Task · portão · `fix` | Task não fecha; no portão, ❌ ou débito (`DT`) aceito pelo PO |
-| 30 | Rota da OpenAPI × rota do `05`, nos dois sentidos, e status declarados ([`implementation-api-design.md`](implementation-api-design.md) API-5, API-6, API-12) | parte `http` do `measure.json` × `05` × régua (§4.9); até a medida existir, frente 2 do QA | Task · portão | Task não fecha; no portão, ❌ ou débito (`DT`) aceito pelo PO |
-| 31 | Gramática mecânica da rota (kebab-case, `/v<n>/`, aninhamento ≤ 2, sem extensão nem barra final) e paginação de toda lista (API-1, API-7) | parte `http` do `measure.json` × régua; até a medida existir, frente 2 do QA | Task · portão | Task não fecha; no portão, ❌ ou débito (`DT`) aceito pelo PO |
+| 30 | Rota da OpenAPI × rota do `05`, nos dois sentidos, e status declarados ([`implementation-api-design.md`](implementation-api-design.md) API-5, API-6, API-12) | parte `http` do `measure.json` (conversor `openapi`) × rotas do `05` × régua (§4.9) | Task · portão | Task não fecha; no portão, ❌ ou débito (`DT`) aceito pelo PO |
+| 31 | Gramática mecânica da rota (kebab-case, `/v<n>/`, aninhamento ≤ 2, sem extensão nem barra final) e paginação de toda lista (API-1, API-7) | parte `http` do `measure.json` × régua | Task · portão | Task não fecha; no portão, ❌ ou débito (`DT`) aceito pelo PO |
 | 32 | GET só despacha consulta (API-3; a linha 4 vista da borda) | Teste de arquitetura (V6) | testes | **Bloqueia o merge** |
 | 33 | `Cache-Control: no-store` em resposta autenticada (API-9) | Teste de integração da unidade, comando na Ficha (V23), saída no relatório de entrega | testes | **Bloqueia o merge** |
 
-**Regra sem medida (linhas 1, 6, 8 e 25–28):** a chave de medida vazia no `guards.json` não vira "não se aplica" — reprova o portão, salvo "não aplicável" com o substituto escrito na Ficha. O calendário de adoção (projeto novo, existente, já passou pelo sprint 0) está em [`quality-measure.md`](quality-measure.md).
+**Regra sem medida (linhas 1, 6, 8, 25–28, 30 e 31):** a chave de medida vazia no `guards.json` não vira "não se aplica" — reprova o portão, salvo "não aplicável" com o substituto escrito na Ficha. O calendário de adoção (projeto novo, existente, já passou pelo sprint 0) está em [`quality-measure.md`](quality-measure.md).
 
 ---
 

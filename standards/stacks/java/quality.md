@@ -28,7 +28,8 @@
   "measure": [
     { "tool": "sarif", "command": "pmd check -d src/main/java -R category/java/design.xml/CyclomaticComplexity,category/java/design.xml/NcssCount -f sarif -r {out} --no-fail-on-violation" },
     { "tool": "pmd-cpd", "command": "pmd cpd --language java --minimum-tokens 100 --dir src/main/java --format xml --no-fail-on-violation > {out}" },
-    { "tool": "jdeps", "command": "mvn -q -DskipTests compile; jdeps -verbose:class -dotoutput {dir} target/classes" }
+    { "tool": "jdeps", "command": "mvn -q -DskipTests compile; jdeps -verbose:class -dotoutput {dir} target/classes" },
+    { "tool": "openapi", "command": "mvn -q verify; Copy-Item -LiteralPath target/openapi.json -Destination {out}" }
   ]
 }
 ```
@@ -62,7 +63,7 @@ A regra é a [`implementation-api-design.md`](../../implementation-api-design.md
 
 | Regra | Java | **Ecossistema restrito** |
 |---|---|---|
-| V23 · Q30 · Q31 OpenAPI gerada | springdoc-openapi (Spring) ou SmallRye OpenAPI (Quarkus), em JSON 3.x, gravado na build. Até a v3.72.2, Q30 e Q31 ficam com a frente 2 do QA lendo esse arquivo contra o `05` | a OpenAPI mantida à mão + teste de contrato (V23 "não aplicável" com o substituto) |
+| V23 · Q30 · Q31 OpenAPI gerada | springdoc-openapi (Spring) ou SmallRye OpenAPI (Quarkus), em JSON 3.x, gravado na build. A entrada `openapi` do `measure` (JV-Q2) lê esse arquivo para a Q30 e a Q31 | a OpenAPI mantida à mão + teste de contrato (V23 "não aplicável" com o substituto) |
 | Q32 GET só despacha consulta | ArchUnit: `methods().that().areAnnotatedWith(GetMapping.class).should().beDeclaredInClassesThat().haveSimpleNameEndingWith("QueryController")`, e essas classes não dependem do despachante de comando | o teste de imports por pacote, com as consultas num pacote só |
 | Q33 `no-store` em resposta autenticada | teste de integração (`MockMvc` ou `WebTestClient`) que confere `Cache-Control: no-store`; no Spring Security, `headers().cacheControl()` já liga o `no-store` | igual |
 | API-6 erro | `ProblemDetail` do Spring 6 (`@RestControllerAdvice` com `ErrorResponseException`), `spring.mvc.problemdetails.enabled=true` | — |

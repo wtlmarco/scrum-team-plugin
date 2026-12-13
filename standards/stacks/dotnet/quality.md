@@ -25,7 +25,8 @@ A medida no formato comum ([`quality-measure.md`](../../quality-measure.md)) dá
   "sourceRoots": ["src"],
   "measure": [
     { "tool": "roslyn-metrics", "command": "dotnet build -t:Metrics -nologo; Get-ChildItem -Recurse -Filter *.Metrics.xml | Where-Object { $_.FullName -notmatch '[\\\\/]obj[\\\\/]' } | Copy-Item -Destination {dir}" },
-    { "tool": "jscpd", "command": "npx jscpd src --format csharp --reporters json --output {dir} --silent" }
+    { "tool": "jscpd", "command": "npx jscpd src --format csharp --reporters json --output {dir} --silent" },
+    { "tool": "openapi", "command": "dotnet build src/{Produto}.Api -nologo -p:OpenApiGenerateDocuments=true -p:OpenApiDocumentsDirectory={dir}" }
   ]
 }
 ```
@@ -33,6 +34,7 @@ A medida no formato comum ([`quality-measure.md`](../../quality-measure.md)) dá
 - **Funções (Q6):** `roslyn-metrics` lê o XML do pacote `Microsoft.CodeAnalysis.Metrics` (o mesmo de §3): complexidade ciclomática, linhas e parâmetros de cada método. Cada projeto grava o seu `*.Metrics.xml`; o comando copia todos para `{dir}` e o conversor junta. Quem já roda os analisadores com SARIF (`-p:ErrorLog=build.sarif%2Cversion=2.1`, CA1502 com o limite de §4.4) pode usar `{ "tool": "sarif", … }` no lugar; o SARIF só traz o método **acima** do limite.
 - **Duplicação (Q8, Q28):** jscpd (com o percentual do projeto) ou o CPD do PMD (`pmd cpd --language cs --minimum-tokens 100 --dir src --format xml --no-fail-on-violation > {out}`, conversor `pmd-cpd`, sem percentual).
 - **Arestas (Q1, Q26, Q27):** sem ferramenta, o plugin lê os `using` de cada arquivo e resolve o namespace pela pasta (`Acme.Vendas.Domain` → `src/Acme.Vendas/Domain/`). O teste de arquitetura de §5 continua valendo; a medida é a verificação comum a todas as stacks.
+- **Borda HTTP (Q30, Q31; v3.73.1):** `openapi` lê o documento que o `Microsoft.Extensions.ApiDescription.Server` grava na build ([`guide.md`](guide.md) §10.5); o conversor pega o `.json` de `{dir}`. Uma entrada por unidade com borda; unidade sem borda não entra.
 - **Módulos:** da seção **Módulos** do SDD técnico (`03`), um por projeto ou por pasta de funcionalidade, como o desenho declarar.
 
 
@@ -44,7 +46,7 @@ A regra é a [`implementation-api-design.md`](../../implementation-api-design.md
 |---|---|
 | **V23** gerador da OpenAPI | `Microsoft.AspNetCore.OpenApi` com `Microsoft.Extensions.ApiDescription.Server` (`<OpenApiGenerateDocuments>true</OpenApiGenerateDocuments>`); o arquivo sai em `dotnet build` na pasta de `<OpenApiDocumentsDirectory>` (ex.: `artifacts/openapi/<unidade>.json`). Swashbuckle (`swagger tofile`) ou NSwag onde o projeto já os usa |
 | **V23** teste da linha 33 | `dotnet test tests/{Produto}.Integration.Tests --filter "Category=CacheControl"` |
-| **Q30 · Q31** rota e status × `05`, gramática e paginação | até a v3.72.2, frente 2 do QA lendo o arquivo da V23 contra o `05`; depois, a entrada `openapi` do `quality.measure` (§6) |
+| **Q30 · Q31** rota e status × `05`, gramática e paginação | a entrada `openapi` do `quality.measure` (§6), contra as rotas do `05` e a régua ([`quality-measure.md`](../../quality-measure.md) §6) |
 | **Q32** GET só despacha consulta | `{Produto}.Architecture.Tests` (guide §10.7), no mesmo `dotnet test` da linha 1 |
 | **Q33** `no-store` em resposta autenticada | o teste da V23, linha acima |
 

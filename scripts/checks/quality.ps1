@@ -22,7 +22,8 @@
 # v3.69.0 (plano da régua de qualidade, decisões do stakeholder de 05/12): toda chamada também MEDE no formato comum
 # (standards/quality-measure.md; quality-lib.ps1) — arquivos, linhas, módulos do SDD, anéis, guards.json → quality.measure
 # (conversores em quality-formats/) ou a varredura de import — e grava measure.json e growth.md ao lado do result.md. As
-# linhas Q1 (arestas × anéis), Q6 (funções), Q8 e Q25–Q29 saem da medida, comparadas com a régua
+# linhas Q1 (arestas × anéis), Q6 (funções), Q8 e Q25–Q29 saem da medida, comparadas com a régua; v3.73.1: Q30 e Q31 (borda
+# HTTP: a OpenAPI do conversor openapi × as rotas do 05), quando o projeto tem borda
 # (.team-project/quality/baseline.json). "Não configurado" das regras 1, 6, 8 e 25–28 reprova pelo calendário (projeto novo:
 # sempre; existente: depois do sprint 0 e de um sprint de aviso); antes dele, a linha avisa e não reprova.
 #   -Measure          só a medida e as linhas dela (sem os comandos de quality nem as buscas Q9/Q17)
@@ -36,7 +37,8 @@
 #   -Debt <DT-nnn> -Rule <Qnn> -Path <arquivo|módulo> [-Value <n>]   o achado tardio (§6.1, momento 4): a exceção da régua com o
 #                     DT — a linha do Product Backlog é do PO. Sem -Value, a Q25 mede as linhas do arquivo agora.
 #                     v3.70.4: -Path também é o ciclo da Q27 ("a ↔ b"), a aresta da Q1 ("origem → destino") ou o par da Q28
-#                     ("a ⇄ b"); Q27 e Q1 sem -Value valem 1. Toda regra da régua (Q1, Q6, Q25–Q28) lê a exceção.
+#                     ("a ⇄ b"); Q27 e Q1 sem -Value valem 1. v3.73.1: na Q30 e na Q31, a operação ("GET /v1/pedidos/{id}"),
+#                     que sem -Value vale 1 (o número de divergências da operação que a exceção permite). Toda regra da régua (Q1, Q6, Q25–Q28) lê a exceção.
 #   -Repeated         o achado com a mesma causa e a mesma regra em 2 sprints ou mais (validation.md dos 4 últimos): proposta de
 #                     verificação automática para a retrospectiva (plano v3.69 §6.4)
 
@@ -69,11 +71,14 @@ if ($Debt) {
     if (-not (Read-QmBaseline $Root)) { [Console]::Error.WriteLine('quality -Debt: sem régua (.team-project/quality/baseline.json) — não há o que excetuar; grave-a antes (quality.ps1 -Baseline -Init ou o sprint 0).'); exit 2 }
     # v3.70.4: Q27 (ciclo "a ↔ b"), Q1 (aresta "origem → destino") e Q28 (par "a ⇄ b") — o -Path é a chave, como o sprint 0
     # a grava; Q27 e Q1 valem 1 sem -Value.
-    $rel0 = if ($Rule -eq 'Q27') { ConvertTo-QmCycleKey $Path } elseif ($Rule -eq 'Q28') { (@(($Path -replace '\\', '/') -split '⇄' | ForEach-Object { $_.Trim() -replace '^\./', '' } | Where-Object { $_ } | Sort-Object)) -join ' ⇄ ' } elseif ($Rule -eq 'Q1') { (($Path -replace '\\', '/') -replace '(^|\s)\./', '$1').Trim() } else { ($Path -replace '\\', '/') -replace '^\./', '' }
+    # v3.73.1: Q30 e Q31 — o -Path é a operação (`GET /v1/pedidos/{id}`), normalizada; sem -Value valem 1 (uma divergência)
+    $hp = [regex]::Match($Path, '^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(/\S*)\s*$', 'IgnoreCase')
+    if ($Rule -in 'Q30', 'Q31' -and -not $hp.Success) { [Console]::Error.WriteLine("quality -Debt: na $Rule o -Path é a operação, 'VERBO /caminho' (ex.: 'GET /v1/pedidos/{id}')."); exit 2 }
+    $rel0 = if ($Rule -in 'Q30', 'Q31') { ConvertTo-HttpOpKey $hp.Groups[1].Value $hp.Groups[2].Value } elseif ($Rule -eq 'Q27') { ConvertTo-QmCycleKey $Path } elseif ($Rule -eq 'Q28') { (@(($Path -replace '\\', '/') -split '⇄' | ForEach-Object { $_.Trim() -replace '^\./', '' } | Where-Object { $_ } | Sort-Object)) -join ' ⇄ ' } elseif ($Rule -eq 'Q1') { (($Path -replace '\\', '/') -replace '(^|\s)\./', '$1').Trim() } else { ($Path -replace '\\', '/') -replace '^\./', '' }
     $val = $Value
     if ($val -lt 0) {
         $full0 = Join-Path $Root $rel0
-        if ($Rule -in 'Q27', 'Q1') { $val = 1 }
+        if ($Rule -in 'Q27', 'Q1', 'Q30', 'Q31') { $val = 1 }
         elseif ($Rule -eq 'Q25' -and (Test-Path -LiteralPath $full0 -PathType Leaf)) { $val = Get-QmLoc $full0 }
         else { [Console]::Error.WriteLine("quality -Debt: -Value é obrigatório para $Rule (a Q25 de um arquivo existente se mede sozinha; a Q27 e a Q1 valem 1)."); exit 2 }
     }

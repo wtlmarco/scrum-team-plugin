@@ -4223,6 +4223,66 @@ Put $pc69 'tools/r.sarif' '{"version":"2.1.0","runs":[{"results":[{"ruleId":"CA1
 Put $pc69 '.team-project/guards.json' '{ "quality": { "measure": [ { "tool": "sarif", "command": "Copy-Item -LiteralPath tools/r.sarif -Destination {out}" }, { "tool": "pmd", "command": "Write-Output x" } ] } }'
 $r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $pc69)
 Check 'v3.69.0: conversor SARIF (complexidade da mensagem; achado de outra regra fora) e ferramenta sem conversor (falha da medida)' $r 1 @('Q6 aviso: .*src/m2/b\.ts:1 run \(complexidade 25\)', 'medida falhou: .*conversor desconhecido ''pmd''', '^(?![\s\S]*CA1822)')
+# v3.73.1 (plano-api-design.md, etapa 3): a borda HTTP na régua — o conversor openapi, as rotas do 05, a Q30 (OpenAPI × 05
+# nos dois sentidos e status de sucesso) e a Q31 (o mecânico da rota e a paginação), a régua por operação e a exceção.
+$ph731 = Join-Path $tmp 'quality-http'; New-Project $ph731
+Put $ph731 'src/pedidos/api.ts' "export const api = 1;`n"
+$sdd731 = "# 03. Arquitetura`n`n## Módulos`n`n| Módulo | Pasta | Responsabilidade |`n|---|---|---|`n| pedidos | ``src/pedidos/`` | pedidos |`n`n# 2b. Ficha`n`n| # | Vinculação | Valor |`n|---|---|---|`n| V6 | Regra de dependência | não aplicável — revisão do QA |`n| V9 | Duplicação | não aplicável — revisão do QA |`n| V13 | Métricas | não aplicável — revisão do QA |`n"
+Put $ph731 'docs/sdd/03-architecture.md' $sdd731
+$doc731 = "# 05. Modelagem de APIs`n`n## Pedidos`n`n``````http`nGET    /v1/pedidos          # lista`nPOST   /v1/pedidos`nGET    /v1/pedidos/{pedidoId}`nDELETE /v1/pedidos/{id}`n```````n"
+Put $ph731 'docs/sdd/05-api-model.md' $doc731
+Put $ph731 '.team-project/guards.json' '{}'
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $ph731)
+Check 'v3.73.1: borda pelo 05 e sem a entrada openapi — Q30 e Q31 não configuradas (projeto existente: aviso)' $r 0 @('Q30 não configurado: .*sem a entrada openapi em quality\.measure \(4 rota\(s\) em docs/sdd/05-api-model\.md\)', 'Q31 não configurado')
+Put $ph731 'docs/sdd/03-architecture.md' ($sdd731 + "| V23 | Borda HTTP | não aplicável — sem borda HTTP própria |`n")
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $ph731)
+Check 'v3.73.1: V23 "não aplicável" na Ficha — Q30 e Q31 não aplicáveis' $r 0 @('Q30 não aplicável: .*Ficha V23', 'Q31 não aplicável: .*Ficha V23')
+Put $ph731 'docs/sdd/03-architecture.md' $sdd731
+$oa731 = '{ "openapi": "3.1.0", "servers": [ { "url": "https://api.test/v1" } ],' +
+    ' "components": { "schemas": { "Pagina": { "type": "object", "properties": { "items": { "type": "array" }, "total": { "type": "integer" } } } } },' +
+    ' "paths": {' +
+    '  "/pedidos": { "get": { "parameters": [ { "name": "page", "in": "query" }, { "name": "pageSize", "in": "query" } ], "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Pagina" } } } } } },' +
+    '               "post": { "responses": { "201": {}, "422": {} } } },' +
+    '  "/pedidos/{id}": { "get": { "responses": { "200": {} } }, "put": { "responses": { "200": {} } } },' +
+    '  "/Clientes/{a}/x/{b}/y/{c}": { "get": { "responses": { "404": {} } } },' +
+    '  "/itens.json": { "get": { "responses": { "200": { "content": { "application/json": { "schema": { "type": "array" } } } } } } },' +
+    '  "/lotes/": { "get": { "responses": { "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Pagina" } } } } } } }' +
+    ' } }'
+Put $ph731 'tools/openapi.json' $oa731
+Put $ph731 '.team-project/guards.json' '{ "quality": { "measure": [ { "tool": "openapi", "command": "Copy-Item -LiteralPath tools/openapi.json -Destination {out}" } ] } }'
+Put $ph731 '.team-project/sprints/0/foundation.md' "# Sprint 0`n`n| Campo | Valor |`n|---|---|`n| **Tipo** | novo — o SDD veio do /sm sdd |`n| **Estado** | concluído |`n"
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $ph731)
+Check 'v3.73.1: projeto novo — verbo divergente (PUT na OpenAPI, DELETE no 05), rota só na OpenAPI, sem 2xx, kebab-case, aninhamento, extensão, barra e lista sem paginação reprovam' $r 1 @('Q30 falhou: .*PUT /v1/pedidos/\{id\}: só na OpenAPI \(falta no 05\)', 'Q30 falhou: .*DELETE /v1/pedidos/\{id\}: no 05 e não na OpenAPI', 'Q30 falhou: .*GET /v1/Clientes/\{a\}/x/\{b\}/y/\{c\}: só na OpenAPI \(falta no 05\), sem status de sucesso', 'Q31 falhou: .*GET /v1/Clientes/\{a\}/x/\{b\}/y/\{c\}: aninhamento acima de dois níveis, segmento fora de kebab-case', 'Q31 falhou: .*GET /v1/itens\.json: extensão no caminho, lista sem paginação', 'Q31 falhou: .*GET /v1/lotes/: barra no fim, lista sem paginação', '^(?![\s\S]*GET /v1/pedidos: )')
+Put $ph731 '.team-project/guards.json' '{ "quality": { "measure": [ { "tool": "openapi", "command": "Write-Output nada" } ] } }'
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $ph731)
+Check 'v3.73.1: o comando que não grava a OpenAPI é falha da medida, não "não aplicável"' $r 1 @('medida falhou: .*a saída de openapi não foi lida.*a OpenAPI não foi gravada', 'Q30 falhou: .*sem medida')
+Put $ph731 '.team-project/guards.json' '{ "quality": { "measure": [ { "tool": "openapi", "command": "Copy-Item -LiteralPath tools/openapi.json -Destination {out}" } ] } }'
+Remove-Item -LiteralPath (Join-Path $ph731 '.team-project/sprints/0') -Recurse -Force
+$r = Invoke-Check 'quality.ps1' @('-Baseline', '-Init', '-Root', $ph731)
+$bp731 = Join-Path $ph731 '.team-project/quality/baseline.json'
+$bj731 = [System.IO.File]::ReadAllText($bp731, $utf8) | ConvertFrom-Json
+Check 'v3.73.1: a régua grava sources.http e as divergências de cada operação (http.operations)' @{ Code = $r.Code; Out = "src=$($bj731.sources.http) ops=$(@($bj731.http.operations.PSObject.Properties).Count) put=$(@($bj731.http.operations.'PUT /v1/pedidos/{}'.Q30) -join ',')" } 0 @('src=openapi ops=8 put=so-openapi')
+$bj731.enforceFrom = 1; [System.IO.File]::WriteAllText($bp731, ($bj731 | ConvertTo-Json -Depth 8), $utf8)
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $ph731)
+Check 'v3.73.1: a divergência que a régua já tinha não piora e passa; nenhuma nova' $r 0 @('Q30 ok: .*com a divergência que a régua já tinha, sem piorar', 'Q31 ok: .*3 com a divergência que a régua já tinha')
+Put $ph731 'tools/openapi.json' ($oa731.Replace('"/lotes/":', '"/Novo-Item": { "get": { "responses": { "200": {} } } }, "/lotes/":'))
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $ph731)
+Check 'v3.73.1: régua em vigor — a operação nova que diverge reprova; as antigas, não' $r 1 @('Q31 falhou: .* — 1: GET /v1/Novo-Item: segmento fora de kebab-case', 'Q30 falhou: .* — 1: GET /v1/Novo-Item: só na OpenAPI', '^(?![\s\S]*Q31 falhou: .*itens\.json)')
+$r = Invoke-Check 'quality.ps1' @('-Debt', 'DT-031', '-Rule', 'Q31', '-Path', 'GET /v1/Novo-Item/', '-Root', $ph731)
+$r2 = Invoke-Check 'quality.ps1' @('-Debt', 'DT-031', '-Rule', 'Q31', '-Path', 'src/pedidos/api.ts', '-Root', $ph731)
+Check 'v3.73.1: quality -Debt na Q31 grava a exceção pela operação normalizada; caminho de arquivo é recusado' @{ Code = $r.Code; Out = $r.Out + "`nR2=$($r2.Code) $($r2.Out)" } 0 @('exceção da régua gravada — DT-031 · Q31 · GET /v1/Novo-Item · 1', 'R2=2 .*o -Path é a operação')
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $ph731)
+Check 'v3.73.1: a exceção da Q31 deixa passar a operação até o valor gravado; a Q30 dela segue reprovando' $r 1 @('Q31 ok: .*1 pela exceção da régua \(DT\)', 'Q30 falhou: .* — 1: GET /v1/Novo-Item')
+$bj731 = [System.IO.File]::ReadAllText($bp731, $utf8) | ConvertFrom-Json
+$bj731.sources.PSObject.Properties.Remove('http'); [System.IO.File]::WriteAllText($bp731, ($bj731 | ConvertTo-Json -Depth 8), $utf8)
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $ph731)
+Check 'v3.73.1: régua gravada antes da borda (sem sources.http) — não separa nova de antiga: aviso, com a ordem de regravar' $r 0 @('Q30 aviso: .*régua foi gravada sem a medida da borda HTTP', 'Q30 ok:')
+$pn731 = Join-Path $tmp 'quality-http-none'; New-Project $pn731
+Put $pn731 'src/a.ts' "export const a = 1;`n"
+Put $pn731 '.team-project/guards.json' '{}'
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $pn731)
+Check 'v3.73.1: sem rota no 05 e sem a entrada openapi (app sem API própria) — Q30 e Q31 não saem' $r 0 @('Q25 ', '^(?![\s\S]*Q3[01] )')
+
 # v3.69.3 (as outras stacks): os conversores roslyn-metrics, pmd-cpd e jdeps, a varredura do Go pelo go.mod, as mensagens do
 # ruff e do golangci-lint no SARIF e o bloco measure de cada perfil de stack.
 $pj = Join-Path $tmp 'quality-java'; New-Project $pj
