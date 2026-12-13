@@ -4759,3 +4759,28 @@ function Invoke-GitFinish([string]$Root, [string]$Track, [string]$Id, [string]$T
     $out.Url = Get-GitCompareUrl $Root $(if ($base) { $base } else { 'develop' }) $branch
     return $out
 }
+
+# ---------------- borda HTTP (v3.73.1) ----------------
+
+# A chave de uma operação HTTP: o verbo em maiúsculas e o caminho sem query, sem barra final e com todo parâmetro como {}
+# — "GET /v1/pedidos/{id}" e "get /v1/pedidos/{pedidoId}/" são a mesma operação (Q30, a exceção da Q30/Q31 pelo -Path).
+function ConvertTo-HttpOpKey([string]$Method, [string]$Path) {
+    $p = (([string]$Path) -replace '[?#].*$', '').Trim()
+    if ($p.Length -gt 1) { $p = $p.TrimEnd('/') }
+    $p = $p -replace '\{[^}]*\}', '{}'
+    return ("$($Method.Trim().ToUpperInvariant()) $p")
+}
+
+# As rotas do 05 (deliverables/sdd/05-api-model.md: "Rotas só nos blocos ```http"): uma por linha "VERBO /caminho" dentro
+# de bloco ```http, sem o comentário. Rota com placeholder do modelo (<recursos>) não conta. Reaproveitada pelo QA (frente 5).
+function Get-ApiDocRoutes([string]$Text) {
+    $out = New-Object System.Collections.ArrayList; $in = $false
+    foreach ($ln in ($Text -split "`r?`n")) {
+        if ($ln -match '^\s*```') { $in = (-not $in) -and ($ln -match '^\s*```\s*http\b'); continue }
+        if (-not $in) { continue }
+        $m = [regex]::Match($ln, '^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(/\S*)', 'IgnoreCase')
+        if (-not $m.Success -or $m.Groups[2].Value -match '<') { continue }
+        [void]$out.Add([pscustomobject]@{ method = $m.Groups[1].Value.ToUpperInvariant(); path = $m.Groups[2].Value; key = (ConvertTo-HttpOpKey $m.Groups[1].Value $m.Groups[2].Value) })
+    }
+    return @($out)
+}

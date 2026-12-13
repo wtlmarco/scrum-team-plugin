@@ -2,7 +2,7 @@
 
 > **Versão base:** v3.71.0 do `scrum-team-plugin` (revalidado em 11/12/2026 contra a régua de qualidade da v3.69.2 à v3.70.4; ver §11)
 > **Status:** **Aprovado para execução.** As decisões P1–P5 foram colhidas em 07/12/2026 e já estão no corpo do plano. O congelamento D2 de 06/12/2026 foi liberado em 11/12/2026 (decisão D7 do `plano-consumo-medido.md`). Pela D6 daquele plano, este sai depois da Entrega 1 de consumo (v3.71.0, já mesclada)
-> **Versão-alvo:** a próxima minor livre. Se nada entrar antes, **v3.72.0 a v3.72.2** (a primeira sai como `.0` porque traz entrada de `process-changelog.md`, R18)
+> **Versão-alvo:** v3.72.0 e v3.72.1 entregues (PR #291 e #293). A v3.73.0, de outra tarefa, entrou antes da etapa 3, que passa a **v3.73.1** (`PATCH` sobre a linha vigente, R18)
 > **Rota:** `/review`. O Arquiteto é o dono editorial de `standards/` (R16); o QA e o modelo do plano mudam na mesma rodada
 > **Data de elaboração:** 07/12/2026 · **atualizado para execução:** 07/12/2026 · **revalidado:** 11/12/2026
 
@@ -30,7 +30,7 @@ Esta seção é o que se segue no dia da execução. O resto do documento é o c
 |---|---|---|---|
 | **v3.72.0** | `feat/v3.72.0` a partir de `develop` | Etapa 1 da §6: o standard, o nível 1, o appsec, o `05`, o **.NET §11** (para a contradição sumir de uma vez), o modelo do plano com a **regra do `plan.ps1`** que confere o Contrato HTTP, o Delta técnico e o QA | **sim**, uma entrada (Arquiteto e QA, barreira de 10 KB) |
 | **v3.72.1** | `fix/v3.72.1` a partir de `develop` (ou empilhada na v3.72.0, se esta ainda não estiver mesclada) | Etapa 2 da §6: o resto dos perfis de stack e o complemento de rate limit no appsec | não (`PATCH`) |
-| **v3.72.2** | `fix/v3.72.2`, mesma regra | Etapa 3 da §6: o conversor `openapi` do `quality.measure`, a parte `http` do `measure.json` e da régua, Q30/Q31 no `quality.ps1`, a leitura do `05` no `lib.ps1` e os casos da suíte | não (`PATCH`) |
+| **v3.73.1** (era v3.72.2) | `fix/v3.73.1` a partir de `develop` (`99beaf3`, com a v3.73.0) | Etapa 3 da §6: o conversor `openapi` do `quality.measure`, a parte `http` do `measure.json` e da régua, Q30/Q31 no `quality.ps1`, a leitura do `05` no `lib.ps1` e os casos da suíte | não (`PATCH`) |
 
 ### 0.3 Em cada entrega
 
@@ -288,7 +288,9 @@ Cada regra traz **o que precisa ser verdade**, **como se verifica** e **onde est
 
 Node como backend continua sem perfil. Projeto Node segue o nível 1 e preenche a Ficha (como já acontece hoje com qualquer stack sem perfil).
 
-### Etapa 3: v3.72.2, a conferência mecânica
+### Etapa 3: v3.73.1 (era v3.72.2), a conferência mecânica
+
+> **Revisto em 12/12/2026 depois da v3.73.0.** Aquela entrega mudou a medida da Task: o `verify full` julga só as **linhas da Task**, pelo `git blame` dos arquivos de produção do plano (`quality-phases.ps1` `Get-QmTaskLines`, `Invoke-QmTaskMeasure`), a Q6 julga função por função (nova pelo limite cheio, antiga tocada pelo teto da régua, intocada não reprova) e o baseline grava `sources` (o que a medida trouxe, `Test-QmBaselineMeasured`). A etapa 3 segue o mesmo modelo, nas três linhas abaixo marcadas **v3.73**.
 
 | Arquivo | Mudança |
 |---|---|
@@ -302,9 +304,11 @@ Node como backend continua sem perfil. Projeto Node segue o nível 1 e preenche 
 | `scripts/checks/quality.ps1` · `quality-lib.ps1` `Get-QmRows` | regras **Q30** (OpenAPI × `05`, nos dois sentidos, e status) e **Q31** (gramática mecânica e paginação). Sem a entrada `openapi` e sem a V23 "não aplicável", vale o calendário do `quality-measure.md` §5: **reprova** no projeto novo e **avisa** no existente até o sprint 0 e o `enforceFrom`. Não reprova de imediato |
 | `baseline.json` (P5: bloqueia o novo, avisa o antigo) | a régua ganha `http.operations`, gravada pelos mesmos escritores de sempre (`-Baseline -Init`, o portão aprovado e o fechamento do `fix`; nenhuma Task). Operação **fora** da régua, ou alterada desde ela, cumpre a regra e **reprova** se divergir. Operação da régua que já divergia **não piora** e sai como aviso, como a Q29. O débito aceito vira **exceção** com `rule: "Q30"` ou `"Q31"` e `path: "VERBO /caminho"`, pelo `gate.ps1` ou pelo `quality.ps1 -Debt` (nunca à mão). **Substitui a lista `api.routes`** desta versão do plano |
 | `scripts/checks/gate.ps1` | o achado da Q30 ou da Q31 resolvido como `debt` vira exceção, como as Q1, Q6 e Q25–Q28 |
-| Task (`verify.ps1` full, `close.ps1`, R7-qualidade) | a OpenAPI não aponta arquivo. Por isso, na Task, a Q30 e a Q31 medem as **operações novas ou alteradas em relação à régua**, e não os arquivos do plano |
+| Task (`verify.ps1` full, `close.ps1`, R7-qualidade) | a OpenAPI não aponta arquivo. Por isso, na Task, a Q30 e a Q31 medem as **operações novas ou alteradas em relação à régua**, e não os arquivos do plano. **v3.73:** a medida da Task só roda quando ela tem linha nos arquivos de produção do plano (`Invoke-QmTaskMeasure`, `applies`); a parte `http` entra nessa mesma medida, sem caminho próprio. Operação **nova** (fora da régua) cumpre a regra inteira, como a função nova da Q6; operação da régua não pode ganhar divergência que não tinha. **Feito assim na v3.73.1:** a OpenAPI não diz qual operação a Task tocou, então a régua guarda, por operação, os códigos de divergência de cada regra, e só o código novo reprova — a operação intocada tem os mesmos códigos e passa |
+| `baseline.json` · `New-QmBaseline` · `Test-QmBaselineMeasured` | **v3.73:** `sources.http` grava o conversor que mediu as operações. Régua sem `sources.http` (gravada antes da v3.73.1): a Q30 e a Q31 da Task saem como **aviso** com a ordem de regravar a régua no portão (`quality.ps1 -Baseline`), como a Q6 sem `maxFnLoc`; sem isso, toda operação existente pareceria nova e reprovaria |
+| `standards/quality-measure.md` (v3.73) | registrar também o que a v3.73.0 não registrou: o `sources` do baseline, o `owned` da medida da Task e a regra "a Task julga só as linhas dela" (§4 e §6) |
 | `standards/quality-measure.md` | §1 (linhas 30 e 31 nas regras), §2 (a parte `http`), §3 (o conversor `openapi`), §4 (`http.operations` na régua), §5 (V23 para as linhas 30 e 31), §6 (onde as linhas 30 e 31 leem a medida), §8 (a chave `VERBO /caminho` do `-Path`) |
-| `guards.json` de referência dos perfis | a entrada `openapi` no bloco `measure` (etapa 2 traz o comando de cada stack) |
+| `guards.json` de referência dos perfis | a entrada `openapi` no bloco `measure` (etapa 2 traz o comando de cada stack). Nos quatro perfis de back-end (`dotnet`, `java`, `python`, `go` `quality.md`), o texto "até a v3.72.2, frente 2 do QA" passa a dizer que a Q30 e a Q31 vêm da medida |
 | `scripts/checks/tests/` | casos: rota só na OpenAPI, rota só no `05`, verbo divergente, segmento fora de kebab-case, aninhamento de três níveis, lista sem paginação, V23 "não aplicável — sem borda", sem entrada `openapi` (reprova no novo, avisa no existente), comando que não gera (falha da medida), operação da régua que já divergia (aviso), operação nova que diverge (reprova), exceção `Q30` com `VERBO /caminho` (passa até o valor gravado) |
 | `hooks/` | nada. A conferência roda na Task e no portão, não no hook |
 
@@ -389,4 +393,4 @@ O plano foi escrito em 07/12, sobre a v3.70.3. Entre essa data e a v3.71.0, a r�
 
 **Conteúdo de API (boas práticas de HTTP), corrigido de passagem:** o `traceId` do exemplo era um `traceparent` inteiro, e agora é o trace-id de 32 dígitos. Sem `type` específico, vale `about:blank`. A tabela canônica ganha 405 (com `Allow`) e 415, e o 401 leva `WWW-Authenticate`. O PATCH usa `merge-patch+json`, que já tem a semântica de "ausente não mexe". A OpenAPI é 3.0 ou 3.1, em JSON. `RateLimit-*` e `Idempotency-Key` são rascunhos do IETF e estão nos riscos.
 
-**Versões:** a v3.71.0 foi usada pela Entrega 1 do `plano-consumo-medido.md`. Este plano passa a v3.72.0–v3.72.2, ou às próximas livres no dia da execução.
+**Versões:** a v3.71.0 foi usada pela Entrega 1 do `plano-consumo-medido.md`. Este plano saiu como v3.72.0 e v3.72.1; a etapa 3 passa a v3.73.1, porque a v3.73.0 entrou antes (12/12/2026).

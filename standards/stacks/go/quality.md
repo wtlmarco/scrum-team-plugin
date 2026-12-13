@@ -26,7 +26,8 @@
   "sourceRoots": ["internal", "cmd"],
   "measure": [
     { "tool": "sarif", "command": "golangci-lint run --enable-only gocyclo,funlen --issues-exit-code 0 --output.sarif.path {out}" },
-    { "tool": "jscpd", "command": "npx jscpd internal cmd --format go --reporters json --output {dir} --silent" }
+    { "tool": "jscpd", "command": "npx jscpd internal cmd --format go --reporters json --output {dir} --silent" },
+    { "tool": "openapi", "command": "go run ./cmd/api openapi > {out}" }
   ]
 }
 ```
@@ -60,7 +61,7 @@ A regra é a [`implementation-api-design.md`](../../implementation-api-design.md
 
 | Regra | Go | **Ecossistema restrito** |
 |---|---|---|
-| V23 · Q30 · Q31 OpenAPI | ogen (a especificação é a fonte, o código do servidor sai dela) ou huma (a especificação sai do código), em JSON 3.x. Até a v3.72.2, Q30 e Q31 ficam com a frente 2 do QA lendo esse arquivo contra o `05` | a OpenAPI mantida à mão + teste de contrato (V23 "não aplicável" com o substituto) |
+| V23 · Q30 · Q31 OpenAPI | ogen (a especificação é a fonte, o código do servidor sai dela) ou huma (a especificação sai do código), em JSON 3.x. A entrada `openapi` do `measure` (GO-Q2: o subcomando `openapi` do huma; no ogen, `Copy-Item -LiteralPath api/openapi.json -Destination {out}`) lê esse arquivo para a Q30 e a Q31 | a OpenAPI mantida à mão + teste de contrato (V23 "não aplicável" com o substituto) |
 | Q32 GET só despacha consulta | os handlers de leitura num pacote só (`internal/api/consulta`); o depguard proíbe esse pacote de importar o de comandos, e um teste percorre as rotas do roteador (`chi.Walk`, ou a lista do `http.ServeMux` montada na composição) e confere que todo `GET` aponta para esse pacote | o teste de imports por pacote (`go list -deps`) |
 | Q33 `no-store` em resposta autenticada | teste com `httptest` sobre o roteador montado, que confere o cabeçalho; o `no-store` sai do middleware do grupo autenticado | igual |
 | API-6 erro | um escritor só de `application/problem+json` chamado pelos handlers (sem `http.Error` com texto solto) | — |

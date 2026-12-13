@@ -13,6 +13,27 @@
 
 ---
 
+## v3.73.1 — 2026-12-12
+**Branch:** `fix/v3.73.1` a partir de `develop` (`99beaf3`, com a v3.73.0) · **Origem:** plano `melhorias/plano-api-design.md`, etapa 3 (era a v3.72.2; a v3.73.0 entrou antes), revista para o modelo da v3.73.0 · **Processo:** não (`PATCH`) · **Regra nova:** não. A Q30 e a Q31 já estavam no Quadro desde a v3.72.0, na frente 2 do QA; agora têm medida
+
+**O que muda:**
+- **O conversor `openapi`** (`scripts/checks/quality-formats/openapi.ps1`): lê a OpenAPI 3.0 ou 3.1 em JSON (de `{out}` ou de um `.json` em `{dir}`) e preenche a parte `http` do `measure.json`: por operação, o verbo, o caminho com o do primeiro `servers`, os status, se a resposta 2xx é lista e os parâmetros de query. O Swagger 2.0 é recusado, e o comando que não grava o documento é falha da medida.
+- **As rotas do `05`** (`lib.ps1` `Get-ApiDocRoutes`, `ConvertTo-HttpOpKey`; `quality-lib.ps1` `Find-QmApiDoc`): as linhas `VERBO /caminho` dos blocos ` ```http `, achadas em `quality.apiDoc` ou no `05-*.md` da pasta do `03`. A operação é comparada pela chave normalizada (o parâmetro vira `{}`, sem barra final).
+- **Q30 e Q31** (`quality-lib.ps1` `Get-QmHttpCodes`, `Get-QmRows`):
+  - a Q30 confere a rota só na OpenAPI, a rota só no `05` e a operação sem status 2xx;
+  - a Q31 confere a barra no fim, a falta do `/v<n>/`, mais de dois parâmetros no caminho, o segmento fora de kebab-case ou com extensão, e o GET que devolve lista sem `page`+`pageSize` ou `cursor`+`limit`.
+  - Só saem quando o projeto tem borda (rota no `05` ou a entrada `openapi`). Sem a entrada, vale o calendário do "não configurado", e a V23 "não aplicável" passa.
+- **A régua por operação** (`New-QmBaseline`): `sources.http` e `http.operations` com os códigos de divergência de cada operação. Só o código novo reprova, e a operação intocada passa. A régua sem `sources.http` torna a divergência um aviso, com a ordem de regravar a régua.
+- **A exceção** (`quality.ps1 -Debt`, `quality-debt.ps1` `Add-QmGateDebts`): `-Rule Q30|Q31 -Path 'VERBO /caminho'`, que vale 1 sem `-Value`. O débito do portão acha a operação na coluna Onde ou na resolução, e o caminho de arquivo é recusado.
+- **Documentos:**
+  - `implementation-principles.md` §7: as linhas 30 e 31 leem a medida e entram na nota "Regra sem medida", adiada da v3.72.0;
+  - `quality-measure.md`: a parte `http`, o conversor, a régua por operação, a V23 e a chave da exceção, e também o que a v3.73.0 não registrou, que são o `sources` da régua e a Task julgada pelas próprias linhas (`owned`);
+  - perfis .NET, Java, Python e Go: a entrada `openapi` no `measure`.
+
+**Como verificar:** `run-all-tests.ps1 -Only 'v3\.73\.1'` (11 casos: não configurado, V23 n/a, as divergências no projeto novo, comando que não grava, régua gravada, divergência antiga que passa, operação nova que reprova, `-Debt` da Q31, a exceção na medida, régua sem `sources.http` e projeto sem borda; o caso dos perfis da v3.69.3 confere a entrada `openapi`). `-Full`: 1591 casos, 4 falhas de ambiente (projeto de teste sem `git init` na rodada); os 4 rodados de novo isolados: 94/0.
+
+**Projeto antigo:** nada a fazer até configurar a entrada `openapi`. Depois dela, a régua gravada antes torna as divergências um aviso até o próximo portão a regravar.
+
 ## v3.73.0 — 2026-12-12
 **Branch:** `feat/v3.73.0` a partir de `develop` (`e5e9201`, com a v3.72.1) · **Origem:** `plugin-report.md` do sprint 9 do garden (a parada da T-130) e o plano `melhorias/plano-v3.73-bloqueio-e-diff.md` · **Processo:** sim, [`v3.73`](roles/scrum-master/process/process-changelog.md) · **Regra nova:** sim, a causa `repeated` da matriz §1c
 

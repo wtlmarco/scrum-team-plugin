@@ -27,7 +27,8 @@
   "sourceRoots": ["src"],
   "measure": [
     { "tool": "sarif", "command": "ruff check src --select C901,PLR0913 --config \"lint.mccabe.max-complexity = 10\" --config \"lint.pylint.max-args = 4\" --output-format sarif -o {out} --exit-zero" },
-    { "tool": "jscpd", "command": "npx jscpd src --format python --reporters json --output {dir} --silent" }
+    { "tool": "jscpd", "command": "npx jscpd src --format python --reporters json --output {dir} --silent" },
+    { "tool": "openapi", "command": "python -c \"import json; from app.main import app; print(json.dumps(app.openapi()))\" > {out}" }
   ]
 }
 ```
@@ -61,7 +62,7 @@ A regra é a [`implementation-api-design.md`](../../implementation-api-design.md
 
 | Regra | Python | **Ecossistema restrito** |
 |---|---|---|
-| V23 · Q30 · Q31 OpenAPI gerada | FastAPI (`app.openapi()`) ou `drf-spectacular` (Django REST), em JSON 3.x, gravado na build. Até a v3.72.2, Q30 e Q31 ficam com a frente 2 do QA lendo esse arquivo contra o `05` | a OpenAPI mantida à mão + teste de contrato (V23 "não aplicável" com o substituto) |
+| V23 · Q30 · Q31 OpenAPI gerada | FastAPI (`app.openapi()`) ou `drf-spectacular` (Django REST), em JSON 3.x, gravado na build. A entrada `openapi` do `measure` (PY-Q2; no Django REST, `python manage.py spectacular --format openapi-json --file {out}`) lê esse arquivo para a Q30 e a Q31 | a OpenAPI mantida à mão + teste de contrato (V23 "não aplicável" com o substituto) |
 | Q32 GET só despacha consulta | as rotas de leitura num pacote só (`api.consultas`); o import-linter proíbe `api.consultas` → `aplicacao.comandos`, e um teste pytest percorre `app.routes` e confere que toda rota com `GET` tem o endpoint nesse pacote | o mesmo teste pytest, sem o import-linter |
 | Q33 `no-store` em resposta autenticada | teste com `TestClient` (FastAPI) ou `APIClient` (DRF), marcado `cache_control`, que confere o cabeçalho; o `no-store` sai de um middleware do grupo autenticado | igual |
 | API-6 erro | um tratador de exceção só (`app.exception_handler` ou `EXCEPTION_HANDLER` do DRF) devolvendo `application/problem+json` | — |

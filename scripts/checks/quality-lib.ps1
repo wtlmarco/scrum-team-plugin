@@ -96,6 +96,23 @@ function Find-QmArchitectureDoc([string]$Root, $Q) {
     return ''
 }
 
+# v3.73.1: o 05 (modelo de API), para a Q30. guards.json → quality.apiDoc vence; senão, o 05-*.md da pasta do 03 (ou de
+# docs/), ou o .md de nome api/contrato. Sem ele, a Q30 compara a OpenAPI com nada (toda rota "só na OpenAPI").
+function Find-QmApiDoc([string]$Root, $Q, [string]$ArchDoc) {
+    $own = [string](Get-QmProp $Q 'apiDoc')
+    if ($own -and (Test-Path -LiteralPath (Join-Path $Root $own))) { return ($own -replace '\\', '/') }
+    $dirs = @(); if ($ArchDoc) { $dirs += (Split-Path (Join-Path $Root $ArchDoc) -Parent) }
+    $dirs += (Join-Path $Root 'docs')
+    foreach ($d in $dirs) {
+        if (-not (Test-Path -LiteralPath $d -PathType Container)) { continue }
+        $md = @(Get-ChildItem -LiteralPath $d -Recurse -File -Filter '*.md' -ErrorAction SilentlyContinue)
+        $hit = @($md | Where-Object { $_.Name -match '^05-' } | Sort-Object { $_.FullName.Length } | Select-Object -First 1)
+        if (-not $hit.Count) { $hit = @($md | Where-Object { $_.BaseName -match '(?i)(^|-)api(-|$)|contrat' } | Sort-Object { $_.FullName.Length } | Select-Object -First 1) }
+        if ($hit.Count) { return (ConvertTo-QmRel $hit[0].FullName) }
+    }
+    return ''
+}
+
 # O texto de uma seção (do título até o próximo título do mesmo nível ou acima), sem contar títulos dentro de bloco de código.
 function Get-QmSection([string]$Text, [string]$TitleRe) {
     $out = New-Object System.Collections.ArrayList; $lvl = 0; $fence = $false
@@ -161,7 +178,7 @@ function Get-QmFicha([string]$DocText) {
                 continue
             }
             if ($id -notmatch '^V\d{1,2}$') { continue }
-            if ($id -in 'V6', 'V9', 'V13' -and (Clean-Cell $val) -match '(?i)n[ãa]o\s+(se\s+)?aplic') { $na[$id] = (Clean-Cell $val) }
+            if ($id -in 'V6', 'V9', 'V13', 'V23' -and (Clean-Cell $val) -match '(?i)n[ãa]o\s+(se\s+)?aplic') { $na[$id] = (Clean-Cell $val) }
             if (-not $script:QmLayerOf.ContainsKey($id)) { continue }
             $toks = @([regex]::Matches($val, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value })
             if (-not $toks.Count) { $toks = @([regex]::Matches((Clean-Cell $val), '[\w.@-]+(?:/[\w.@-]+)+/?|[\w-]+(?:\.[\w-]+)+') | ForEach-Object { $_.Value }) }
@@ -383,7 +400,7 @@ function Invoke-QmMeasure([string]$Root, [string]$Dir, $G, $Q, [double]$LimitMin
         $fobj[$f] = [ordered]@{ path = $f; module = $(if ($me) { [string]$me.module } else { $null }); layer = (Get-QmLayerOf $f $fi.Layers); loc = (Get-QmLoc (Join-Path $Root $f)); functions = @() }
     }
     $tools = @(); $envF = @(); $edges = $null; $clones = $null; $pct = $null; $pix = $null; $seenEd = @{}
-    $src = [ordered]@{ functions = ''; edges = ''; clones = '' }
+    $src = [ordered]@{ functions = ''; edges = ''; clones = ''; http = '' }; $httpOps = $null
     $i = 0
     foreach ($e in (QmArr (Get-QmProp $Q 'measure'))) {
         $i++
@@ -420,7 +437,20 @@ function Invoke-QmMeasure([string]$Root, [string]$Dir, $G, $Q, [double]$LimitMin
             $src.clones = (@($src.clones, $t) | Where-Object { $_ }) -join '+'
         }
         $pp = Get-QmProp $p 'duplicationPct'; if ($null -ne $pp -and "$pp" -ne '') { $pct = [double]$pp }
+        # v3.73.1: as operações da borda HTTP (conversor openapi); várias unidades somam
+        $ph = Get-QmProp $p 'http'
+        if ($null -ne $ph) {
+            if ($null -eq $httpOps) { $httpOps = New-Object System.Collections.ArrayList }
+            foreach ($x in (QmArr (Get-QmProp $ph 'operations'))) { [void]$httpOps.Add([pscustomobject]@{ method = [string]$x.method; path = [string]$x.path; key = (ConvertTo-HttpOpKey ([string]$x.method) ([string]$x.path)); status = @(QmArr $x.status); list = [string]$x.list; query = @(QmArr $x.query); unit = $wdT }) }
+            $src.http = (@($src.http, $t) | Where-Object { $_ }) -join '+'
+        }
     }
+    # v3.73.1: as rotas do 05 entram na medida, para a Q30 comparar nos dois sentidos sem reler o documento
+    # (sem rota no 05 e sem a entrada openapi, o projeto não tem borda HTTP: a Q30 e a Q31 não saem — o app sem API própria)
+    $http = $null
+    $api = Find-QmApiDoc $Root $Q $doc
+    $routes = if ($api) { @(Get-ApiDocRoutes (Read-Text (Join-Path $Root $api))) } else { @() }
+    if ($null -ne $httpOps -or $routes.Count) { $http = [ordered]@{ doc = $api; operations = @(QmArr $httpOps); docRoutes = @($routes) } }
     if ($null -eq $edges) {
         $sc = Get-QmScanEdges $Root $files $Q
         $edges = @($sc.Edges); if ($sc.Scanned) { $src.edges = 'varredura de import' }
@@ -429,7 +459,7 @@ function Invoke-QmMeasure([string]$Root, [string]$Dir, $G, $Q, [double]$LimitMin
         schema = 1; at = (Get-QmNow); tree = (Get-WorkTree $Root); limits = $lim
         modules = [ordered]@{ source = $doc; provisional = @($map | Where-Object { $_.provisional }).Count; map = @($map) }
         layers = $fi.Layers; na = $fi.NA; sources = $src
-        files = @($fobj.Values); edges = @($edges); clones = @(QmArr $clones); duplication = [ordered]@{ pct = $pct }; tools = @($tools)
+        files = @($fobj.Values); edges = @($edges); clones = @(QmArr $clones); duplication = [ordered]@{ pct = $pct }; http = $http; tools = @($tools)
     }
     $mp = Join-Path $Dir 'measure.json'
     [System.IO.File]::WriteAllText($mp, ($m | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding($false)))
@@ -507,6 +537,44 @@ function Get-QmEnforcement([string]$Root, $Base) {
     if ($k.Kind -eq 'novo') { return @{ Mode = 'reprova'; Why = 'projeto novo (sprint 0 do tipo novo): a regra vale desde o início' } }
     if ($k.Kind -eq 'retomada' -and -not $k.Closed) { return @{ Mode = 'aviso'; Why = 'projeto existente antes do fechamento do sprint 0 — o sprint 0 configura as ferramentas e grava a régua' } }
     return @{ Mode = 'aviso'; Why = 'projeto existente sem a régua — grave-a com quality.ps1 -Baseline -Init; depois de um sprint de aviso, reprova' }
+}
+
+# v3.73.1: as divergências da borda HTTP, por operação ("VERBO /caminho" normalizado): Q30 (OpenAPI × 05 nos dois sentidos,
+# status de sucesso declarado — API-5, API-6, API-12) e Q31 (o mecânico da rota e a paginação — API-1, API-7). Plural e
+# "sem verbo na URL" são da frente 2 do QA (dependem da língua). Devolve chave → @{ Label; Q30 = @(códigos); Q31 = @(códigos) }.
+$script:QmHttpMsg = [ordered]@{
+    'so-openapi' = 'só na OpenAPI (falta no 05)'; 'so-05' = 'no 05 e não na OpenAPI'; 'sem-sucesso' = 'sem status de sucesso (2xx) declarado'
+    'versao' = 'sem o segmento /v<n>/'; 'kebab' = 'segmento fora de kebab-case'; 'aninhamento' = 'aninhamento acima de dois níveis'
+    'extensao' = 'extensão no caminho'; 'barra' = 'barra no fim'; 'paginacao' = 'lista sem paginação (items com page/pageSize ou cursor/limit)'
+}
+function Get-QmHttpCodes($Http) {
+    $out = [ordered]@{}
+    if (-not $Http) { return $out }
+    $doc = @{}; foreach ($r in (QmArr $Http.docRoutes)) { $doc[[string]$r.key] = $r }
+    $oas = @{}
+    $add = { param($K, $L, $Q, $C) if (-not $out.Contains($K)) { $out[$K] = @{ Label = $L; Q30 = @(); Q31 = @() } }; if ($out[$K][$Q] -notcontains $C) { $out[$K][$Q] += $C } }
+    foreach ($o in (QmArr $Http.operations)) {
+        $k = [string]$o.key; $lab = "$($o.method) $($o.path)"; $oas[$k] = $true
+        if (-not $out.Contains($k)) { $out[$k] = @{ Label = $lab; Q30 = @(); Q31 = @() } }
+        if ($doc.Count -eq 0 -or -not $doc.ContainsKey($k)) { & $add $k $lab 'Q30' 'so-openapi' }
+        if (-not @(QmArr $o.status | Where-Object { [string]$_ -match '^2' }).Count) { & $add $k $lab 'Q30' 'sem-sucesso' }
+        $p = ([string]$o.path) -replace '[?#].*$', ''
+        if ($p.Length -gt 1 -and $p.EndsWith('/')) { & $add $k $lab 'Q31' 'barra' }
+        $segs = @($p.Trim('/') -split '/' | Where-Object { $_ })
+        if (-not @($segs | Where-Object { $_ -cmatch '^v\d+$' }).Count) { & $add $k $lab 'Q31' 'versao' }
+        if (@($segs | Where-Object { $_ -match '^\{[^}]*\}$' }).Count -gt 2) { & $add $k $lab 'Q31' 'aninhamento' }
+        foreach ($sg in @($segs | Where-Object { $_ -notmatch '^\{[^}]*\}$' })) {
+            if ($sg -match '\.[A-Za-z0-9]+$') { & $add $k $lab 'Q31' 'extensao' }
+            elseif ($sg -cnotmatch '^[a-z0-9]+(-[a-z0-9]+)*$') { & $add $k $lab 'Q31' 'kebab' }
+        }
+        if ([string]$o.method -eq 'GET') {
+            $qs = @(QmArr $o.query | ForEach-Object { ([string]$_).ToLowerInvariant() })
+            $paged = (($qs -contains 'page') -and ($qs -contains 'pagesize')) -or (($qs -contains 'cursor') -and ($qs -contains 'limit'))
+            if ([string]$o.list -eq 'array' -or ([string]$o.list -eq 'items' -and -not $paged)) { & $add $k $lab 'Q31' 'paginacao' }
+        }
+    }
+    foreach ($k in @($doc.Keys)) { if (-not $oas.ContainsKey($k)) { & $add $k "$($doc[$k].method) $($doc[$k].path)" 'Q30' 'so-05' } }
+    return $out
 }
 
 function New-QmRow([string]$Q, [string]$Name, [string]$Res, [string]$Line) { return [ordered]@{ regra = $Q; nome = $Name; resultado = $Res; linha = $Line; log = '' } }
@@ -663,6 +731,34 @@ function Get-QmRows($M, $Base, [string[]]$Files, $Enf, $Have, $Own = $null) {
     $q8m = ($null -ne $pct) -or [bool]$src.clones
     if ($q8m -or -not $Have.duplication) { & $emit 'Q8' 'duplicação do projeto (§4.3)' $q8m 'sem detector de duplicação (quality.duplication) nem clones em quality.measure (V9)' 'V9' @() $(if ($null -ne $pct) { "$pct % do projeto (a subida conta na Q29)" } else { "$(@(QmArr $M.clones).Count) clone(s) medidos" }) }
 
+    # Q30 · Q31 — a borda HTTP (v3.73.1). Só com borda (rota no 05 ou a entrada openapi). A divergência que a régua já tinha
+    # para a operação não piora e passa (contada na linha ok); a nova reprova, como a função nova da Q6; régua gravada sem a
+    # medida da borda (sources.http) não separa nova de antiga — aviso, com a ordem de regravá-la (P5: avisa o existente).
+    if ($M.http) {
+        $hc = Get-QmHttpCodes $M.http
+        $hm = [bool]$src.http
+        $httpRuler = [bool](Get-QmProp (Get-QmProp $Base 'sources') 'http')
+        $bOps = Get-QmProp (Get-QmProp $Base 'http') 'operations'
+        $nOps = @(QmArr $M.http.operations).Count; $nDoc = @(QmArr $M.http.docRoutes).Count
+        $docName = if ($M.http.doc) { [string]$M.http.doc } else { 'o 05 (não encontrado: guards.json → quality.apiDoc)' }
+        foreach ($rq in @(@{ Q = 'Q30'; Name = 'rota da OpenAPI × rota do 05, nos dois sentidos, e status (API-5, API-6, API-12)' }, @{ Q = 'Q31'; Name = 'gramática mecânica da rota e paginação de toda lista (API-1, API-7)' })) {
+            $bad = @(); $legacy = 0; $nx = 0; $noR = @()
+            foreach ($k in @($hc.Keys)) {
+                $c = @($hc[$k][$rq.Q]); if (-not $c.Count) { continue }
+                $prev = @(); if ($httpRuler -and $bOps) { $bo = Get-QmProp $bOps $k; if ($bo) { $prev = @(QmArr (Get-QmProp $bo $rq.Q)) } }
+                $newc = @($c | Where-Object { $prev -notcontains $_ })
+                if (-not $newc.Count) { $legacy++; continue }
+                $ek = "$($rq.Q)|$k"; if ($exc.ContainsKey($ek) -and $newc.Count -le $exc[$ek]) { $nx++; continue }
+                $item = "$($hc[$k].Label): " + (@($newc | ForEach-Object { $script:QmHttpMsg[$_] }) -join ', ')
+                if ($Base -and -not $httpRuler) { $noR += $item; continue }
+                $bad += $item
+            }
+            $okL = $(if ($rq.Q -eq 'Q30') { "$nOps operação(ões) da OpenAPI ($($src.http)) × $nDoc rota(s) de $docName" } else { "$nOps operação(ões) da OpenAPI ($($src.http))" }) + $(if ($legacy) { " · $legacy com a divergência que a régua já tinha, sem piorar" } else { '' }) + (& $byExc $nx)
+            & $emit $rq.Q $rq.Name $hm "a borda HTTP sem a entrada openapi em quality.measure ($nDoc rota(s) em $docName)" 'V23' $bad $okL
+            if ($hm -and $noR.Count) { [void]$rows.Add((New-QmRow $rq.Q "$($rq.Name) — régua sem a borda" 'aviso' ("$($noR.Count): " + (Get-QmList $noR) + ' — a régua foi gravada sem a medida da borda HTTP (baseline.json sem sources.http): não se separa a divergência nova da antiga. Regrave a régua com a medida de hoje (quality.ps1 -Baseline, no portão)'))) }
+        }
+    }
+
     # Q29 — a régua: o que estava acima do limite não cresce; a duplicação não sobe
     $bpct = Get-QmProp $bProj 'duplicationPct'
     if ($Base -and $null -ne $pct -and $null -ne $bpct -and -not $scoped -and [double]$pct -gt ([double]$bpct + 0.05)) { [void]$grew.Add("duplicação do projeto: $bpct % → $pct %") }
@@ -695,7 +791,9 @@ function New-QmBaseline($M, $Old, [string]$Sprint, $EnforceFrom, [string]$By) {
         $files[[string]$f.path] = $e
     }
     $mods = [ordered]@{}; foreach ($k in @($an.Modules.Keys | Sort-Object)) { $mo = $an.Modules[$k]; $mods[$k] = [ordered]@{ fanOut = $mo.fanOut; files = $mo.files; loc = $mo.loc } }
-    $exc = @(QmArr (Get-QmProp $Old 'exceptions') | Where-Object { $files.Contains([string]$_.path) -or $mods.Contains([string]$_.path) })
+    $httpOps = [ordered]@{}
+    if ($M.http -and [string](Get-QmProp $M.sources 'http')) { $hc = Get-QmHttpCodes $M.http; foreach ($k in @($hc.Keys)) { $httpOps[$k] = [ordered]@{ Q30 = @($hc[$k].Q30); Q31 = @($hc[$k].Q31) } } }
+    $exc = @(QmArr (Get-QmProp $Old 'exceptions') | Where-Object { $files.Contains([string]$_.path) -or $mods.Contains([string]$_.path) -or ([string]$_.rule -in 'Q30', 'Q31' -and $httpOps.Contains([string]$_.path)) })
     # v3.69.2: o DT pago sai da régua — o arquivo (Q25) ou o módulo (Q26) voltou para dentro do limite; a exceção não serve mais.
     $lim = $M.limits
     $exc = @($exc | Where-Object {
@@ -707,8 +805,10 @@ function New-QmBaseline($M, $Old, [string]$Sprint, $EnforceFrom, [string]$By) {
     return [ordered]@{
         schema = 1; at = (Get-QmNow); tree = [string]$M.tree; sprint = $Sprint; enforceFrom = $EnforceFrom; by = $By
         # v3.73.0: o que a medida trouxe — a régua que não mediu uma dimensão não a julga (Test-QmBaselineMeasured)
-        sources = [ordered]@{ functions = [string](Get-QmProp $M.sources 'functions'); edges = [string](Get-QmProp $M.sources 'edges'); clones = [string](Get-QmProp $M.sources 'clones') }
+        sources = [ordered]@{ functions = [string](Get-QmProp $M.sources 'functions'); edges = [string](Get-QmProp $M.sources 'edges'); clones = [string](Get-QmProp $M.sources 'clones'); http = [string](Get-QmProp $M.sources 'http') }
         files = $files; modules = $mods
+        # v3.73.1: a borda HTTP aceita — por operação, as divergências da Q30 e da Q31 de hoje (a que já havia não piora)
+        http = [ordered]@{ operations = $httpOps }
         project = [ordered]@{ duplicationPct = $M.duplication.pct; cycles = @($an.Cycles); clonePairs = @($an.ClonesOver | ForEach-Object { $_.Key }); layerEdges = @($an.LayerEdges) }
         exceptions = $exc
     }

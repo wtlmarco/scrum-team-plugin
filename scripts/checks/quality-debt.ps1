@@ -385,7 +385,7 @@ function Add-QmAdequacyExceptions([string]$Root) {
 }
 
 # O debt do portão (§6.1, momento 3 · C3): achado com **Resolution:** debt que cita o DT-<nnn> e uma regra da régua
-# (Q1, Q6, Q25–Q28) ganha a exceção com o DT quando o portão passa. Caminho: a coluna Onde do achado ou o primeiro `caminho`
+# (Q1, Q6, Q25–Q28; Q30 e Q31 desde a v3.73.1, pela operação `VERBO /caminho`) ganha a exceção com o DT quando o portão passa. Caminho: a coluna Onde do achado ou o primeiro `caminho`
 # da resolução. Achado de outra natureza (requisito, tela) não mexe na régua.
 function Add-QmGateDebts([string]$Root, [string]$S, [string]$N) {
     $done = @(); $val = Join-Path $S 'validation.md'
@@ -416,9 +416,11 @@ function Add-QmGateDebts([string]$Root, [string]$S, [string]$N) {
         $dt = [regex]::Match("$($r.text) $($info.Row)", 'DT-\d+').Value
         if (-not $dt -and $poDts.Count -eq 1) { $dt = $poDts[0] }
         if (-not $dt) { continue }
-        $rule = [regex]::Match("$($r.text) $($info.Text)", '\bQ(1|6|2[5-8])\b').Value; if (-not $rule) { continue }
+        $rule = [regex]::Match("$($r.text) $($info.Text)", '\bQ(1|6|2[5-8]|3[01])\b').Value; if (-not $rule) { continue }
         $path = ''
-        $wm = [regex]::Match([string]$info.Where, '`?([\w./\\-]+\.[A-Za-z0-9]+)(:\d+)?`?'); if ($wm.Success) { $path = $wm.Groups[1].Value -replace '\\', '/' }
+        # v3.73.1: a Q30 e a Q31 são da operação — o `VERBO /caminho` na coluna Onde, na resolução ou no achado
+        if ($rule -in 'Q30', 'Q31') { $hm = [regex]::Match("$($info.Where) $($r.text) $($info.Text)", '\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(/[^\s`|,;)]*)'); if ($hm.Success) { $path = ConvertTo-HttpOpKey $hm.Groups[1].Value $hm.Groups[2].Value }; if (-not $path) { continue } }
+        if (-not $path) { $wm = [regex]::Match([string]$info.Where, '`?([\w./\\-]+\.[A-Za-z0-9]+)(:\d+)?`?'); if ($wm.Success) { $path = $wm.Groups[1].Value -replace '\\', '/' } }
         if (-not $path) { $pm = [regex]::Match([string]$r.text, '`([^`]+)`'); if ($pm.Success) { $path = ($pm.Groups[1].Value -replace ':\d+$', '') -replace '\\', '/' } }
         if (-not $path -and $rule -eq 'Q26') { $mm = [regex]::Match("$($r.text) $($info.Text)", 'm[óo]dulo\s+([\w-]+)'); if ($mm.Success) { $path = $mm.Groups[1].Value } }
         if (-not $path) { continue }
@@ -428,6 +430,7 @@ function Add-QmGateDebts([string]$Root, [string]$S, [string]$N) {
             'Q6' { $limit = $lim.complexity; if ($m) { $fo = @(QmArr $m.files | Where-Object { [string]$_.path -eq $path }); if ($fo.Count) { $value = [int](@(QmArr $fo[0].functions | ForEach-Object { if ($null -ne $_.complexity) { [int]$_.complexity } else { 0 } }) + 0 | Measure-Object -Maximum).Maximum } } }
             'Q26' { $limit = $lim.fanOut; if ($an -and $an.Modules.Contains($path)) { $value = $an.Modules[$path].fanOut } }
             'Q28' { $limit = $lim.cloneLines }
+            { $_ -in 'Q30', 'Q31' } { if ($m -and $m.http) { $hc = Get-QmHttpCodes $m.http; if ($hc.Contains($path)) { $value = [Math]::Max(1, @($hc[$path][$rule]).Count) } } }
         }
         if ($have.ContainsKey("$dt|$rule|$path")) { continue }
         if (Add-QmException $Root $dt $rule $path $value $limit "S$N") { $done += "$dt $rule $path ($value × $limit)"; $have["$dt|$rule|$path"] = $true }
