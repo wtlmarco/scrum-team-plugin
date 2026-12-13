@@ -13,6 +13,29 @@
 
 ---
 
+## v3.74.0 — 2026-12-13
+**Branch:** `feat/v3.74.0` a partir de `develop` (`7dc21ee`, com a v3.73.3) · **Origem:** `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega A (D1 a D3) · **Processo:** sim (v3.74, Arquiteto + Dev) · **Regra nova:** a 38c do plano
+
+**O problema:** no trecho do S9 do garden, 6 dos 9 GAPs que o Arquiteto decidiu foram da régua de qualidade (US$ 5,0, 26 % do custo dele). A régua só aparecia no `verify full`, depois da construção, e o dev batia nela.
+
+**O que entra:**
+- **R1 · função nova é a que não existia antes da Task** (`quality-lib.ps1` Q6, `quality-phases.ps1` `Get-QmTaskPrior`):
+  - a versão de antes é a do pai do primeiro commit da Task no arquivo, ou a do HEAD;
+  - a função que já existia e teve a assinatura mudada segue o teto da régua e a exceção, sem passar dela (T-109a: `criar` com a DT-021 até 14 deixou de reprovar);
+  - a linha da Q6 diz a regra que valeu.
+- **R2 · a régua também no plano leve** (`plan.ps1`): a 38a e a 38c valem na trilha leve, com as linhas da régua em qualquer parte do plano.
+- **R3 · folga e regra 38c** (`quality-phases.ps1`, `plan.ps1`):
+  - a ficha ganha a coluna Folga e marca **perto** o arquivo com ≥ 80 % do limite (`quality.headroomPct`; 0 desliga);
+  - o plano que toca um arquivo perto traz `- headroom: … — +<n> previstas; se passar: split: → … | debt: DT-<nnn>`.
+- **R4 · a saída prevista não é GAP** (`agents/developer.md` item 13, `roles/developer/README.md`, modelo do plano): passou do limite, o dev executa a saída e registra no relatório.
+- A R5 (funções acima do limite na ficha) não entra (D2).
+
+**Suíte:** casos novos da R1 (exceção pela assinatura mudada, acima da exceção, função nova, sem a versão de antes, `Get-QmTaskPrior` com commit, sem commit, arquivo novo e alheio), da R3 (ficha com folga, 38c sem linha, `split:` fora da lista, com `split:`, sem `se passar:`, com `debt:`, `headroomPct` 0) e da R2 (plano leve sem saída e com `debt:`).
+
+**Como verificar:** `run-all-tests.ps1 -Only 'v3\.74\.0' -Suites check` · `-Full` → 1610 casos · 0 falharam · FIM exit=0 (C3 incluído).
+
+**Projeto antigo:** nada a fazer. O plano já aprovado não é reconferido; o próximo plano escrito ou emendado responde à 38c e, no leve, à 38a.
+
 ## v3.73.3 — 2026-12-13
 **Branch:** `fix/v3.73.3` a partir de `develop` (`be74213`, com a v3.73.2) · **Origem:** `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega C (D6 e D7) · **Processo:** não (`PATCH`) · **Regra nova:** não
 

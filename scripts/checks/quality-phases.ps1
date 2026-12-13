@@ -67,8 +67,13 @@ function Get-QmFileFacts([string]$Root, $Ctx, [string]$Path) {
     $cap = 0
     if ($bf -and [int]$bf.loc -gt $lim) { $cap = [int]$bf.loc }
     if ($exc.ContainsKey("Q25|$p")) { $cap = [Math]::Max($cap, [double]$exc["Q25|$p"].Value) }
+    # v3.74.0 (R3, garden S9 T-124: 253 → 308 linhas, o plano só olhava arquivo já acima): perto = linhas ≥ headroomPct do
+    # limite (guards.json → quality.headroomPct, padrão 80; 0 desliga) e ainda dentro dele. Folga = limite − linhas.
+    $hp = 80.0; if ($Ctx.Q -and $Ctx.Q.PSObject.Properties['headroomPct'] -and $null -ne $Ctx.Q.headroomPct) { $hp = [double]$Ctx.Q.headroomPct }
+    $near = $exists -and $hp -gt 0 -and $loc -le $lim -and $loc -ge [Math]::Ceiling($lim * $hp / 100)
     return [pscustomobject]@{
         Path = $p; Exists = $exists; Loc = $loc; Over = ($loc -gt $lim); Cap = $cap; Limit = $lim
+        Near = $near; Headroom = [int]($lim - $loc); HeadroomPct = $hp
         MaxComplexity = $(if ($bf -and $null -ne $bf.maxComplexity) { [int]$bf.maxComplexity } else { $null })
         Module = $mod; Provisional = [bool]($me -and $me.provisional); FanOut = $(if ($bm) { [int]$bm.fanOut } else { $null }); Dt = $dt
     }
@@ -88,16 +93,22 @@ function Get-QmFichaDigest([string]$Root, $Ficha) {
     [void]$L.Add("> Limites: $($lim.fileLoc) linhas por arquivo · $($lim.fanOut) módulos de dependência · complexidade $($lim.complexity) por função (``standards/implementation-principles.md`` §4.4, §4.9). " + $(if ($ctx.Base) { "Régua: sprint $($ctx.Base.sprint) ($($ctx.Base.at))." } else { 'Sem régua (.team-project/quality/baseline.json): valem os limites.' }))
     [void]$L.Add('')
     if ($prod.Count) {
-        [void]$L.Add('| Arquivo | Linhas × limite | Maior complexidade (régua) | Módulo | Dependências do módulo (régua) | Débito |')
-        [void]$L.Add('|---|---|---|---|---|---|')
-        $over = @()
+        [void]$L.Add('| Arquivo | Linhas × limite | Maior complexidade (régua) | Módulo | Dependências do módulo (régua) | Débito | Folga |')
+        [void]$L.Add('|---|---|---|---|---|---|---|')
+        $over = @(); $nearL = @(); $hpU = 80
         foreach ($p in $prod) {
-            $f = Get-QmFileFacts $Root $ctx $p
+            $f = Get-QmFileFacts $Root $ctx $p; $hpU = $f.HeadroomPct
             $st = if ($f.Over) { $over += $p; "**$($f.Loc) × $($lim.fileLoc) — acima**" + $(if ($f.Cap) { " (régua $($f.Cap): não cresce)" } else { '' }) } else { "$($f.Loc) × $($lim.fileLoc)" }
             $mo = if ($f.Module) { $f.Module + $(if ($f.Provisional) { ' (mapa provisório)' } else { '' }) } elseif ($ctx.Map.Count) { '**fora de todo módulo do 03**' } else { '—' }
-            [void]$L.Add("| ``$p`` | $st | $(if ($null -ne $f.MaxComplexity) { $f.MaxComplexity } else { '—' }) | $mo | $(if ($null -ne $f.FanOut) { "$($f.FanOut) × $($lim.fanOut)" } else { '—' }) | $(if ($f.Dt) { $f.Dt } else { '—' }) |")
+            $fo = if ($f.Over) { '—' } elseif ($f.Near) { $nearL += $p; "$($f.Headroom) — **perto**" } else { "$($f.Headroom)" }
+            [void]$L.Add("| ``$p`` | $st | $(if ($null -ne $f.MaxComplexity) { $f.MaxComplexity } else { '—' }) | $mo | $(if ($null -ne $f.FanOut) { "$($f.FanOut) × $($lim.fanOut)" } else { '—' }) | $(if ($f.Dt) { $f.Dt } else { '—' }) | $fo |")
         }
         [void]$L.Add('')
+        if ($nearL.Count) {
+            $bt = [char]96
+            [void]$L.Add("Perto do limite (≥ $hpU % de $($lim.fileLoc) linhas): " + (@($nearL | ForEach-Object { $bt + $_ + $bt }) -join ', ') + '. Se o plano toca o arquivo, ele traz a linha da regra 38c: "- headroom: `<arquivo>` — +<n> previstas; se passar: split: → `<novo>`" (o passo de divisão está no plano) ou "…; se passar: debt: DT-<nnn>". O dev mede depois do passo que faz o arquivo crescer e, se passou, executa a saída sem 🔺 GAP.')
+            [void]$L.Add('')
+        }
         if ($over.Count) {
             $bt = [char]96
             $ol = (@($over | ForEach-Object { $bt + $_ + $bt }) -join ', ')
@@ -223,6 +234,35 @@ function Get-QmTaskLines([string]$Root, [string]$TaskId, [string[]]$Files, [stri
     } finally { $ErrorActionPreference = $eap }
 }
 
+# v3.74.0 (R1 do plano da régua no plano): o texto de cada arquivo antes da Task, para a Q6 saber se a função já existia.
+# É a versão do pai do primeiro commit da Task no arquivo (assunto começado pelo id, como no Get-QmTaskLines) ou, sem commit
+# dela, a do HEAD; '' quando o arquivo não existia (fora do git e não alheio, ou ausente naquela versão). Arquivo alheio fora
+# do git fica de fora (não se sabe o que era dele). $null sem git ou sem id: a Q6 julga como antes.
+function Get-QmTaskPrior([string]$Root, [string]$TaskId, [string[]]$Files, [string[]]$Foreign = @()) {
+    if (-not $TaskId -or -not @($Files).Count) { return $null }
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        $null = & git -C $Root rev-parse --is-inside-work-tree 2>$null
+        if ($LASTEXITCODE -ne 0) { return $null }
+        $idRe = '^' + [regex]::Escape($TaskId) + '(?![\w-])'
+        $alien = @{}; foreach ($x in @($Foreign)) { if ($x) { $alien[(ConvertTo-QmPath $x)] = $true } }
+        $prior = @{}
+        foreach ($f in @(@($Files) | ForEach-Object { ConvertTo-QmPath $_ } | Where-Object { $_ } | Select-Object -Unique)) {
+            $tracked = @(& git -C $Root ls-files -- ":(literal)$f" 2>$null | Where-Object { $_ })
+            if (-not $tracked.Count) { if (-not $alien.ContainsKey($f)) { $prior[$f] = '' }; continue }
+            $first = ''
+            foreach ($l in @(& git -C $Root -c core.quotePath=false log --format='%H%x09%s' -- ":(literal)$f" 2>$null)) {
+                $p = ([string]$l) -split "`t", 2
+                if ($p.Count -eq 2 -and $p[1] -match $idRe) { $first = $p[0] }   # o log vem do mais novo ao mais velho: fica o mais velho
+            }
+            $rev = if ($first) { "$first^" } else { 'HEAD' }
+            $txt = @(& git -C $Root -c core.quotePath=false show "${rev}:$f" 2>$null)
+            $prior[$f] = if ($LASTEXITCODE -eq 0) { $txt -join "`n" } else { '' }
+        }
+        return $prior
+    } finally { $ErrorActionPreference = $eap }
+}
+
 # $TaskId e $Foreign (v3.73.0): com eles, a régua julga só as linhas da Task (Get-QmTaskLines); sem eles, o arquivo inteiro.
 function Invoke-QmTaskMeasure([string]$Root, [string]$Dir, [string[]]$Scope, [string]$Tree, [double]$LimitMin, $EnvExtra, [string]$TaskId = '', [string[]]$Foreign = @()) {
     $ctx = Get-QmContext $Root
@@ -245,7 +285,8 @@ function Invoke-QmTaskMeasure([string]$Root, [string]$Dir, [string[]]$Scope, [st
         $enf = Get-QmEnforcement $Root $ctx.Base
         $have = @{}
         foreach ($k0 in 'architecture', 'metrics', 'duplication') { $have[$k0] = [bool]($ctx.Q -and $ctx.Q.PSObject.Properties[$k0] -and @(@($ctx.Q.$k0) | Where-Object { $_ }).Count) }
-        $rows = @((Get-QmRows $m $ctx.Base $judge $enf $have $own).Rows)
+        $prior = if ($own) { Get-QmTaskPrior $Root $TaskId $judge $Foreign } else { $null }   # v3.74.0 (R1)
+        $rows = @((Get-QmRows $m $ctx.Base $judge $enf $have $own $prior).Rows)
         $res.enforcement = $enf.Mode; $res.enforcementWhy = $enf.Why; $res.rows = $rows
         $res.violations = @($rows | Where-Object { $_.resultado -eq 'falhou' -and [string]$_.linha -notmatch '^sem medida:' } | ForEach-Object { "$($_.regra): $($_.linha)" })
         $res.unmeasured = @($rows | Where-Object { $_.resultado -eq 'não configurado' -or ($_.resultado -eq 'falhou' -and [string]$_.linha -match '^sem medida:') } | ForEach-Object { [string]$_.regra })

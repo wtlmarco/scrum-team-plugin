@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.71`](process-changelog-archive.md) | O modelo pelo trabalho: o dev sobe a sonnet só pela falha do código dele, e o executor de Task roda em haiku (SM) — 11/12/2026 |
 | [`v3.70`](process-changelog-archive.md) | O portão por regras, não por casos: uma porta só ao stakeholder, o técnico fica com o time e o desconhecido também (SM + Arquiteto) — 06/12/2026 |
 | [`v3.69`](process-changelog-archive.md) | A régua de qualidade: o sistema cresce dentro do padrão em qualquer tecnologia — uma medida comum, comparada com o estado aceito do projeto (SM + Arquiteto + Dev + QA) — 05/12/2026 |
 | [`v3.68`](process-changelog-archive.md) | O comando tratado pelo que ele faz: o prazo anda com a suíte que anda, o teto duro é a última trava e cada falha de ambiente diz a causa (SM + Arquiteto + Dev + QA) — 05/12/2026 |
@@ -112,6 +113,36 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 ---
 
+## v3.74 — A régua decidida no plano: a função que já existia não vira nova, o arquivo perto do limite tem saída prevista e o plano leve também responde à régua (Arquiteto + Dev) — 13/12/2026
+
+**Instrução:** (stakeholder, 13/12/2026) depois da análise do Arquiteto no sprint 9 do garden: "sim, escreva o plano da régua no plano e da divisão"; "aprovo D1 a D7 pela recomendação"; "comece a entrega A da régua no plano". Plano em `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega A (R1 a R4; a R5 não entra, D2).
+**Classificação:** instrumento (`quality-lib.ps1` Q6; `quality-phases.ps1` `Get-QmTaskPrior`, `Get-QmFileFacts` e a ficha; `plan.ps1` regra 38) · regra (modelo `implementation-plan.md` regra 38 e 38c, variante leve; `agents/developer.md` item 13). Papéis movidos: 2 (Arquiteto: o modelo do plano e a régua no plano; Dev: a saída prevista sem GAP).
+
+| Onde | O que muda |
+|---|---|
+| `quality-lib.ps1` Q6 · `quality-phases.ps1` (R1, D1) | Nova é a função cujo nome não estava no arquivo antes da Task: a versão do pai do primeiro commit dela no arquivo, ou a do HEAD sem commit dela (`Get-QmTaskPrior`). A que já existia e teve a assinatura mudada segue o teto da régua e a exceção, sem passar do valor dela. A linha da Q6 diz a regra que valeu (`— nova, limite …` ou `— tocada, teto … · exceção até …`). Sem git, como antes. |
+| ficha · `Get-QmFileFacts` (R3, D2) | A seção "Medidas — régua de qualidade" ganha a coluna **Folga** e marca **perto** o arquivo com linhas ≥ `quality.headroomPct` do limite (padrão 80; `0` desliga). |
+| `plan.ps1` regra 38c (R3) | Arquivo de produção perto do limite que o plano toca pede "- headroom: `<arquivo>` — +<n> previstas; se passar: split: → `<novo>`" (o novo em **Arquivos tocados:**) ou "…; se passar: debt: DT-<nnn>". `+0 previstas` dispensa a saída. A previsão é do Arquiteto; o script não a confere. |
+| `plan.ps1` regra 38 na trilha leve (R2) | A 38a e a 38c valem também no plano leve, com as linhas da régua em qualquer parte dele (o leve não tem §2a). A 38b, a responsabilidade e os passos continuam só no pleno. |
+| `agents/developer.md` item 13 · `roles/developer/README.md` (R4, D3) | A saída prevista (`se passar:`) é passo condicional do plano: o dev mede depois do passo que faz o arquivo crescer e, se passou, a executa e registra no relatório, sem 🔺 GAP. O GAP fica para quando a saída não basta ou o plano não traz a linha. O `close.ps1` não muda. |
+| modelo `implementation-plan.md` · `standards/quality-measure.md` | A linha `headroom:` na §2a e na variante leve; a regra 38 descreve a 38c, a saída sem GAP e a trilha leve; o padrão de medida diz o que é função nova e a folga. |
+
+**Por quê:** no trecho do S9 do garden (08/12 a 13/12), o Arquiteto custou US$ 19,2 de 23,1 (83 %), e 6 dos 9 GAPs decididos por ele foram da régua (US$ 5,0, 26 % do Arquiteto). T-109a: a Task acrescentou um parâmetro a `criar`, a linha da assinatura passou a ser dela no `git blame`, a Q6 julgou `criar` como nova e a exceção DT-021 deixou de valer — 3 GAPs, US$ 1,92 e 162 min do dev. T-124: `lote-sementeira.service.ts` foi de 253 a 308 linhas; a regra 38 só olhava arquivo já acima, e o plano só sabia mandar ao GAP — US$ 0,67 e 36 min. T-141: plano leve, e a regra 38 não valia na trilha leve — US$ 2,00 e 51 min.
+
+**Quem passa a ser cobrado de forma diferente:** o Arquiteto escreve a previsão e a saída do arquivo perto do limite, e responde à régua também no plano leve. O dev executa a saída prevista em vez de abrir GAP. A régua só cobra como nova a função que a Task criou.
+
+**Conflitos:** a v3.73.0 (régua pelas linhas da Task) segue; muda só o que conta como função nova. A regra 9 do dev (GAP para o que o plano não cobre) ganha o caso escrito da saída prevista, como a margem da v3.54.
+
+**Como saberemos que funcionou (no próximo sprint do garden, por Task fechada):** GAPs ao Arquiteto pela régua (Q6, Q25, Q29) de 6/8 para ≤ 1/8; o tempo do dev em `verify` (mediana ~50 min) não sobe; os planos reprovados pela 38c sem saída são contados. Freio: GAPs do dev, todos os motivos (64/30 no S7–S9), não sobem.
+
+**Projeto antigo:** nada a fazer. O plano já aprovado não é reconferido; o próximo plano escrito, ou o emendado, responde à 38c e, no leve, à 38a. Sem `quality.headroomPct`, vale 80.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.74\.0|v3\.69\.1|variante leve|Plano leve'` → 202 casos · 0 falharam · `-Full` → 1610 casos · 0 falharam · C3 ok (R17: bloco v3.74 com 4835 bytes, 3 entradas vivas)
+
+**Pendente do stakeholder:** nada. A R5 (funções acima do limite na ficha) não entra: depende de a medida por função ser barata, e a R1 cobre o caso medido (D2).
+
+---
+
 ## v3.73 — O bloqueio que volta depois da resposta do dono sobe, e a régua julga só as linhas da Task (SM + Arquiteto) — 12/12/2026
 
 **Instrução:** (stakeholder, 12/12/2026) leu o `plugin-report.md` da parada da T-130 (garden S9) e perguntou por que o sprint ainda parava se o controle já era central; "pense mais para resolvermos corretamente otimizando o código e não mais criando puxadinhos"; "sim, escreva o plano, ao término pode executá-lo até o final". Plano em `melhorias/plano-v3.73-bloqueio-e-diff.md` (partes A, B e C).
@@ -168,33 +199,3 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.72\.0|v3\.69\.1|plan\.ps1' -Suites check` → 193 casos · 0 falharam · `-Full` → 1569 casos · 0 falharam · FIM exit=0 (C3 ok: R17 bloco v3.72 com 4390 bytes, 3 entradas vivas).
 
 **Pendente do stakeholder:** nada. As etapas 2 (perfis de stack, v3.72.1) e 3 (conferência mecânica Q30 e Q31, v3.72.2) são `PATCH` sem entrada nova.
-
----
-
-## v3.71 — O modelo pelo trabalho: o dev sobe a sonnet só pela falha do código dele, e o executor de Task roda em haiku (SM) — 11/12/2026
-
-**Instrução:** (stakeholder, 11/12/2026) "vamos trabalhar no plano /melhorias/plano-consumo-medido.md"; decisões em formulário, todas pela recomendação: D7 congelamento liberado, D6 este plano antes do padrão de API, D1 o sonnet vale para uma instância, D2 o executor direto para haiku. Plano em `melhorias/plano-consumo-medido.md` (cinco entregas; esta é a Entrega 1: M1, M2 e M8).
-**Classificação:** regra (`sprint-run.md` passo 3 e §Modelo por papel; `working-rules.md` R27) · instrumento (`run.ps1` `Get-DevCounter`, `Save-DevCounter`, `Get-PlanSig`, `Reset-DevFail`, `start` e `done -Result gap`; `hooks/common.ps1` `$script:ModelRoles`; `scripts/metrics/transcript-metrics.js` `reads`, `ops` e `--until`) · comportamento de agente (`agents/task-runner.md`, `model: haiku`). Papéis movidos: 1 (SM; o executor de Task é instrumento).
-
-| Onde | O que muda |
-|---|---|
-| `run.ps1 done -Result gap` | O 🔺 GAP soma em `gap` no `handoff/<ID>.json` (vai ao relatório) e não em `fail`: não sobe o modelo do dev. |
-| `run.ps1` (falha do código) | Evidência reprovada no `done` e APP no diagnóstico do operator continuam em `fail`, agora com `planSig` (SHA-256 do plano na hora). |
-| `run.ps1 start` | Plano emendado desde a última falha zera o `fail` (run-log: "plano emendado: o escalonamento recomeça"). O sonnet vale para **uma** instância: depois do disparo, o `fail` zera (D1). A chave `developer` do `models.json` continua vencendo. |
-| `agents/task-runner.md` · `models.json` | O executor de Task passa a `haiku`. A chave `"task-runner"` entra no `models.json` (`"sonnet"` desfaz a troca sem versão nova), e a G17 confere. Não confundir com `"executor"`, o perfil Arquiteto executor. |
-| `sprint-run.md` · R27 · `how-to.md` | O texto do escalonamento e do modelo do executor seguem as duas mudanças. |
-| `transcript-metrics.js` | `reads` (custo de cada leitura no contexto), `ops` (custo por operação, `verify` do dev, `plan.ps1` por regra, `run.ps1` do executor, negações das guardas) e `--until`. |
-
-**Por quê:** no garden (S7–S9, US$ 259,6), o dev teve 64 GAPs e nenhum era de capacidade dele. Mesmo assim, 17 de 30 Tasks escalaram, com 52 instâncias em sonnet (US$ 25,75), e a T-120 ficou no sonnet com 13 "falhas" que eram GAP de plano. O executor fez trabalho mecânico em sonnet: 71 instâncias, US$ 21,8, saída média de 386 tokens por chamada. A sessão do run já orquestra em haiku.
-
-**Quem passa a ser cobrado de forma diferente:** o executor de Task roda em haiku e segue a linha que o script imprime, como antes. O dev só ganha o sonnet pela falha do próprio código.
-
-**Conflitos:** a R27 dizia "falha de papel (🔺 GAP, teste vermelho, evidência reprovada)". O GAP sai da lista, e a R27 foi reescrita junto.
-
-**Como saberemos que funcionou (no próximo sprint do garden, por Task fechada):** instâncias do dev em sonnet de 35 % para ≤ 10 %; US$ do executor por instância de 0,248 para ≤ 0,03 (mediana). Freios que não podem subir: GAPs do dev por Task (2,1), negações das guardas ao executor (G7 ×3, G8 ×3) e o `done` repetido (34 pares `done→done` em 182). Se um freio subir, `"task-runner": "sonnet"` no `models.json` do projeto desfaz a M2 antes da próxima entrega.
-
-**Projeto antigo:** nada a fazer. O `handoff/<ID>.json` sem `gap` nem `planSig` vale com 0 e vazio, e o `planSig` vazio nunca zera a conta.
-
-**Evidência (R19):** `run-all-tests.ps1 -Only 'M1|M2|models\.ps1|G17|item 14|item 9'` → 242 casos · 0 falharam · `-Full` → 1562 casos · 0 falharam · FIM exit=0 (C3 ok: R17 bloco v3.71 com 4113 bytes, 3 entradas vivas) · `transcript-metrics.js cost|reads|ops` na janela da §2 (23/11 11:36 a 08/12 07:49) → US$ 259,6, Arquiteto US$ 145,4, executor US$ 21,8, 258 `verify` RODANDO, 13 leituras do template e 191 execuções do `plan.ps1` em 79 instâncias, iguais ao plano. As reprovadas dão **95**, não 46: são 97 com exit ≠ 0. O plano foi corrigido.
-
-**Pendente do stakeholder:** nada. `agents/task-runner.md` aplicado pela decisão D2.

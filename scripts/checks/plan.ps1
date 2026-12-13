@@ -271,13 +271,18 @@ try {
     $s2aTxt = ([regex]::Match($text, '(?ms)^##\s+2a\.[^\r\n]*\r?\n(.*?)(?=^##\s|\z)')).Groups[1].Value
     $s2aLines = @(($s2aTxt -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^-\s*[\w-]+\s*:' })
     $newOf = { param($ln) ConvertTo-QmPath ([regex]::Match($ln, '`([^`]+)`')).Groups[1].Value }
-    if ($light) { foreach ($rn in 'régua', 'responsabilidade', 'passos') { Add-Result $rn 'n-a' 'trilha leve (vale para o plano pleno)' } }
-    elseif ($r38Old) { foreach ($rn in 'régua', 'responsabilidade', 'passos') { Add-Result $rn 'n-a' "sprint com o ③ aprovado antes da v3.69.1 ($script:QmPhasesSince): vale a partir do próximo sprint" } }
+    # v3.74.0 (R2, garden S9 T-141: o plano leve fez um arquivo de 328 linhas crescer e a régua só reprovou no verify): a 38a
+    # e a 38c valem também na trilha leve, que não tem §2a — lá as linhas '- split:', '- split-by:', '- debt:' e '- headroom:'
+    # vêm em qualquer parte do plano. A 38b, a responsabilidade e os passos continuam só no plano pleno.
+    if ($light) { $s2aLines = @(($text -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^-\s*(split|split-by|debt|headroom)\s*:' }) }
+    if ($r38Old) { foreach ($rn in 'régua', 'responsabilidade', 'passos') { Add-Result $rn 'n-a' "sprint com o ③ aprovado antes da v3.69.1 ($script:QmPhasesSince): vale a partir do próximo sprint" } }
     else {
         # 38a · arquivo acima do limite
         $myId = ([regex]::Match((Split-Path $path -Leaf), '^' + $script:TaskIdRe)).Value
         $prodF = @(@($files) | Where-Object { $_ -and $_ -notmatch $testRe -and (Test-QmProdCode $Root $_) })
-        $overF = @($prodF | ForEach-Object { Get-QmFileFacts $Root $qctx $_ } | Where-Object { $_.Exists -and $_.Over })
+        $factsF = @($prodF | ForEach-Object { Get-QmFileFacts $Root $qctx $_ })
+        $overF = @($factsF | Where-Object { $_.Exists -and $_.Over })
+        $nearF = @($factsF | Where-Object { $_.Near })
         $iss = @(); $okL = @()
         $me38 = $null
         if ($r38Sm.Success -and $myId) { $sb38 = Join-Path $Root ".team-project/sprints/$($r38Sm.Groups[1].Value)"; if (Test-Path -LiteralPath (Join-Path $sb38 'sprint-backlog.md')) { try { $me38 = @(Get-SprintTasks $sb38 | Where-Object { $_.Id -eq $myId }) | Select-Object -First 1 } catch { } } }
@@ -309,15 +314,47 @@ try {
                 else { $okL += "$($f.Path) coberto pelo $dt" }
             } else { $iss += "${what}: o plano não diz o que fazer — na §2a, '- split: ``$($f.Path)`` → ``<novo>`` — <o que sai>' (passo de divisão nesta Task), '- split-by: ``$($f.Path)`` — T-<nnn>' (Task de divisão em **Depende de:**; fora da História, o Arquiteto a pede ao PO como DT) ou '- debt: ``$($f.Path)`` — DT-<nnn>' (o débito que já o cobre)" }
         }
-        # 38b · arquivo novo de código na pasta do seu módulo (§Módulos do 03, sem o Mapa provisório — decisão 10)
+        # 38c (v3.74.0, R3 e R4; garden S9 T-124: 253 → 308 linhas, e o plano só sabia mandar ao 🔺 GAP) · arquivo perto do
+        # limite (≥ quality.headroomPct, padrão 80 %) traz a previsão e a saída que o dev executa se passar, sem GAP:
+        # '- headroom: `<arquivo>` — +<n> previstas; se passar: split: → `<novo>`' ou '…; se passar: debt: DT-<nnn>'. A previsão
+        # é julgamento do Arquiteto (o script não a confere); '+0 previstas' dispensa a saída.
+        foreach ($f in $nearF) {
+            $esc = [regex]::Escape($f.Path)
+            $hr = @($s2aLines | Where-Object { $_ -match ('^-\s*headroom\s*:\s*`' + $esc + '`') })
+            $what = "$($f.Path) tem $($f.Loc) linhas (limite $($f.Limit), folga $($f.Headroom), perto a partir de $($f.HeadroomPct) %)"
+            $fmt = "'- headroom: ``$($f.Path)`` — +<n> previstas; se passar: split: → ``<novo>``' ou '…; se passar: debt: DT-<nnn>'"
+            if (-not $hr.Count) { $iss += "${what}: o plano não diz quanto ele cresce nem o que fazer se passar — $fmt (regra 38c)"; continue }
+            $hl = $hr[0]
+            $pm = [regex]::Match($hl, '\+\s*(\d+)\s*previstas?')
+            if (-not $pm.Success) { $iss += "${what}: 'headroom:' sem a previsão '+<n> previstas' — $fmt (regra 38c)"; continue }
+            $sm = [regex]::Match($hl, '(?i)se\s+passar\s*:\s*(.*)$')
+            if (-not $sm.Success) {
+                if ([int]$pm.Groups[1].Value -eq 0) { $okL += "$($f.Path) não cresce (+0)"; continue }
+                $iss += "${what}: 'headroom:' sem 'se passar:' — $fmt (regra 38c)"; continue
+            }
+            $out = $sm.Groups[1].Value
+            if ($out -match '(?i)^\s*split\s*:') {
+                $news = @([regex]::Matches($out, '`([^`]+)`') | ForEach-Object { ConvertTo-QmPath $_.Groups[1].Value } | Where-Object { $_ -ne $f.Path })
+                $notIn = @($news | Where-Object { @($files) -notcontains $_ })
+                if (-not $news.Count) { $iss += "${what}: 'se passar: split:' sem o arquivo novo — $fmt (regra 38c)" }
+                elseif ($notIn.Count) { $iss += "${what}: 'se passar: split:' cita $($notIn -join ', ') fora de **Arquivos tocados:** (regra 38c)" }
+                else { $okL += "$($f.Path) +$($pm.Groups[1].Value) previstas, se passar divide em $($news -join ', ')" }
+            } elseif ($out -match '(?i)^\s*debt\s*:\s*(DT-\d+)') { $okL += "$($f.Path) +$($pm.Groups[1].Value) previstas, se passar $($Matches[1])" }
+            else { $iss += "${what}: a saída de 'se passar:' não é 'split: → ``<novo>``' nem 'debt: DT-<nnn>' — $fmt (regra 38c)" }
+        }
+        # 38b · arquivo novo de código na pasta do seu módulo (§Módulos do 03, sem o Mapa provisório — decisão 10). Só no pleno.
         $defMap = @($qctx.Map | Where-Object { -not $_.provisional })
-        $newCode = @($s2aLines | Where-Object { $_ -match '^-\s*new\s*:' } | ForEach-Object { & $newOf $_ } | Where-Object { $_ -and (Test-QmProdCode $Root $_) -and -not (Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf) })
+        $newCode = @()
+        if (-not $light) { $newCode = @($s2aLines | Where-Object { $_ -match '^-\s*new\s*:' } | ForEach-Object { & $newOf $_ } | Where-Object { $_ -and (Test-QmProdCode $Root $_) -and -not (Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf) }) }
         if ($defMap.Count) {
             foreach ($nc in $newCode) { if (-not (Get-QmModuleOf $nc $defMap)) { $iss += "new: $nc fora da pasta de todo módulo do $($qctx.Doc) §Módulos — o arquivo novo nasce na pasta do seu módulo (§2.4; pastas: $((@($defMap | ForEach-Object { $_.path } | Select-Object -Unique | Select-Object -First 8)) -join ', '))" } }
         }
-        if ($iss.Count) { Add-Result 'régua' 'falhou' (($iss -join '; ') + ' (regra 38)') }
-        else { Add-Result 'régua' 'ok' ("$($prodF.Count) arquivo(s) de produção, $($overF.Count) acima de $($qctx.Limits.fileLoc) linhas" + $(if ($okL.Count) { ': ' + ($okL -join '; ') } else { '' }) + $(if ($defMap.Count -and $newCode.Count) { "; $($newCode.Count) arquivo(s) novo(s) na pasta do módulo" } elseif (-not $defMap.Count -and $newCode.Count) { '; sem §Módulos no 03: a pasta não se confere aqui (Q26 no portão)' } else { '' })) }
+        $lightTag = if ($light) { ' (trilha leve: as linhas da régua em qualquer parte do plano)' } else { '' }
+        if ($iss.Count) { Add-Result 'régua' 'falhou' (($iss -join '; ') + ' (regra 38)' + $lightTag) }
+        else { Add-Result 'régua' 'ok' ("$($prodF.Count) arquivo(s) de produção, $($overF.Count) acima de $($qctx.Limits.fileLoc) linhas, $($nearF.Count) perto" + $(if ($okL.Count) { ': ' + ($okL -join '; ') } else { '' }) + $(if ($defMap.Count -and $newCode.Count) { "; $($newCode.Count) arquivo(s) novo(s) na pasta do módulo" } elseif (-not $defMap.Count -and $newCode.Count) { '; sem §Módulos no 03: a pasta não se confere aqui (Q26 no portão)' } else { '' }) + $lightTag) }
 
+        if ($light) { foreach ($rn in 'responsabilidade', 'passos') { Add-Result $rn 'n-a' 'trilha leve (vale para o plano pleno)' } }
+        else {
         # 36+ · responsabilidade de cada new: de código e o inventário (§4.8; peça parecida pede o porquê)
         $iss = @(); $nResp = 0; $nSim = 0
         $inv = $null
@@ -351,6 +388,7 @@ try {
             if ($iss.Count) { Add-Result 'passos' 'falhou' ($iss -join '; ') }
             elseif (-not $nst) { Add-Result 'passos' 'n-a' 'a §4 sem ### Passo' }
             else { Add-Result 'passos' 'ok' "$nst passo(s) com **Anel:** e **Standard aplicável:**" }
+        }
         }
     }
 
