@@ -326,26 +326,29 @@ Esperando você: 2 decisão(ões) em README §7
 **O que o `/team-usage` mostra:**
 
 ```text
-Consumo · Sprint 4 (fechado) · 185,40 mi tokens · 13h24 de agente · 140 rodadas
+Consumo · Sprint 9 · US$ 47,98 · 13h24 de agente · 140 rodadas
+Tokens: 13,10 mi novos · 77,60 mi de cache lido (relido, ~1/20 do preço) · 90,70 mi processados
 Cota agora (04/11 10:12): 5h 37% · semana 41% · a semanal subiu 28,0 ponto(s) desde a 1ª rodada do sprint (agentes, sessão e uso fora do plugin juntos)
 
-Por Task (tokens · tempo):
-  T-053  57,38 mi · 3h09
-  T-047  53,54 mi · 2h35
+Por Task (custo · tempo):
+  T-142  US$ 6,12 · 3h09
+  T-138  US$ 4,87 · 2h35
   …
 
-Por papel (tokens · % dos tokens · rodadas):
-  dev (haiku 5.5, sonnet 5.5)  112,94 mi · 61% · 35
-  arc (opus 5.5)  45,81 mi · 25% · 19
+Por papel (custo · % do custo · novos · cache lido · rodadas):
+  arc (opus 5.5)  US$ 42,44 · 88% · …
+  dev (haiku 5.5, sonnet 5.5)  US$ 2,63 · 5% · …
   …
 
-Última rodada: 31/10 23:21 · po · T-054 · 181 mil
+Última rodada: 31/10 23:21 · po · T-054 · US$ 0,31 · 181 mil tokens
 ```
 
-- **1ª linha:** o total do sprint: tokens, tempo somado dos agentes e quantas vezes um agente rodou ("rodadas").
-- **Cota (v3.53.6):** o uso atual da janela de 5 h e da semanal da sua assinatura, e quanto a semanal subiu desde a primeira rodada do sprint. Vem da status line do plugin (veja **Cota da assinatura**, abaixo). Sem ela ativa, a linha diz como ativar. Desde a v3.53.6 não há mais valor em dólar: o que importa num plano por assinatura é a cota.
-- **Por Task:** da que mais gastou para a que menos gastou.
-- **Por papel:** quanto cada papel do time gastou, com o modelo que usou e a sua parte nos tokens.
+- **1ª linha:** o total do sprint: custo, tempo somado dos agentes e quantas vezes um agente rodou ("rodadas").
+- **Tokens (v3.73.3):** os **novos** (entrada, cache gravado e saída, a parte cara) separados do **cache lido** (o contexto relido a cada chamada, a ~1/20 do preço). Os processados somam os dois; por isso dois papéis com tokens parecidos podem custar muito diferente.
+- **Custo (v3.73.3):** em US$ pelo **preço de API** de cada modelo (tabela `scripts/checks/prices.json`). Não é o que a assinatura cobra; serve para ver qual papel e qual Task pesam. A rodada sem preço aparece como "sem custo", nunca como US$ 0.
+- **Cota (v3.53.6):** o uso atual da janela de 5 h e da semanal da sua assinatura, e quanto a semanal subiu desde a primeira rodada do sprint. Vem da status line do plugin (veja **Cota da assinatura**, abaixo). Sem ela ativa, a linha diz como ativar. É a medida do que a assinatura gasta.
+- **Por Task:** da que mais custou para a que menos custou.
+- **Por papel:** quanto cada papel do time custou, com o modelo que usou, a sua parte no custo, os novos e o cache lido.
 - **Quanto da cota cada rodada, Task e modelo gastou** está no `consumption.md` do sprint, seção **Cota da assinatura**.
 
 ### Cota da assinatura (v3.53.6)

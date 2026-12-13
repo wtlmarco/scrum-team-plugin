@@ -36,9 +36,9 @@ Registra o que cada subagente consumiu — papel, `operator` incluído — **med
 |---|---|---|---|---|---|---|---|---|---|
 
 ## Totais do bloco (derivado)
-| Papel | Modelo | Σ tokens processados | Instâncias | Rodadas | Duração total | Σ notificação | Cota 5h | Cota semana |
-|---|---|---|---|---|---|---|---|---|
-| sm · po · arc · ux · qa · dev · task-runner · watcher *(uma linha por papel e modelo)* | <modelo servido com versão> | <n \| não medido — só notificação> | <n> | <n> | <mm:ss> | <n> | <+x,x% \| —> | <+y,y% \| —> |
+| Papel | Modelo | Σ tokens processados | Instâncias | Rodadas | Duração total | Σ notificação | Cota 5h | Cota semana | Custo | Cache lido |
+|---|---|---|---|---|---|---|---|---|---|---|
+| sm · po · arc · ux · qa · dev · task-runner · watcher *(uma linha por papel e modelo)* | <modelo servido com versão> | <n \| não medido — só notificação> | <n> | <n> | <mm:ss> | <n> | <+x,x% \| —> | <+y,y% \| —> | <US$ x,xx \| —> | <n \| —> |
 | operator ← <arc\|qa\|dev\|ux\|task-runner> | <modelo do `operator`> | <n> | <n> | <n chamadas> | <mm:ss> | <n> | <+x,x%> | <+y,y%> |
 | **Total do bloco** | — | **<n>** | **<n>** | **<n>** | **<mm:ss>** | **<n>** | **<+x,x%>** | **<+y,y%>** |
 
@@ -96,12 +96,14 @@ Toda vez que um subagente (papel ou `operator`) para, o hook **G16** soma, no tr
 
 *(Tabela reescrita pelo `consumption.ps1` a cada execução — não se edita à mão.)*
 
-| Papel | Modelo | Σ tokens processados | Instâncias | Rodadas | Duração total | Σ notificação | Cota 5h | Cota semana |
-|---|---|---|---|---|---|---|---|---|
-| sm · po · arc · ux · qa · dev · task-runner · watcher *(uma linha por papel e modelo)* | <modelo servido com versão> | <n \| não medido — só notificação> | <n> | <n> | <mm:ss> | <n> | <+x,x% \| —> | <+y,y% \| —> |
-| operator ← <arc\|qa\|dev\|ux\|task-runner> *(uma linha por chamador e modelo)* | <modelo do `operator`> | <n> | <n> | <n chamadas> | <mm:ss> | <n> | <+x,x%> | <+y,y%> |
-| sessão principal *(com `-Session`, por `message.id`)* | <modelo servido com versão> | <n> | <n sessões> | <n> | <mm:ss> | — | <+x,x% \| — sem -Session> | <+y,y%> |
-| **Total do sprint** (papéis + `operator` + sessão medida) | — | **<n>** | **<n>** | **<n>** | **<mm:ss>** | **<n>** | **<+x,x%>** | **<+y,y%>** |
+| Papel | Modelo | Σ tokens processados | Instâncias | Rodadas | Duração total | Σ notificação | Cota 5h | Cota semana | Custo | Cache lido |
+|---|---|---|---|---|---|---|---|---|---|---|
+| sm · po · arc · ux · qa · dev · task-runner · watcher *(uma linha por papel e modelo)* | <modelo servido com versão> | <n \| não medido — só notificação> | <n> | <n> | <mm:ss> | <n> | <+x,x% \| —> | <+y,y% \| —> | <US$ x,xx \| —> | <n \| —> |
+| operator ← <arc\|qa\|dev\|ux\|task-runner> *(uma linha por chamador e modelo)* | <modelo do `operator`> | <n> | <n> | <n chamadas> | <mm:ss> | <n> | <+x,x%> | <+y,y%> | <US$ x,xx> | <n> |
+| sessão principal *(com `-Session`, por `message.id`)* | <modelo servido com versão> | <n> | <n sessões> | <n> | <mm:ss> | — | <+x,x% \| — sem -Session> | <+y,y%> | <US$ x,xx> | <n> |
+| **Total do sprint** (papéis + `operator` + sessão medida) | — | **<n>** | **<n>** | **<n>** | **<mm:ss>** | **<n>** | **<+x,x%>** | **<+y,y%>** | **<US$ x,xx>** | **<n>** |
+
+**Custo e cache lido (v3.73.3).** Custo = preço de API (tabela única `scripts/checks/prices.json`), não o que a assinatura cobra; serve para comparar papéis e Tasks. Cache lido = contexto relido a ~1/20 do preço; os tokens processados somam os dois, por isso o custo e não os tokens diz quem pesa. Linha antiga sem `usd` sai `—`.
 
 **Instâncias × rodadas (v3.49).** Instância = um agente (um `agent_id`); rodada = uma linha do Registro, e a retomada por `SendMessage` é rodada nova da mesma instância. Linha à mão, sem `agent_id`, conta uma de cada. Grupo só com linhas à mão não tem número processado e mostra `não medido — só notificação`, nunca 0.
 
@@ -125,7 +127,7 @@ Período · nº de leituras da cota · pesos em uso. Tabela por modelo (rodadas,
 |---|---|---|---|
 
 ## Rodada a rodada
-*(Regravada pelo `kanban.ps1` ao fim de cada rodada: uma linha por rodada de agente — quando, item, papel, modelo, tokens, tempo —, a mais nova primeiro.)*
+*(Regravada pelo `kanban.ps1` ao fim de cada rodada: uma linha por rodada de agente — quando, item, papel, modelo, custo, novos, cache lido, tempo (v3.73.3) —, a mais nova primeiro.)*
 
 ## Espera de comando
 *(Regravada pelo `kanban.ps1`: por Task, o tempo que o `verify.ps1` passou rodando build, teste, lint e mutação — focused · full · mutation —, quanto do relógio foi espera, não raciocínio.)*
@@ -146,7 +148,7 @@ Detalhe e justificativa de cada regra: `## Regras`, logo abaixo.
 
 - **Uma linha por rodada.** Rodada = do disparo (ou da retomada por `SendMessage`) até a parada do subagente. A retomada acrescenta chamadas ao mesmo transcript; o hook guarda quantas já contou e a linha nova traz **só o delta**, com `#<rodada>` na Nota. Acaba o "número cumulativo" da notificação de uma instância retomada várias vezes.
 - **Modelo é o servido, com a versão.** Vem do `message.model` de cada chamada no transcript, inclusive o override passado ao disparar (escalonamento do dev, plano leve), e sai como família e versão: `haiku 4.5`, `opus 5.5` (v3.49). Sem a versão, o piloto teve Haiku 4.5 e 5.5 na mesma linha, com preço por token ~10× diferente. Rodada com mais de um modelo mostra os dois (`haiku 4.5+sonnet 5.5`), e os Totais têm uma linha por papel e modelo.
-- **Cota da assinatura, não US$ (v3.53.6 — decisão do stakeholder).** O stakeholder paga a assinatura (Pro), com limite de 5 h e semanal; o preço da API (a coluna US$ da v3.52.3) não é o que ele gasta e saiu do registro. **Fonte:** a status line do plugin (`scripts/statusline/quota-statusline.ps1`, ligada em `~/.claude/settings.json` — how-to) recebe do Claude Code `rate_limits.five_hour` e `rate_limits.seven_day` (percentual usado e reinício) e grava uma leitura em `%USERPROFILE%\.claude\quota-log.jsonl` (global: a cota é da conta) sempre que um percentual ou reinício muda. Hook, OTEL e CLI não expõem a cota; subagentes gastam a mesma cota. **Rateio:** a subida entre duas leituras vai às rodadas ativas no intervalo (todas as do `usage.jsonl`, de qualquer destino; a rodada espalhada por igual do início ao fim; a chamada da sessão medida, no seu instante), pelo peso = tokens ponderados por tipo (entrada 1, cache gravado 1,25, cache lido 0,1, saída 5) × fator do modelo (Opus 1, Sonnet 0,5, Haiku 0,025). **O peso oficial não é publicado:** o padrão é a razão dos preços da API como aproximação inicial, **não é dinheiro**; `.team-project/quota-weights.json` troca os números, e a seção "Calibração" mostra o % por milhão de tokens medido onde um modelo só estava ativo. **Reinício da janela** (o reinício andou, a leitura é posterior ao reinício anterior, ou o percentual caiu): a subida conta do zero. Rodada sem leitura depois do fim sai `(parcial)` (a execução seguinte completa); sem leitura nenhuma, `cota sem registro`. **Sem `-Session`** (a G16) a sessão principal não entra no rateio e a parte dela cai nas rodadas — o número final é o do `close`/retrospectiva, com `-Session`. Subida sem nenhuma rodada no intervalo vai à linha "sem rodada medida no intervalo", nunca a uma rodada. Os tokens por modelo (entrada, cache gravado, cache lido, saída) seguem na Nota e nos Totais.
+- **Cota da assinatura, não US$ (v3.53.6 — decisão do stakeholder).** O stakeholder paga a assinatura (Pro), com limite de 5 h e semanal; o preço da API (a coluna US$ da v3.52.3) não é o que ele gasta e saiu do registro. **Fonte:** a status line do plugin (`scripts/statusline/quota-statusline.ps1`, ligada em `~/.claude/settings.json` — how-to) recebe do Claude Code `rate_limits.five_hour` e `rate_limits.seven_day` (percentual usado e reinício) e grava uma leitura em `%USERPROFILE%\.claude\quota-log.jsonl` (global: a cota é da conta) sempre que um percentual ou reinício muda. Hook, OTEL e CLI não expõem a cota; subagentes gastam a mesma cota. **Rateio:** a subida entre duas leituras vai às rodadas ativas no intervalo (todas as do `usage.jsonl`, de qualquer destino; a rodada espalhada por igual do início ao fim; a chamada da sessão medida, no seu instante), pelo peso = tokens ponderados por tipo (entrada 1, cache gravado 1,25, cache lido 0,1, saída 5) × fator do modelo (Opus 1, Sonnet 0,5, Haiku 0,025). **O peso oficial não é publicado:** o padrão é a razão dos preços da API como aproximação inicial, **não é dinheiro**; `.team-project/quota-weights.json` troca os números, e a seção "Calibração" mostra o % por milhão de tokens medido onde um modelo só estava ativo. **Reinício da janela** (o reinício andou, a leitura é posterior ao reinício anterior, ou o percentual caiu): a subida conta do zero. Rodada sem leitura depois do fim sai `(parcial)` (a execução seguinte completa); sem leitura nenhuma, `cota sem registro`. **Sem `-Session`** (a G16) a sessão principal não entra no rateio e a parte dela cai nas rodadas — o número final é o do `close`/retrospectiva, com `-Session`. Subida sem nenhuma rodada no intervalo vai à linha "sem rodada medida no intervalo", nunca a uma rodada. Os tokens por modelo (entrada, cache gravado, cache lido, saída) seguem na Nota e nos Totais. **v3.73.3 (D6 do plano da régua e da divisão):** o US$ volta como **preço de API** — na Nota (`custo US$`), nos Totais (colunas Custo e Cache lido), no `kanban.md` e no `/team-usage` —, rotulado como tal, para dizer qual papel pesa (os tokens processados misturam o cache lido, ~1/20 do preço); a cota continua a medida do que a assinatura gasta.
 - **Agente cortado pelo limite de uso também é medido (v3.52.3).** Ele nunca recebe SubagentStop; o SessionStart guarda o transcript dele no `.interrupted` e o `run.ps1 next` roda a G16 por ele.
 - **Número indisponível vira nota, nunca estimativa** — mesma régua de R7: "não disponível — <motivo>".
 - **Toda rodada vira linha.** Qualquer subagente que para é uma linha — inclusive agente fora do time (`claude-code-guide`, `Explore`), com o papel como o harness o nomeia. Filtrar depois é mais barato que reconstruir.
