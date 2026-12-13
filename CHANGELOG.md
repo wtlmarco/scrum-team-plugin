@@ -13,6 +13,20 @@
 
 ---
 
+## v3.73.2 — 2026-12-12
+**Branch:** `fix/v3.73.2` a partir de `develop` (`cd76e94`, com a v3.73.1) · **Origem:** conferência do `melhorias/plano-api-design.md` item a item depois da v3.73.1 · **Processo:** não (`PATCH`) · **Regra nova:** não
+
+**O que faltava e entra:**
+- **A Q32 e a Q33 cobradas pelo QA** (`roles/quality-assurance/templates/verdict.md`, `evidence.md`): o plano dizia que o plugin as conferiria "como já faz com a V22", mas nenhum script confere a V22. Ela é cobrada pela regra 21 do plano e pela seção "Render real" do veredito. A Q32 e a Q33 seguem o mesmo caminho:
+  - a seção **Borda HTTP**, obrigatória na Task com passo na borda, traz a linha Q30/Q31 da medida da Task, a saída do teste da Q32 e da Q33, e o Contrato HTTP do plano conferido contra a resposta real;
+  - a regra nova do veredito: teste vermelho ou ausente com o comando na V23 é ❌, e a V23 sem o comando é 🔺 GAP.
+- **A frente 5 do QA lê a Q30** (`roles/quality-assurance/README.md`): com a entrada `openapi`, a rota documentada × a rota que existe já vem medida, e o QA confere por amostra só o que a medida não cobre (corpo, exemplo, autorização).
+- **Dois casos na suíte:** a Q30 e a Q31 na medida da Task (`Get-QmRows` com as linhas dela, como o `verify full` chama) e o débito da Q30 pelo portão (`Add-QmGateDebts`: a operação da coluna Onde vira a exceção; o achado sem operação não vira).
+
+**Como verificar:** `run-all-tests.ps1 -Only 'v3\.73\.[12]' -Suites check` → 87 casos · 0 falharam · `-Full` → 1593 casos · 0 falharam · FIM exit=0.
+
+**Projeto antigo:** nada a fazer.
+
 ## v3.73.1 — 2026-12-12
 **Branch:** `fix/v3.73.1` a partir de `develop` (`99beaf3`, com a v3.73.0) · **Origem:** plano `melhorias/plano-api-design.md`, etapa 3 (era a v3.72.2; a v3.73.0 entrou antes), revista para o modelo da v3.73.0 · **Processo:** não (`PATCH`) · **Regra nova:** não. A Q30 e a Q31 já estavam no Quadro desde a v3.72.0, na frente 2 do QA; agora têm medida
 

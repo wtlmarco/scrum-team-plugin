@@ -312,7 +312,7 @@ Node como backend continua sem perfil. Projeto Node segue o nível 1 e preenche 
 | `scripts/checks/tests/` | casos: rota só na OpenAPI, rota só no `05`, verbo divergente, segmento fora de kebab-case, aninhamento de três níveis, lista sem paginação, V23 "não aplicável — sem borda", sem entrada `openapi` (reprova no novo, avisa no existente), comando que não gera (falha da medida), operação da régua que já divergia (aviso), operação nova que diverge (reprova), exceção `Q30` com `VERBO /caminho` (passa até o valor gravado) |
 | `hooks/` | nada. A conferência roda na Task e no portão, não no hook |
 
-A Q32 (GET só despacha consulta) e a Q33 (`Cache-Control` em resposta autenticada) são **testes da stack**. O plugin confere que o comando está na Ficha e que a saída veio no relatório de entrega, como já faz com a V22.
+A Q32 (GET só despacha consulta) e a Q33 (`Cache-Control` em resposta autenticada) são **testes da stack**. O plugin confere que o comando está na Ficha e que a saída veio no relatório de entrega, como já faz com a V22. **Feito na v3.73.2:** nenhum script confere a V22 — ela é cobrada pela regra 21 do plano e pela seção "Render real" do veredito do QA. A Q32 e a Q33 seguem o mesmo caminho: a seção "Borda HTTP" no veredito e na evidência do QA, e a regra "Task na borda sem a Q32 e a Q33 rodadas é ❌".
 
 ---
 
