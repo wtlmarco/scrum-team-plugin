@@ -9,6 +9,36 @@ Entradas anteriores, **íntegras e inalteradas**. Arquivar é relocar para tirar
 ---
 
 
+## v3.71 — O modelo pelo trabalho: o dev sobe a sonnet só pela falha do código dele, e o executor de Task roda em haiku (SM) — 11/12/2026
+
+**Instrução:** (stakeholder, 11/12/2026) "vamos trabalhar no plano /melhorias/plano-consumo-medido.md"; decisões em formulário, todas pela recomendação: D7 congelamento liberado, D6 este plano antes do padrão de API, D1 o sonnet vale para uma instância, D2 o executor direto para haiku. Plano em `melhorias/plano-consumo-medido.md` (cinco entregas; esta é a Entrega 1: M1, M2 e M8).
+**Classificação:** regra (`sprint-run.md` passo 3 e §Modelo por papel; `working-rules.md` R27) · instrumento (`run.ps1` `Get-DevCounter`, `Save-DevCounter`, `Get-PlanSig`, `Reset-DevFail`, `start` e `done -Result gap`; `hooks/common.ps1` `$script:ModelRoles`; `scripts/metrics/transcript-metrics.js` `reads`, `ops` e `--until`) · comportamento de agente (`agents/task-runner.md`, `model: haiku`). Papéis movidos: 1 (SM; o executor de Task é instrumento).
+
+| Onde | O que muda |
+|---|---|
+| `run.ps1 done -Result gap` | O 🔺 GAP soma em `gap` no `handoff/<ID>.json` (vai ao relatório) e não em `fail`: não sobe o modelo do dev. |
+| `run.ps1` (falha do código) | Evidência reprovada no `done` e APP no diagnóstico do operator continuam em `fail`, agora com `planSig` (SHA-256 do plano na hora). |
+| `run.ps1 start` | Plano emendado desde a última falha zera o `fail` (run-log: "plano emendado: o escalonamento recomeça"). O sonnet vale para **uma** instância: depois do disparo, o `fail` zera (D1). A chave `developer` do `models.json` continua vencendo. |
+| `agents/task-runner.md` · `models.json` | O executor de Task passa a `haiku`. A chave `"task-runner"` entra no `models.json` (`"sonnet"` desfaz a troca sem versão nova), e a G17 confere. Não confundir com `"executor"`, o perfil Arquiteto executor. |
+| `sprint-run.md` · R27 · `how-to.md` | O texto do escalonamento e do modelo do executor seguem as duas mudanças. |
+| `transcript-metrics.js` | `reads` (custo de cada leitura no contexto), `ops` (custo por operação, `verify` do dev, `plan.ps1` por regra, `run.ps1` do executor, negações das guardas) e `--until`. |
+
+**Por quê:** no garden (S7–S9, US$ 259,6), o dev teve 64 GAPs e nenhum era de capacidade dele. Mesmo assim, 17 de 30 Tasks escalaram, com 52 instâncias em sonnet (US$ 25,75), e a T-120 ficou no sonnet com 13 "falhas" que eram GAP de plano. O executor fez trabalho mecânico em sonnet: 71 instâncias, US$ 21,8, saída média de 386 tokens por chamada. A sessão do run já orquestra em haiku.
+
+**Quem passa a ser cobrado de forma diferente:** o executor de Task roda em haiku e segue a linha que o script imprime, como antes. O dev só ganha o sonnet pela falha do próprio código.
+
+**Conflitos:** a R27 dizia "falha de papel (🔺 GAP, teste vermelho, evidência reprovada)". O GAP sai da lista, e a R27 foi reescrita junto.
+
+**Como saberemos que funcionou (no próximo sprint do garden, por Task fechada):** instâncias do dev em sonnet de 35 % para ≤ 10 %; US$ do executor por instância de 0,248 para ≤ 0,03 (mediana). Freios que não podem subir: GAPs do dev por Task (2,1), negações das guardas ao executor (G7 ×3, G8 ×3) e o `done` repetido (34 pares `done→done` em 182). Se um freio subir, `"task-runner": "sonnet"` no `models.json` do projeto desfaz a M2 antes da próxima entrega.
+
+**Projeto antigo:** nada a fazer. O `handoff/<ID>.json` sem `gap` nem `planSig` vale com 0 e vazio, e o `planSig` vazio nunca zera a conta.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'M1|M2|models\.ps1|G17|item 14|item 9'` → 242 casos · 0 falharam · `-Full` → 1562 casos · 0 falharam · FIM exit=0 (C3 ok: R17 bloco v3.71 com 4113 bytes, 3 entradas vivas) · `transcript-metrics.js cost|reads|ops` na janela da §2 (23/11 11:36 a 08/12 07:49) → US$ 259,6, Arquiteto US$ 145,4, executor US$ 21,8, 258 `verify` RODANDO, 13 leituras do template e 191 execuções do `plan.ps1` em 79 instâncias, iguais ao plano. As reprovadas dão **95**, não 46: são 97 com exit ≠ 0. O plano foi corrigido.
+
+**Pendente do stakeholder:** nada. `agents/task-runner.md` aplicado pela decisão D2.
+
+---
+
 ## v3.70 — O portão por regras, não por casos: uma porta só ao stakeholder, o técnico fica com o time e o desconhecido também (SM + Arquiteto) — 06/12/2026
 
 **Instrução:** (stakeholder, 06/12/2026) "o que me incomoda são diversos problemas que não acabam"; "isso está tornando o plugin uma colcha de retalho ou um modelo mais maduro?"; "concordo com a abordagem, pode prosseguir"; decisões em formulário (D1 perguntar sempre na atualização do plugin; D2 nenhum recurso novo até a v3.70.3 no garden; D3 ação física ou externa continua com ele); "segue com a v3.70.0". Plano em `melhorias/plano-v3.70.0-portao-por-regras.md` (quatro entregas; esta é a v3.70.0).

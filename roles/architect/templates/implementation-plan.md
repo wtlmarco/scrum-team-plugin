@@ -44,6 +44,7 @@ Salvo em `.team-project/sprints/<n>/plan/<T-ID>-<slug>.md` (sem sprint corrente,
 - split: `<arquivo acima do limite>` → `<arquivo novo>` — <o que sai dele> *(regra 38; o novo entra em **Arquivos tocados:**)*
 - split-by: `<arquivo acima do limite>` — T-<nnn> *(a Task que o divide, no Depende de do quadro)*
 - debt: `<arquivo acima do limite>` — DT-<nnn> *(o débito registrado: exceção da régua ou linha do Product Backlog)*
+- headroom: `<arquivo perto do limite>` — +<n> previstas; se passar: split: → `<arquivo novo>` | debt: DT-<nnn> *(regra 38c, v3.74.0: arquivo marcado **perto** na ficha; `+0 previstas` dispensa a saída; o dev executa a saída sem 🔺 GAP se o arquivo passar)*
 - pattern: <Name> — <o problema que ele resolve aqui> — <a alternativa mais simples descartada>
 - none: <por que a Task não cria peça nova> *(só quando é o caso: a Task só muda código que já existe)*
 
@@ -249,7 +250,7 @@ Salvo em `.team-project/sprints/<n>/plan/<T-ID>-<slug>.md` (sem sprint corrente,
 
 37. ✓ **Mudança estrutural da evolução só com o ② aprovado** (v3.67.0). Na Task de uma História com Origem `A-<nnn>`, migration na lista (ou caminho de `guards.json` → `structural.paths`) pede o Delta técnico `.team-project/architect/deltas/A-<nnn>.md` com a linha `aprovado` da História no **Portão ②**; o plano cita o delta em **Fontes** em vez de redesenhar o modelo. Sem ele, o `plan.ps1` reprova (linha `estrutural`) e a Task volta ao delta e ao ② antes do dev.
 
-38. ✓ **Arquivo acima da régua tem saída; arquivo novo vai no seu módulo** (v3.69.1; `standards/quality-measure.md`). A ficha traz as **Medidas — régua de qualidade**: linhas de cada arquivo da Task contra o limite, maior complexidade, módulo e débito. Arquivo de produção da lista **acima do limite** tem na §2a uma das saídas: `split:` (o novo entra na lista), `split-by: T-<nnn>` (a Task que divide, no Depende de do quadro) ou `debt: DT-<nnn>` (exceção da linha de base com o caminho, ou linha do Product Backlog com o DT e o caminho). Todo `new:` de código vai numa pasta de módulo definitivo do 03 §Módulos. O `plan.ps1` (linha `régua`) reprova o que falta; sprint com o ③ aprovado antes da v3.69.1 fica n-a. O `verify.ps1` full mede a Task e o `close.ps1` (R7-qualidade) não fecha com violação medida no diff.
+38. ✓ **Arquivo acima da régua tem saída; arquivo novo vai no seu módulo** (v3.69.1; `standards/quality-measure.md`). A ficha traz as **Medidas — régua de qualidade**: linhas de cada arquivo da Task contra o limite, maior complexidade, módulo e débito. Arquivo de produção da lista **acima do limite** tem na §2a uma das saídas: `split:` (o novo entra na lista), `split-by: T-<nnn>` (a Task que divide, no Depende de do quadro) ou `debt: DT-<nnn>` (exceção da linha de base com o caminho, ou linha do Product Backlog com o DT e o caminho). Todo `new:` de código vai numa pasta de módulo definitivo do 03 §Módulos. O `plan.ps1` (linha `régua`) reprova o que falta; sprint com o ③ aprovado antes da v3.69.1 fica n-a. O `verify.ps1` full mede a Task e o `close.ps1` (R7-qualidade) não fecha com violação medida no diff. **38c (v3.74.0): arquivo perto do limite** — a ficha marca **perto** o arquivo com linhas ≥ `quality.headroomPct` do limite (padrão 80 %) e mostra a folga; se o plano o toca, a §2a traz "- headroom: `<arquivo>` — +<n> previstas; se passar: split: → `<novo>`" (o novo em **Arquivos tocados:** e o passo de divisão no plano) ou "…; se passar: debt: DT-<nnn>"; `+0 previstas` dispensa a saída. **A saída prevista é passo condicional do plano, não GAP:** o dev mede depois do passo que faz o arquivo crescer e, se passou, executa a saída e registra no relatório; o 🔺 GAP fica para quando a saída não basta. Não escreva na §9 "passou de N: 🔺 GAP" para arquivo que tem a linha. **Trilha leve (v3.74.0):** a 38a e a 38c valem também; as linhas `split:`/`split-by:`/`debt:`/`headroom:` vão logo abaixo de **Arquivos protegidos:** (o leve não tem §2a); a 38b, a responsabilidade e os passos continuam só no pleno.
 
 39. ✓ **Task que toca a borda HTTP declara o contrato** (v3.72; [`standards/implementation-api-design.md`](../../../standards/implementation-api-design.md)). Plano com um `### Passo` de **Anel:** `borda` traz o bloco **Contrato HTTP** da §5: uma linha por operação criada ou mudada, com rota, verbo, status de sucesso e de erro, cache e idempotência e as `API-<n>` que a governam. Borda que não é HTTP (tela, componente, comando de terminal) escreve `**Contrato HTTP:** n/a — <motivo>`. O `plan.ps1` (linha `http`) reprova o plano com passo na borda sem o bloco, o bloco sem nenhuma `API-<n>`, e `API-<n>` que o standard não tem.
 
@@ -263,6 +264,8 @@ Para Task com **`Trilha: leve`** no Sprint Backlog — decidida na Planning, só
 **Arquivos tocados:** `<até 4>`
 
 **Arquivos protegidos:** nenhum
+
+- split: | split-by: | debt: | headroom: <arquivo> — … *(só com arquivo acima ou perto do limite na ficha — regra 38a e 38c, v3.74.0)*
 
 ## 1. Objetivo e fora de escopo
 ## 6. Testes obrigatórios (+ **Mutações:** ou `sem prova:` + `### Premissas`, regra 26)

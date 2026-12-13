@@ -597,7 +597,16 @@ function Test-QmBaselineMeasured($Base, [string]$Kind) {
 # antiga e fora do que ela mudou (não reprova); com a primeira linha da Task, nova (limite cheio); antiga que ela tocou, o
 # teto da régua — e, se a régua não mediu funções, aviso com a ordem de regravá-la. $Files já vem só com os arquivos em
 # que a Task tem linha (Q25 e as regras por módulo).
-function Get-QmRows($M, $Base, [string[]]$Files, $Enf, $Have, $Own = $null) {
+# $Prior (v3.74.0, R1 do plano da régua no plano; garden S9, T-109a: a Task acrescentou um parâmetro a `criar`, a linha da
+# assinatura passou a ser dela e a exceção DT-021 deixou de valer): arquivo → o texto dele antes da Task (Get-QmTaskPrior;
+# '' quando não existia). Com ele, é nova só a função cujo nome não aparece no texto de antes; a que já existia e foi tocada,
+# assinatura incluída, segue o teto da régua e a exceção (sem passar do valor dela). Sem o arquivo em $Prior: como antes.
+function Test-QmNameIn([string]$Text, [string]$Name) {
+    $n = (([string]$Name) -split '[.:#]+' | Where-Object { $_ } | Select-Object -Last 1)
+    if (-not $n -or $n -notmatch '^[A-Za-z_$][\w$]*$') { return $null }   # nome que a ferramenta não deu (anônima): não se sabe
+    return [regex]::IsMatch([string]$Text, '(?<![\w$])' + [regex]::Escape($n) + '(?![\w$])')
+}
+function Get-QmRows($M, $Base, [string[]]$Files, $Enf, $Have, $Own = $null, $Prior = $null) {
     $lim = $M.limits; $an = Get-QmAnalysis $M
     $sel = @{}; foreach ($f in @($Files | Where-Object { $_ })) { $sel[((([string]$f) -replace '\\', '/').Trim() -replace '^\./', '')] = $true }
     $scoped = $sel.Count -gt 0
@@ -708,14 +717,20 @@ function Get-QmRows($M, $Base, [string[]]$Files, $Enf, $Have, $Own = $null) {
                     $hit = $false; if ($ol) { for ($i = $a; $i -le $z; $i++) { if ($ol.Contains($i)) { $hit = $true; break } } }
                     if (-not $hit) { if ($over) { $untouched++ }; continue }
                     $isNew = $ol.Contains($a)
+                    # v3.74.0 (R1): a assinatura é da Task, mas o nome já estava no arquivo antes dela → função tocada.
+                    if ($isNew -and $Prior -and $Prior.ContainsKey([string]$f.path)) { $was = Test-QmNameIn $Prior[[string]$f.path] ([string]$fn.name); if ($was) { $isNew = $false } }
                 }
+                $exUsed = ''
                 if (-not $isNew) {
                     if ($bf) { if ($null -ne $bf.maxComplexity) { $capC = [Math]::Max($capC, [double]$bf.maxComplexity) }; if ($null -ne $bf.maxFnLoc) { $capL = [Math]::Max($capL, [double]$bf.maxFnLoc) }; if ($null -ne $bf.maxParams) { $capP = [Math]::Max($capP, [double]$bf.maxParams) } }
                     if ($cx -gt $capC -and $exc.ContainsKey($ek) -and $cx -le $exc[$ek]) { $nx++; $capC = $exc[$ek] }
+                    if ($exc.ContainsKey($ek)) { $exUsed = " · exceção até $($exc[$ek])" }
                 }
                 $why = @(); if ($cx -gt $capC) { $why += "complexidade $cx" }; if ($fl -gt $capL) { $why += "$fl linhas" }; if ($pa -gt $capP) { $why += "$pa parâmetros" }
                 if (-not $why.Count) { continue }
                 $item = "$($f.path):$($fn.line) $($fn.name) ($($why -join ', '))"
+                # A regra que valeu (v3.74.0): nova pelo limite cheio, ou tocada pelo teto da régua e da exceção.
+                if ($Own) { $item += $(if ($isNew) { " — nova, limite $($lim.complexity) / $($lim.functionLoc) linhas / $($lim.params) parâmetros" } else { " — tocada, teto complexidade $capC / $capL linhas / $capP parâmetros$exUsed" }) }
                 # Antiga que a Task tocou, sem teto porque a régua não mediu funções: não se sabe se ela cresceu — aviso.
                 if ($Own -and -not $isNew -and $Base -and -not $fnRuler) { $noRuler += $item; continue }
                 $bad += $item
