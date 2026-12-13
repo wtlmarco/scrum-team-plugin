@@ -24,6 +24,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+. (Join-Path $PSScriptRoot 'prices.ps1')   # v3.73.3 (K2): o custo da sessão principal pelo mesmo preço da G16
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $ptBR = [Globalization.CultureInfo]::GetCultureInfo('pt-BR')
@@ -107,12 +108,13 @@ function Measure-SessionTranscript([string]$Path, [datetime]$Since) {
         $calls[$id] = @{ u = $o.message.usage; model = [string]$o.message.model; ts = $ts }
     }
     if (-not $order.Count) { return $null }
-    $r = @{ Calls = $order.Count; Processed = 0L; CacheRead = 0L; Output = 0L; Models = @{}; First = $calls[$order[0]].ts; Last = $calls[$order[$order.Count - 1]].ts; Points = New-Object System.Collections.ArrayList }
+    $r = @{ Calls = $order.Count; Processed = 0L; CacheRead = 0L; CacheWrite = 0L; Output = 0L; Usd = $null; Models = @{}; First = $calls[$order[0]].ts; Last = $calls[$order[$order.Count - 1]].ts; Points = New-Object System.Collections.ArrayList }
     foreach ($id in $order) {
         $u = $calls[$id].u
         [void]$r.Points.Add(@{ At = (ConvertTo-Epoch $calls[$id].ts); Model = $calls[$id].model; T = (Get-TypeTokens $u.input_tokens $u.cache_creation_input_tokens $u.cache_read_input_tokens $u.output_tokens) })
         $r.Processed += [int64]$u.input_tokens + [int64]$u.cache_creation_input_tokens + [int64]$u.cache_read_input_tokens + [int64]$u.output_tokens
-        $r.CacheRead += [int64]$u.cache_read_input_tokens; $r.Output += [int64]$u.output_tokens
+        $r.CacheRead += [int64]$u.cache_read_input_tokens; $r.CacheWrite += [int64]$u.cache_creation_input_tokens; $r.Output += [int64]$u.output_tokens
+        $cu = Get-CallUsd $calls[$id].model $u; if ($null -ne $cu) { $r.Usd = [double]$r.Usd + $cu }
         if ($calls[$id].model) { $r.Models[$calls[$id].model] = $true }
     }
     return $r
@@ -354,8 +356,11 @@ try {
             if ($u.dest_note) { $note += "$($u.dest_note);" }
             # v3.52.2 (C3): o filho do executor de Task (dev, Arquiteto, QA) também diz quem o chamou, pelo agentId em children.
             if ($caller.ContainsKey([string]$u.agent_id)) { $note += "chamado por $($caller[[string]$u.agent_id])$(if ($inferred.ContainsKey([string]$u.agent_id)) { ' (pelo horário)' });" }
-            # v3.53.6: sem US$ na Nota (decisão do stakeholder) — a parte da cota entra depois do rateio (abaixo).
-            $note += ("medido: {0}#{1}; notificação ≈ {2:N0}; cache lido {3:N0}; saída {4:N0}; {5} chamada(s); contexto 1ª/pico {6:N0}/{7:N0}" -f $u.agent_id, $u.round, [int64]$u.final_context, [int64]$u.cache_read, [int64]$u.output, $u.calls, [int64]$u.first_context, [int64]$u.peak_context) + $(if ($u.PSObject.Properties['plugin'] -and $u.plugin) { "; plugin $($u.plugin)" } else { '' })   # v3.53.1: versão na rodada
+            # v3.53.6: a parte da cota entra depois do rateio (abaixo). v3.73.3 (K2, D6): o cache gravado e o custo voltam à
+            # Nota (preço de API, prices.json) — o "Tokens" da linha é ~90 % cache lido e não diz o que custou.
+            $usdR = if ($u.PSObject.Properties['usd'] -and $null -ne $u.usd) { [double]$u.usd } else { $null }
+            $cwR = if ($u.PSObject.Properties['cache_write']) { '{0:N0}' -f [int64]$u.cache_write } else { '—' }
+            $note += ("medido: {0}#{1}; notificação ≈ {2:N0}; cache lido {3:N0}; gravado {8}; saída {4:N0}; {5} chamada(s); contexto 1ª/pico {6:N0}/{7:N0}" -f $u.agent_id, $u.round, [int64]$u.final_context, [int64]$u.cache_read, [int64]$u.output, $u.calls, [int64]$u.first_context, [int64]$u.peak_context, $cwR) + $(if ($null -ne $usdR) { '; custo US$ ' + $usdR.ToString('N2', $ptBR) } else { '' }) + $(if ($u.PSObject.Properties['plugin'] -and $u.plugin) { "; plugin $($u.plugin)" } else { '' })   # v3.53.1: versão na rodada
             $cmd = if ($u.description) { '`Agent` · ' + ([string]$u.description -replace '\|', '/') } else { '`Agent`' }
             $qs = $null; $qe = $null
             if ($u.start) { try { $qs = ConvertTo-Epoch ([datetime][string]$u.start); $qe = $qs + [double]$u.duration_s + $(if ($u.PSObject.Properties['paused_s']) { [double]$u.paused_s } else { 0 }) } catch { } }
@@ -364,6 +369,7 @@ try {
                 Note = ($note -join ' '); Line = ''; QKey = [string]$u._qk; QS = $qs; QE = $qe; Work = $work
                 Role = $role; AgentId = [string]$u.agent_id; Caller = $(if ($role -eq 'operator' -and $caller.ContainsKey([string]$u.agent_id)) { $caller[[string]$u.agent_id] } else { '' })
                 Model = (Get-ShortModel ([string]$u.model)); Tokens = [int64]$u.processed; Seconds = [int]$u.duration_s; Notified = [int64]$u.final_context; Q5 = $null; QW = $null; GateRound = $gr
+                Usd = $usdR; CacheRead = [int64]$u.cache_read
             }
         }
 
@@ -381,9 +387,9 @@ try {
                 $secs = [int]([Math]::Max(0, ($ms.Last - $ms.First).TotalSeconds))
                 $sessionRows += [pscustomobject]@{
                     Head = ('| {0} | sessão | {1} | `sessão principal` | n/a | cerimônia | {2} | {3:N0} | {4} | ' -f $ms.First.ToString('yyyy-MM-dd HH:mm'), $model, $unitS, $ms.Processed, (Format-Duration $secs))
-                    Note = ('medido: sessão {0}; {1} chamada(s); contexto médio {2:N0}; cache lido {3:N0}; saída {4:N0}' -f $sid, $ms.Calls, [int64]($ms.Processed / $ms.Calls), $ms.CacheRead, $ms.Output)
+                    Note = ('medido: sessão {0}; {1} chamada(s); contexto médio {2:N0}; cache lido {3:N0}; gravado {5:N0}; saída {4:N0}' -f $sid, $ms.Calls, [int64]($ms.Processed / $ms.Calls), $ms.CacheRead, $ms.Output, $ms.CacheWrite) + $(if ($null -ne $ms.Usd) { '; custo US$ ' + ([double]$ms.Usd).ToString('N2', $ptBR) } else { '' })
                     Line = ''; QKey = "s:$sid"; QS = (ConvertTo-Epoch $ms.First); QE = (ConvertTo-Epoch $ms.Last); Points = $ms.Points; Work = 'sessão principal'
-                    Model = $model; Tokens = $ms.Processed; Seconds = $secs; Id = $sid; Q5 = $null; QW = $null }
+                    Model = $model; Tokens = $ms.Processed; Seconds = $secs; Id = $sid; Q5 = $null; QW = $null; Usd = $ms.Usd; CacheRead = $ms.CacheRead }
             }
         }
 
@@ -433,8 +439,10 @@ try {
         # antes uma coluna só, e o fechamento do piloto corrigiu os Totais à mão (100 instâncias × 137 rodadas).
         $agg = [ordered]@{}
         # v3.53.6: Q5/QW = parte da cota de 5 h e da semanal ($null = grupo sem cota: linha à mão, sessão sem -Session, sem registro).
-        $newAgg = { param($Papel, $Modelo) @{ Papel = $Papel; Model = $Modelo; Tokens = 0L; Measured = 0; Ids = @{}; Manual = 0; Rounds = 0; Seconds = 0; Notified = 0L; Q5 = $null; QW = $null } }
-        $addQ = { param($A, $M) if ($null -ne $M.Q5) { $A.Q5 = [double]$A.Q5 + $M.Q5; $A.QW = [double]$A.QW + $M.QW } }
+        $newAgg = { param($Papel, $Modelo) @{ Papel = $Papel; Model = $Modelo; Tokens = 0L; Measured = 0; Ids = @{}; Manual = 0; Rounds = 0; Seconds = 0; Notified = 0L; Q5 = $null; QW = $null; Usd = $null; CacheRead = 0L } }
+        $addQ = { param($A, $M) if ($null -ne $M.Q5) { $A.Q5 = [double]$A.Q5 + $M.Q5; $A.QW = [double]$A.QW + $M.QW }
+            # v3.73.3 (K2): custo e cache lido da rodada medida; $null = grupo sem preço (linha à mão, modelo fora da tabela).
+            if ($null -ne $M.Usd) { $A.Usd = [double]$A.Usd + $M.Usd }; $A.CacheRead += [int64]$M.CacheRead }
         foreach ($k in $kept) {
             $c = Split-Row $k
             if ($c.Count -lt 9 -or ($c -join '') -match '<[^>]+>') { continue }
@@ -480,17 +488,21 @@ try {
                 # v3.53.6 (decisão do stakeholder): sai a coluna US$ (preço da API — o stakeholder paga a assinatura Pro, não
                 # token); entram "Cota 5h" e "Cota semana", a parte da cota rateada (seção "Cota da assinatura"); "—" = grupo sem
                 # cota (linha à mão, sessão sem -Session, sem registro da status line).
-                $rows = @('| Papel | Modelo | Σ tokens processados | Instâncias | Rodadas | Duração total | Σ notificação | Cota 5h | Cota semana |', '|---|---|---|---|---|---|---|---|---|')
-                $sumT = 0L; $sumI = 0; $sumR = 0; $sumS = 0; $sumNot = 0L; $sum5 = $null; $sumW = $null
+                # v3.73.3 (K2, D6): "Custo" (preço de API, prices.json — não a assinatura) e "Cache lido" no fim da linha: o Σ
+                # tokens é ~90 % cache lido, a parte de ~1/20 do preço, e sozinho fazia o Arquiteto parecer custar o mesmo que o dev.
+                $rows = @('| Papel | Modelo | Σ tokens processados | Instâncias | Rodadas | Duração total | Σ notificação | Cota 5h | Cota semana | Custo | Cache lido |', '|---|---|---|---|---|---|---|---|---|---|---|')
+                $sumT = 0L; $sumI = 0; $sumR = 0; $sumS = 0; $sumNot = 0L; $sum5 = $null; $sumW = $null; $sumU = $null; $sumCr = 0L
+                $usdTxt = { param($v) if ($null -eq $v) { '—' } else { 'US$ ' + ([double]$v).ToString('N2', $ptBR) } }
                 foreach ($k in $agg.Keys) {
                     $a = $agg[$k]; $inst = $a.Ids.Count + $a.Manual
-                    $sumT += $a.Tokens; $sumI += $inst; $sumR += $a.Rounds; $sumS += $a.Seconds; $sumNot += $a.Notified
+                    $sumT += $a.Tokens; $sumI += $inst; $sumR += $a.Rounds; $sumS += $a.Seconds; $sumNot += $a.Notified; $sumCr += $a.CacheRead
                     if ($null -ne $a.Q5) { $sum5 = [double]$sum5 + $a.Q5; $sumW = [double]$sumW + $a.QW }
+                    if ($null -ne $a.Usd) { $sumU = [double]$sumU + $a.Usd }
                     # Grupo só com linhas à mão não tem número processado: "não medido", nunca 0 (R7).
                     $tok = if ($a.Measured) { '{0:N0}' -f $a.Tokens } else { 'não medido — só notificação' }
-                    $rows += ('| {0} | {1} | {2} | {3} | {4} | {5} | {6:N0} | {7} | {8} |' -f $a.Papel, $a.Model, $tok, $inst, $a.Rounds, (Format-DurationTotal $a.Seconds), $a.Notified, $(if ($null -ne $a.Q5) { Format-Pct $a.Q5 } else { '—' }), $(if ($null -ne $a.QW) { Format-Pct $a.QW } else { '—' }))
+                    $rows += ('| {0} | {1} | {2} | {3} | {4} | {5} | {6:N0} | {7} | {8} | {9} | {10} |' -f $a.Papel, $a.Model, $tok, $inst, $a.Rounds, (Format-DurationTotal $a.Seconds), $a.Notified, $(if ($null -ne $a.Q5) { Format-Pct $a.Q5 } else { '—' }), $(if ($null -ne $a.QW) { Format-Pct $a.QW } else { '—' }), (& $usdTxt $a.Usd), $(if ($a.Measured) { '{0:N0}' -f $a.CacheRead } else { '—' }))
                 }
-                $rows += ('| **{0}** | — | **{1:N0}** | **{2}** | **{3}** | **{4}** | **{5:N0}** | **{6}** | **{7}** |' -f $label, $sumT, $sumI, $sumR, (Format-DurationTotal $sumS), $sumNot, $(if ($null -ne $sum5) { Format-Pct $sum5 } else { '—' }), $(if ($null -ne $sumW) { Format-Pct $sumW } else { '—' }))
+                $rows += ('| **{0}** | — | **{1:N0}** | **{2}** | **{3}** | **{4}** | **{5:N0}** | **{6}** | **{7}** | **{8}** | **{9:N0}** |' -f $label, $sumT, $sumI, $sumR, (Format-DurationTotal $sumS), $sumNot, $(if ($null -ne $sum5) { Format-Pct $sum5 } else { '—' }), $(if ($null -ne $sumW) { Format-Pct $sumW } else { '—' }), (& $usdTxt $sumU), $sumCr)
                 # v3.65.14 (I · garden S6: "101 rodadas do operator × 30 relatórios" no relatório ao dono do plugin): a contagem
                 # R28 separada por quem chamou. Os papéis gravam um report.md por chamada na pasta do job; a sessão (medição do
                 # portão, diagnóstico do aceite, reconstrução do APK) grava o resultado na pasta do portão ou do alvo, sem report

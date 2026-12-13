@@ -1,0 +1,19 @@
+{
+  "_comentario": "Preço de API por milhão de tokens (US$), a ÚNICA tabela do plugin (v3.73.3): o prices.ps1 (G16, usd do usage.jsonl, kanban, consumption.md, /team-usage) e o scripts/metrics/transcript-metrics.js leem daqui. Cache gravado = a entrada × cacheWrite5m (TTL de 5 min) ou × cacheWrite1h (TTL de 1 h). Haiku 5.5: acima de 'above' tokens de prompt (entrada + cache gravado + cache lido) a chamada inteira vai à faixa 'above*'. A leitura de cache do Haiku não é publicada: suposta em 0,1× a entrada. É o preço de API, não o que a assinatura cobra. Modelo fora da tabela: sem preço (null), nunca 0.",
+  "date": "2026-11-03",
+  "cacheWrite5m": 1.25,
+  "cacheWrite1h": 2.0,
+  "models": {
+    "fable-5-2":  { "input": 8.0,  "cacheRead": 0.20, "output": 40.0 },
+    "fable-5-1":  { "input": 10.0, "cacheRead": 0.25, "output": 50.0 },
+    "fable-5":    { "input": 10.0, "cacheRead": 1.00, "output": 50.0 },
+    "opus-5-5":   { "input": 4.0,  "cacheRead": 0.20, "output": 20.0 },
+    "opus-5":     { "input": 5.0,  "cacheRead": 0.50, "output": 25.0 },
+    "opus-4-8":   { "input": 5.0,  "cacheRead": 0.50, "output": 25.0 },
+    "sonnet-5-5": { "input": 2.0,  "cacheRead": 0.10, "output": 10.0 },
+    "sonnet-5":   { "input": 2.0,  "cacheRead": 0.20, "output": 10.0 },
+    "sonnet-4-6": { "input": 3.0,  "cacheRead": 0.30, "output": 15.0 },
+    "haiku-5-5":  { "input": 0.10, "cacheRead": 0.01, "output": 0.50, "above": 100000, "aboveInput": 0.50, "aboveCacheRead": 0.05, "aboveOutput": 2.50 },
+    "haiku-4-5":  { "input": 1.0,  "cacheRead": 0.10, "output": 5.0 }
+  }
+}

@@ -123,10 +123,11 @@
 | T-<nnn> | ⬜ → 🟦 | <aaaa-mm-dd hh:mm> | Arquiteto |
 
 ## Rodadas
-*(Regravada pelo `kanban.ps1` ao fim de cada rodada — não editar à mão. Custo = tokens e tempo, sem valor em dinheiro.)*
+*(Regravada pelo `kanban.ps1` ao fim de cada rodada — não editar à mão. Custo = preço de API do modelo (`scripts/checks/prices.json`), não o que a assinatura cobra.)*
 
-- **Por tarefa e fase:** Plano e preparo · Construção · Verificação · Outros (PO, SM, UX) — `tokens · tempo`, a coluna **Pausa** e a linha Consolidado. v3.51.4: a fase é a do **marcador da Task no início da rodada** (⬜/🟦 → Plano · 🟨 → Construção · 🟪 → Verificação; sem Registro, pelo papel); rodada que cita várias Tasks (plano por História) entra **rateada** em cada uma; lacuna acima de 20 min (limite de conta, máquina parada) fica fora do tempo, na coluna Pausa.
-- **Por papel e modelo:** uma linha por par, com o Total.
+- **v3.73.3 — o que foi cache e o que foi custo.** Até a v3.73.2 a tabela mostrava só os tokens processados, que são ~90 % **cache lido** (contexto relido, ~1/20 do preço). No garden S9, pela tabela, o Arquiteto (42,2 M) e o dev (38,4 M) pareciam custar o mesmo; pelo preço, US$ 42,44 × US$ 2,63. Agora a tabela mostra o **Custo** (o `usd` que a G16 grava) e separa **Novos** (entrada + cache gravado + saída) de **Cache lido**. Rodada gravada antes dos campos sai com "—" e é contada na nota da seção.
+- **Por tarefa e fase:** Plano e preparo · Construção · Verificação · Outros (PO, SM, UX) — `custo · tempo`, a coluna **Pausa** e a linha Consolidado. v3.51.4: a fase é a do **marcador da Task no início da rodada** (⬜/🟦 → Plano · 🟨 → Construção · 🟪 → Verificação; sem Registro, pelo papel); rodada que cita várias Tasks (plano por História) entra **rateada** em cada uma; lacuna acima de 20 min (limite de conta, máquina parada) fica fora do tempo, na coluna Pausa.
+- **Por papel e modelo:** uma linha por par, ordenada pelo custo — Rodadas · Custo · Novos · Cache lido · Tempo —, com o Total.
 - **Rodada a rodada** e **Espera de comando** (v3.51.4): no `consumption.md` do sprint desde a v3.60.0 (aqui só enquanto ele não existe).
 
 ```

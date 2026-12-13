@@ -486,8 +486,8 @@ $cases = @(
        Setup = { Add-Content -LiteralPath (Join-Path $tmp 'transcripts/sess1/subagents/agent-abc1234567.jsonl') @('{"type":"user","timestamp":"2026-10-06T11:00:00Z","message":{"role":"user","content":"Resposta do GAP da T-007: siga"}}', '{"type":"assistant","timestamp":"2026-10-06T11:00:30Z","message":{"id":"m3","model":"claude-sonnet-5-5","usage":{"input_tokens":5,"cache_creation_input_tokens":100,"cache_read_input_tokens":1200,"output_tokens":30}}}') -Encoding UTF8 }
        Check = { $l = @(Get-Content -LiteralPath (Join-Path $proj '.team-project/usage.jsonl') -Encoding UTF8); $l.Count -eq 2 -and $l[1] -match '"round":2.*"model":"claude-sonnet-5-5".*"calls":1,"calls_total":3.*"processed":1335' }
        Payload = @{ hook_event_name = 'SubagentStop'; agent_id = 'abc1234567'; agent_type = 'team:developer'; transcript_path = (Join-Path $tmp 'transcripts/sess1.jsonl') } },
-    @{ Name = 'G16 usd pelo preço do modelo (v3.52.3): Sonnet 5.5 com preço, Haiku 4.5 fora da tabela = null'; Script = 'subagent-stop.ps1'; Expect = 0
-       Check = { $l = @(Get-Content -LiteralPath (Join-Path $proj '.team-project/usage.jsonl') -Encoding UTF8); $l[0] -match '"processed":2285,"usd":null' -and $l[1] -match '"processed":1335,"usd":0\.0008' }
+    @{ Name = 'G16 usd pelo preço do modelo (v3.73.3: prices.json, cache lido por modelo): Haiku 4.5 = 0,002, Sonnet 5.5 = 0,0007'; Script = 'subagent-stop.ps1'; Expect = 0
+       Check = { $l = @(Get-Content -LiteralPath (Join-Path $proj '.team-project/usage.jsonl') -Encoding UTF8); $l[0] -match '"processed":2285,"usd":0\.002[,}]' -and $l[1] -match '"processed":1335,"usd":0\.0007[,}]' }
        Payload = @{ hook_event_name = 'SubagentStop'; agent_id = 'abc1234567'; agent_type = 'team:developer'; transcript_path = (Join-Path $tmp 'transcripts/sess1.jsonl') } },
     @{ Name = 'G16 grava a linha medida no consumption.md do sprint aberto (v3.49)'; Script = 'subagent-stop.ps1'; Expect = 0; ExpectOut = ''
        Setup = { $sd = Join-Path $tmp 'transcripts/sess1/subagents'
