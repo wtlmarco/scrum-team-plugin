@@ -4273,6 +4273,20 @@ $r2 = Invoke-Check 'quality.ps1' @('-Debt', 'DT-031', '-Rule', 'Q31', '-Path', '
 Check 'v3.73.1: quality -Debt na Q31 grava a exceção pela operação normalizada; caminho de arquivo é recusado' @{ Code = $r.Code; Out = $r.Out + "`nR2=$($r2.Code) $($r2.Out)" } 0 @('exceção da régua gravada — DT-031 · Q31 · GET /v1/Novo-Item · 1', 'R2=2 .*o -Path é a operação')
 $r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $ph731)
 Check 'v3.73.1: a exceção da Q31 deixa passar a operação até o valor gravado; a Q30 dela segue reprovando' $r 1 @('Q31 ok: .*1 pela exceção da régua \(DT\)', 'Q30 falhou: .* — 1: GET /v1/Novo-Item')
+# v3.73.2: a Q30 e a Q31 na medida da Task (Get-QmRows com as linhas dela, como o verify full chama) — a borda é julgada
+# inteira, pela régua da operação: a operação nova que diverge reprova a Task; a que já divergia passa.
+$m732 = @(Get-ChildItem -LiteralPath (Join-Path $ph731 '.team-project/quality') -Recurse -Filter 'measure.json' | Where-Object { $_.Directory.Name -eq 'S1' })[0].FullName
+$oT732 = & $lib63 ". '$(Join-Path $checks 'quality-lib.ps1')'; `$m = Get-Content -Raw -Encoding UTF8 '$m732' | ConvertFrom-Json; `$b = Read-QmBaseline '$ph731'; `$s = New-Object 'System.Collections.Generic.HashSet[int]'; [void]`$s.Add(1); `$r = Get-QmRows `$m `$b @('src/pedidos/api.ts') @{ Mode = 'reprova'; Why = 't' } @{ architecture = `$false; metrics = `$false; duplication = `$false } @{ 'src/pedidos/api.ts' = `$s }; foreach (`$x in `$r.Rows) { if (`$x.regra -in 'Q30', 'Q31') { `$x.regra + '=' + `$x.resultado + ' :: ' + `$x.linha } }"
+Check 'v3.73.2: na medida da Task, a operação nova que diverge reprova (Q30) e a exceção da Q31 vale; as antigas passam' @{ Code = 0; Out = $oT732 } 0 @('(?m)^Q30=falhou :: 1: GET /v1/Novo-Item: só na OpenAPI', '(?m)^Q31=ok :: .*3 com a divergência que a régua já tinha.*1 pela exceção')
+# v3.73.2: o débito do portão — o achado da Q30 resolvido como debt com o DT vira exceção pela operação da coluna Onde.
+$gd732 = Join-Path $tmp 'gate-debt-732.ps1'
+[System.IO.File]::WriteAllText($gd732, "param([string]`$Checks, [string]`$Root, [string]`$N)`n`$ErrorActionPreference = 'Stop'`n. (Join-Path `$Checks 'lib.ps1'); . (Join-Path `$Checks 'quality-lib.ps1'); . (Join-Path `$Checks 'quality-debt.ps1')`n`"DEBT=[`$((Add-QmGateDebts `$Root (Join-Path `$Root `".team-project/sprints/`$N`") `$N) -join '; ')]`"`n", (New-Object System.Text.UTF8Encoding($true)))
+Put $ph731 '.team-project/sprints/1/validation.md' "# Validação`n`n| ID | Task | Achado | Onde | Cause | State |`n|---|---|---|---|---|---|`n| S1-F1 | T-001 | Q30: rota só na OpenAPI | ``GET /v1/Novo-Item`` | code | debt |`n| S1-F2 | T-002 | Q31: arquivo ``src/pedidos/api.ts`` sem operação | ``src/pedidos/api.ts:1`` | code | debt |`n"
+Put $ph731 '.team-project/sprints/1/gate/S1-F1.md' "# S1-F1`n`n**Resolution:** debt — DT-030 no Product Backlog`n"
+Put $ph731 '.team-project/sprints/1/gate/S1-F2.md' "# S1-F2`n`n**Resolution:** debt — DT-032 no Product Backlog`n"
+$og732 = & powershell -NoProfile -ExecutionPolicy Bypass -File $gd732 -Checks $checks -Root $ph731 -N 1 2>&1 | Out-String
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $ph731)
+Check 'v3.73.2 portão: débito da Q30 com DT vira exceção pela operação (a Q31 sem operação no achado não vira); a medida passa' @{ Code = $r.Code; Out = "$og732`n$($r.Out)" } 0 @('DEBT=\[DT-030 Q30 GET /v1/Novo-Item \(1 × 0\)\]', 'Q30 ok: .*1 pela exceção da régua \(DT\)', '^(?![\s\S]*DT-032)')
 $bj731 = [System.IO.File]::ReadAllText($bp731, $utf8) | ConvertFrom-Json
 $bj731.sources.PSObject.Properties.Remove('http'); [System.IO.File]::WriteAllText($bp731, ($bj731 | ConvertTo-Json -Depth 8), $utf8)
 $r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $ph731)

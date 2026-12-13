@@ -24,6 +24,9 @@
 ### Render real — só Task com interface (regra 21 · V22)
 *(espelha a do veredito; "n/a — sem interface" com o motivo quando não há. Matriz tela × 3 fontes com ✅/❌ e n/total de medições, mutação que quebrou a medição, versão do navegador headless e trecho + ponteiro do `report`. Headless ausente ou prova só estrutural: ❌/🔺 GAP, nunca ✅.)*
 
+### Borda HTTP — só Task com passo na borda (regra 39 · V23)
+*(espelha a do veredito; "n/a — sem borda HTTP" quando não há. A linha Q30/Q31 da medida da Task, a saída do teste da Q32 e da Q33 com trecho + ponteiro, e o Contrato HTTP do plano conferido contra a resposta real. Teste ausente com o comando na V23: ❌; V23 sem comando: 🔺 GAP, nunca ✅.)*
+
 ### Cenários de teste — resultado por cenário mapeado (R30)
 *(todo `SC-nnn` referenciado nesta Task no Sprint Backlog, novo e regressivo aplicável; "nenhum mapeado" só quando a referência já dizia isso)*
 

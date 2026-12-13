@@ -45,6 +45,16 @@ Task que toca a borda HTTP (passo com **Anel:** borda) tem uma linha por regra `
 
 **Mutação × medição:** M<k> quebrou a medição? sim (`<caixa/combinação que falhou>`) / não (só regra de estilo → defeito do plano, 🔺 GAP) · **Navegador headless (V22):** `<versão medida>` / **ausente → 🔺 GAP, `/arc question`** · **Trilha:** plena / leve (→ achado de processo à Planning).
 
+### Borda HTTP — só Task com passo na borda (regra 39 do plano · V23)
+*(A Task tem passo com **Anel:** borda ⇒ tabela obrigatória; não tem ⇒ "n/a — sem borda HTTP". Os comandos vêm da V23 da Ficha; a Q30 e a Q31 vêm da medida da Task, `quality.json` ao lado do `result.json` do verify full.)*
+
+| Regra | Comando ou fonte | Resultado | Evidência |
+|---|---|---|---|
+| Q30 · Q31 (OpenAPI × `05`, gramática e paginação) | medida da Task (`quality.json`) | ok / falhou / aviso / não configurado | <linha da medida, verbatim> |
+| Q32 (GET só despacha consulta) | teste de arquitetura da V6 | ✅/❌ | <trecho da saída + ponteiro> |
+| Q33 (`Cache-Control: no-store` em resposta autenticada) | teste de integração da V23 | ✅/❌ | <trecho da saída + ponteiro> |
+| Contrato HTTP do plano × resposta real | a chamada que eu fiz | conforme / divergente | <status e corpo do erro (Problem Details), por operação do bloco> |
+
 ### Cenários de teste — resultado por cenário mapeado (R30)
 *(Task não fecha sem esta tabela preenchida para todo cenário referenciado na Task do Sprint Backlog — DoD §4a-i. "Nenhum mapeado" só é válido quando a própria referência da Task já dizia isso, com o motivo.)*
 
@@ -116,6 +126,7 @@ Cada linha desta tabela é também gravada no **Histórico de execuções** do p
 - **Desempenho registra sempre um dos três estados.** "Fora" (comando de V19 sai ≠ 0) é reprovação; "não exercitado" exige o motivo. Task que toca operação de V18 sem o trecho e o ponteiro do comando é achado bloqueante, não "ok" (`implementation-principles.md` §5.6 P6).
 - **Cenário mapeado sem linha na tabela de resultado não fecha a Task** (R30, DoD §4a-i) — regressivo aplicável incluído. Cenário ❌ segue o roteamento pelo bloqueio: bloqueia a História em voo → Task no sprint corrente (R25); não bloqueia → **ID de `pending.md` explícito nesta seção, endereçado ao PO** — sem esse ID, o GAP fica preso em `pending.md` e nunca chega ao Product Backlog (R30 · R12).
 - **Task com interface sem render real é ❌ ou GAP, nunca ✅** (v3.50 · regra 21): matriz incompleta (falta fonte ou tela), prova só estrutural ou mutação que não quebra a medição → ❌ volta ao dev; navegador headless que não roda ou V22 vazia → 🔺 GAP (`/arc question`), registrado também em "Não exercitado". A saída é a do comando que eu rodei, com trecho decisivo e ponteiro do `report`.
+- **Task na borda HTTP sem a Q32 e a Q33 rodadas é ❌, nunca ✅** (v3.73.2 · regra 39 · Quadro, linhas 32 e 33 bloqueiam o merge): teste vermelho, ou saída ausente com o comando na V23 → ❌ volta ao dev; V23 sem o comando (e sem "não aplicável" com o substituto) → 🔺 GAP (`/arc question`), registrado também em "Não exercitado". A Q30 ou a Q31 "falhou" na medida da Task é ❌ pelo mesmo caminho da régua (a Task não fecha).
 - **"Não exercitado" é obrigatório**, mesmo que seja "nada — todo o fluxo foi exercitado".
 - ⚠️ (ressalva) só quando a Task é utilizável e a pendência tem ID próprio no backlog.
 
