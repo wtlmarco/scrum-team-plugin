@@ -304,36 +304,45 @@ try {
     if (-not $rows.Count) { Out-View (@("Consumo · $title", 'Nenhuma rodada de agente medida ainda neste sprint.') + @(Get-ImpasseUsageLines $n '')); exit 0 }
     $rows = @($rows | Sort-Object { [string]$_.start })
     $sum = { param($rs, $f) [double](@($rs) | ForEach-Object { if ($null -ne $_.$f) { [double]$_.$f } else { 0 } } | Measure-Object -Sum).Sum }
-    # v3.53.6 (decisão do stakeholder, item 10): sem US$ — a medida é a cota da assinatura (status line → quota-log.jsonl).
-    $tok = & $sum $rows 'processed'; $dur = & $sum $rows 'duration_s'
-    $o = @("Consumo · $title · $(Format-Tok $tok) tokens · $(Format-Time $dur) de agente · $($rows.Count) rodadas")
+    # v3.53.6 (decisão do stakeholder, item 10): a cota da assinatura (status line → quota-log.jsonl) continua na 2ª linha.
+    # v3.73.3 (K2, D6): o custo volta, em US$ pelo preço de API (prices.json — não o que a assinatura cobra), e os tokens se
+    # dividem em novos (entrada + cache gravado + saída) e cache lido: o total processado é ~90 % cache lido, a parte barata,
+    # e sozinho fazia o Arquiteto parecer custar o mesmo que o dev (no garden S9, US$ 42 × US$ 3).
+    $usd = { param($v) 'US$ ' + ([double]$v).ToString('N2', $pt) }
+    $newOf = { param($r) if ($r.PSObject.Properties['input']) { [double]$r.input + [double]$r.cache_write + [double]$r.output } else { 0 } }
+    $tok = & $sum $rows 'processed'; $dur = & $sum $rows 'duration_s'; $cost = & $sum $rows 'usd'; $cr = & $sum $rows 'cache_read'
+    $nw = [double](@($rows | ForEach-Object { & $newOf $_ }) | Measure-Object -Sum).Sum
+    $o = @("Consumo · $title · $(& $usd $cost) · $(Format-Time $dur) de agente · $($rows.Count) rodadas")
+    $o += "Tokens: $(Format-Tok $nw) novos · $(Format-Tok $cr) de cache lido (relido, ~1/20 do preço) · $(Format-Tok $tok) processados"
     $o += Get-QuotaView ([string]$rows[0].start)
-    $o += 'Só agentes; a sessão principal é medida no fechamento da Task e na retrospectiva. Cota por rodada, Task e modelo: consumption.md (seção Cota da assinatura).'
+    $o += 'Só agentes; a sessão principal é medida no fechamento da Task e na retrospectiva. Custo = preço de API do modelo, não o que a assinatura cobra. Cota por rodada, Task e modelo: consumption.md (seção Cota da assinatura).'
+    $noU = @($rows | Where-Object { -not $_.PSObject.Properties['usd'] -or $null -eq $_.usd }).Count
+    if ($noU) { $o += "$noU rodada(s) sem custo (modelo sem preço ou gravada antes da v3.52.3): fora do US$." }
 
     # Por Task: rateio igual entre as Tasks citadas na rodada (works), como no kanban.ps1.
     $parts = @()
     foreach ($r in $rows) {
         $ws = @(@($r.works) | Where-Object { $_ }); if (-not $ws.Count) { $ws = @([string]$r.work) }
         $k = [double][Math]::Max(1, $ws.Count)
-        foreach ($w in $ws) { $parts += [pscustomobject]@{ work = $(if ($w) { $w } else { 'n/a' }); tok = [double]$r.processed / $k; dur = [double]$r.duration_s / $k } }
+        foreach ($w in $ws) { $parts += [pscustomobject]@{ work = $(if ($w) { $w } else { 'n/a' }); usd = [double]$r.usd / $k; dur = [double]$r.duration_s / $k } }
     }
-    $o += ''; $o += 'Por Task (tokens · tempo):'
-    foreach ($g in @($parts | Group-Object work | ForEach-Object { [pscustomobject]@{ w = $_.Name; tok = ($_.Group | Measure-Object tok -Sum).Sum; dur = ($_.Group | Measure-Object dur -Sum).Sum } } | Sort-Object tok -Descending)) {
-        $o += "  $($g.w)  $(Format-Tok $g.tok) · $(Format-Time $g.dur)"
+    $o += ''; $o += 'Por Task (custo · tempo):'
+    foreach ($g in @($parts | Group-Object work | ForEach-Object { [pscustomobject]@{ w = $_.Name; usd = ($_.Group | Measure-Object usd -Sum).Sum; dur = ($_.Group | Measure-Object dur -Sum).Sum } } | Sort-Object usd -Descending)) {
+        $o += "  $($g.w)  $(& $usd $g.usd) · $(Format-Time $g.dur)"
     }
 
-    # Por papel (modelos entre parênteses), com a fatia dos tokens.
-    $o += ''; $o += 'Por papel (tokens · % dos tokens · rodadas):'
+    # Por papel (modelos entre parênteses), com a fatia do custo e o cache lido.
+    $o += ''; $o += 'Por papel (custo · % do custo · novos · cache lido · rodadas):'
     foreach ($g in @($rows | Group-Object { Get-Role ([string]$_.role) } | ForEach-Object {
-        [pscustomobject]@{ r = $_.Name; m = ((@($_.Group | ForEach-Object { Get-ShortModel ([string]$_.model) }) | Select-Object -Unique) -join ', '); n = $_.Count; tok = (& $sum $_.Group 'processed') } } | Sort-Object tok -Descending)) {
-        $pct = if ($tok -gt 0) { [Math]::Round(100 * $g.tok / $tok) } else { 0 }
-        $o += "  $($g.r) ($($g.m))  $(Format-Tok $g.tok) · $pct% · $($g.n)"
+        [pscustomobject]@{ r = $_.Name; m = ((@($_.Group | ForEach-Object { Get-ShortModel ([string]$_.model) }) | Select-Object -Unique) -join ', '); n = $_.Count; usd = (& $sum $_.Group 'usd'); cr = (& $sum $_.Group 'cache_read'); nw = [double](@($_.Group | ForEach-Object { & $newOf $_ }) | Measure-Object -Sum).Sum } } | Sort-Object usd -Descending)) {
+        $pct = if ($cost -gt 0) { [Math]::Round(100 * $g.usd / $cost) } else { 0 }
+        $o += "  $($g.r) ($($g.m))  $(& $usd $g.usd) · $pct% · $(Format-Tok $g.nw) · $(Format-Tok $g.cr) · $($g.n)"
     }
 
     $lr = $rows[-1]
     $when = try { ([datetime]$lr.start).ToString('dd/MM HH:mm') } catch { [string]$lr.start }
     $o += Get-ImpasseUsageLines $n ([string]$rows[0].start)
-    $o += ''; $o += "Última rodada: $when · $(Get-Role ([string]$lr.role)) · $([string]$lr.work) · $(Format-Tok ([double]$lr.processed))"
+    $o += ''; $o += "Última rodada: $when · $(Get-Role ([string]$lr.role)) · $([string]$lr.work) · $(if ($lr.PSObject.Properties['usd'] -and $null -ne $lr.usd) { & $usd $lr.usd } else { 'sem custo' }) · $(Format-Tok ([double]$lr.processed)) tokens"
     Out-View $o
     exit 0
 } catch {

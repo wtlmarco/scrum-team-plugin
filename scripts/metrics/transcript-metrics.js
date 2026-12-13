@@ -18,15 +18,18 @@
 'use strict';
 const fs = require('fs'), path = require('path');
 
-// US$ por milhão de tokens: [entrada, leitura de cache, saída] — preço de API (lista de 2026-10-06). Escrita de cache:
-// 1,25× a entrada (TTL 5 min) ou 2× (TTL 1 h), pelo campo usage.cache_creation de cada chamada. Leitura de cache do
-// Haiku 5.5 suposta em 0,1× da entrada. Modelo fora da tabela: a chamada conta no volume e fica fora do custo.
-const PRICES = {
-  'claude-fable-5-1': [10, 0.25, 50], 'claude-fable-5': [10, 1.0, 50],
-  'claude-opus-5-5': [4, 0.20, 20], 'claude-opus-5': [5, 0.50, 25], 'claude-opus-4-8': [5, 0.50, 25],
-  'claude-sonnet-5-5': [2, 0.20, 10], 'claude-sonnet-5': [2, 0.20, 10], 'claude-sonnet-4-6': [3, 0.30, 15],
-  'claude-haiku-5-5': [0.10, 0.01, 0.50], 'claude-haiku-4-5': [1, 0.10, 5], 'claude-haiku-4-5-20251001': [1, 0.10, 5],
-};
+// US$ por milhão de tokens — preço de API. v3.73.3 (K3): a tabela é a do scripts/checks/prices.json, a mesma do registro
+// do time (G16, kanban, consumption.md, /team-usage); antes havia uma cópia aqui que discordava no cache lido. Escrita de
+// cache: a entrada × cacheWrite5m ou × cacheWrite1h, pelo campo usage.cache_creation de cada chamada. Haiku 5.5: acima de
+// 'above' tokens de prompt, a faixa 'above*'. Modelo fora da tabela: a chamada conta no volume e fica fora do custo.
+const PRICE_JSON = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'checks', 'prices.json'), 'utf8'));
+const W5 = PRICE_JSON.cacheWrite5m || 1.25, W1 = PRICE_JSON.cacheWrite1h || 2;
+const priceKey = (model) => { const m = /(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2})(?!\d))?/i.exec(String(model || '')); return m ? `${m[1].toLowerCase()}-${m[2]}${m[3] ? '-' + m[3] : ''}` : ''; };
+// [entrada, leitura de cache, saída] do modelo; prompt (entrada + cache) acima de 'above' usa a faixa de cima. null = sem preço.
+function priceOf(model, prompt = 0) {
+  const p = PRICE_JSON.models[priceKey(model)]; if (!p) return null;
+  return (p.above && prompt > p.above) ? [p.aboveInput, p.aboveCacheRead, p.aboveOutput] : [p.input, p.cacheRead, p.output];
+}
 const M = 1e6;
 
 // ---------- argumentos ----------
@@ -80,11 +83,11 @@ function calls(events) {
   return list;
 }
 function usd(c) {
-  const p = PRICES[c.model]; if (!p) return null;
+  const p = priceOf(c.model, c.ctx); if (!p) return null;
   const u = c.u, cc = u.cache_creation || {};
   const w5 = cc.ephemeral_5m_input_tokens, w1 = cc.ephemeral_1h_input_tokens;
   const w = u.cache_creation_input_tokens || 0;
-  const write = (w5 != null || w1 != null) ? ((w5 || 0) * 1.25 + (w1 || 0) * 2) : w * 1.25;
+  const write = (w5 != null || w1 != null) ? ((w5 || 0) * W5 + (w1 || 0) * W1) : w * W5;
   return ((u.input_tokens || 0) * p[0] + write * p[0] + (u.cache_read_input_tokens || 0) * p[1] + (u.output_tokens || 0) * p[2]) / M;
 }
 const ttlMin = (c) => ((c.u.cache_creation || {}).ephemeral_1h_input_tokens > 0 ? 60 : 5);
@@ -113,7 +116,7 @@ function cmdCost() {
     for (const c of calls(readJsonl(t.fp)).filter(inWindow)) {
       const k = `${t.role} · ${c.model.replace(/^claude-/, '')}`;
       const b = by[k] = by[k] || { calls: 0, tok: 0, usd: 0 };
-      const x = usd(c) || 0, p = PRICES[c.model];
+      const x = usd(c) || 0, p = priceOf(c.model, c.ctx);
       b.calls++; b.tok += c.ctx; b.usd += x; tok += c.ctx; cost += x; it += c.ctx; iu += x; n++; model = c.model;
       if (p) nocache += (c.ctx * p[0] + (c.u.output_tokens || 0) * p[2]) / M;
     }
@@ -140,7 +143,7 @@ function cmdBreaks() {
       if (!i) continue;
       const p = cs[i - 1], rd = c.u.cache_read_input_tokens || 0;
       if (p.ctx < 20000 || rd >= p.ctx * 0.9) continue;
-      const pr = PRICES[c.model]; if (!pr) continue;
+      const pr = priceOf(c.model, c.ctx); if (!pr) continue;
       const gap = (c.ts - p.ts) / 60e3, ttl = ttlMin(p);
       const between = ev.slice(p.last + 1, c.idx);
       let cause;
@@ -148,7 +151,7 @@ function cmdBreaks() {
       else if (between.some(o => o.isCompactSummary || (o.type === 'system' && /compact/.test(o.subtype || '')))) cause = 'compactação do contexto';
       else if (gap > ttl) cause = `cache expirou (pausa > ${ttl} min) · ${pendingCause(p.tools[p.tools.length - 1])}`;
       else cause = 'prefixo mudou sem pausa';
-      const extra = (p.ctx - rd) * (pr[0] * (ttl === 60 ? 2 : 1.25) - pr[1]) / M;
+      const extra = (p.ctx - rd) * (pr[0] * (ttl === 60 ? W1 : W5) - pr[1]) / M;
       const k = `${t.kind} · ${t.role} | ${cause}`;
       const r = res[k] = res[k] || { n: 0, tok: 0, usd: 0, gaps: [] };
       r.n++; r.tok += p.ctx - rd; r.usd += extra; r.gaps.push(gap); lost += extra;
@@ -420,8 +423,8 @@ function cmdReads() {
   const cpt = calib.length ? median(calib) : 3.3;
   const byFile = {}, byRole = {}; let total = 0;
   for (const r of rows) {
-    const p = PRICES[r.model] || [0, 0, 0], tok = r.chars / cpt;
-    r.usd = r.carry ? (tok * p[0] * (r.ttl1h ? 2 : 1.25) + tok * p[1] * (r.carry - 1)) / M : 0;
+    const p = priceOf(r.model) || [0, 0, 0], tok = r.chars / cpt;
+    r.usd = r.carry ? (tok * p[0] * (r.ttl1h ? W1 : W5) + tok * p[1] * (r.carry - 1)) / M : 0;
     total += r.usd;
     const k = `${r.role} · ${r.file}`, f = byFile[k] = byFile[k] || { n: 0, partial: 0, chars: 0, usd: 0 };
     f.n++; f.partial += r.partial ? 1 : 0; f.chars += r.chars; f.usd += r.usd;

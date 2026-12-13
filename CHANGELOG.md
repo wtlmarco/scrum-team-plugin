@@ -13,6 +13,34 @@
 
 ---
 
+## v3.73.3 — 2026-12-13
+**Branch:** `fix/v3.73.3` a partir de `develop` (`be74213`, com a v3.73.2) · **Origem:** `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega C (D6 e D7) · **Processo:** não (`PATCH`) · **Regra nova:** não
+
+**O problema:** a tabela de consumo do kanban somava numa coluna só os tokens novos e o cache lido, que custa ~1/20. No sprint 9 do garden, o Arquiteto custou US$ 42,44 e o dev US$ 2,63, com tokens processados parecidos. A tabela não mostrava quem pesa.
+
+**O que entra:**
+- **K1 · kanban** (`scripts/checks/kanban.ps1`, `templates/kanban.md`):
+  - "Por papel e modelo" passa a ter as colunas Custo, Novos e Cache lido, ordenada pelo custo;
+  - "Por tarefa e fase" mostra `custo · tempo`;
+  - "Rodada a rodada" mostra custo, novos e cache lido;
+  - novos = entrada + cache gravado + saída;
+  - a rodada sem preço sai `—` e é contada numa nota, nunca como US$ 0.
+- **K2 · `consumption.md` e `/team-usage`** (`consumption.ps1`, `team-view.ps1`, `templates/consumption.md`):
+  - a Nota da rodada e a da sessão trazem o cache gravado e o `custo US$`;
+  - os Totais ganham as colunas Custo e Cache lido;
+  - o `/team-usage` abre com o custo, separa novos × cache lido e ordena Task e papel pelo custo.
+  - O US$ é o **preço de API**, rotulado como tal. A cota da assinatura (v3.53.6) continua sendo a medida do que se gasta.
+- **K3 · uma tabela de preço só** (`scripts/checks/prices.json`, novo):
+  - `prices.ps1` (G16, `consumption.ps1`) e `scripts/metrics/transcript-metrics.js` leem a mesma tabela;
+  - entram a faixa acima de 100 mil tokens do Haiku 5.5 e o cache gravado por TTL (5 min / 1 h, pelo `usage.cache_creation`);
+  - corrigidos o cache lido do Opus 5.5, que era cobrado em dobro, e o do Sonnet 5.5 no `transcript-metrics`.
+
+**Suíte:** os casos K1, K2 e K3. Ajustados o caso de usd da G16, o da v3.53.6 (o US$ volta ao lado da cota) e as fixtures do rateio por Task, que ganham `usd` e passam a conferir o rateio em US$.
+
+**Como verificar:** `run-all-tests.ps1 -Only 'v3\.73\.3' -Suites check` · `-Full` → 1597 casos · 0 falharam · FIM exit=0. Um projeto real: `kanban.ps1` no sprint e `/team-usage`, com o Total de custo e o cache lido separados.
+
+**Projeto antigo:** nada a fazer. Os `usd` já gravados no `usage.jsonl` seguem pelo preço antigo; as rodadas novas usam a tabela nova.
+
 ## v3.73.2 — 2026-12-12
 **Branch:** `fix/v3.73.2` a partir de `develop` (`cd76e94`, com a v3.73.1) · **Origem:** conferência do `melhorias/plano-api-design.md` item a item depois da v3.73.1 · **Processo:** não (`PATCH`) · **Regra nova:** não
 

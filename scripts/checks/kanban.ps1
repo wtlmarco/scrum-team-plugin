@@ -45,6 +45,14 @@ function Get-ShortModel([string]$Model) {
 }
 function Format-Duration([int]$Seconds) { return ('{0:00}:{1:00}' -f [Math]::Floor($Seconds / 60), ($Seconds % 60)) }
 function Format-Tokens([double]$N) { return $N.ToString('N0', $pt) }
+# v3.73.3 (K1): o custo da rodada é o "usd" que a G16 grava pelo prices.json (preço de API, não a assinatura); "novos" é o que
+# o modelo processou de novo (entrada + cache gravado + saída) e "cache lido" o contexto relido, ~1/20 do preço do novo.
+# Rodada gravada antes dos campos (sem "usd" ou sem "input") fica fora dessas somas e é contada na nota da seção.
+function Format-Usd([double]$N) { return 'US$ ' + $N.ToString('N2', $pt) }
+function Get-RowNum($Row, [string]$Name) { if ($Row.PSObject.Properties[$Name] -and $null -ne $Row.$Name) { return [double]$Row.$Name }; return $null }
+function Get-RowNew($Row) { $i = Get-RowNum $Row 'input'; if ($null -eq $i) { return $null }; return $i + [double](Get-RowNum $Row 'cache_write') + [double](Get-RowNum $Row 'output') }
+# Soma de um campo que pode faltar: $null quando nenhuma linha o tem.
+function Get-OptSum($Rs, [string]$Name) { $v = @(@($Rs) | ForEach-Object { $_.$Name } | Where-Object { $null -ne $_ }); if (-not $v.Count) { return $null }; return ($v | Measure-Object -Sum).Sum }
 function Get-Role($Row) { $r = [string]$Row.role; if ($short.ContainsKey($r)) { $short[$r] } else { $r } }
 
 # Rodadas medidas pela G16 cujo destino é o registro dado, em ordem de início.
@@ -126,43 +134,53 @@ function Split-Rounds($Rows, $History, $Remap = @{}) {
                 if ($mk) { $phase = if ($mk.Contains($E.Build)) { 'Construção' } elseif ($mk.Contains($E.QA) -or $mk.Contains($E.Done)) { 'Verificação' } else { 'Plano' } }
             }
             if (-not $phase) { $phase = if ($byRole.ContainsKey($role)) { $byRole[$role] } else { 'Outros' } }
-            $out += [pscustomobject]@{ work = $w; phase = $phase; processed = [double]$r.processed / $k; duration_s = [double]$r.duration_s / $k; paused_s = [double]$r.paused_s / $k }
+            $u = Get-RowNum $r 'usd'; $nw = Get-RowNew $r; $cr = if ($null -ne $nw) { Get-RowNum $r 'cache_read' } else { $null }
+            $out += [pscustomobject]@{ work = $w; phase = $phase; processed = [double]$r.processed / $k; duration_s = [double]$r.duration_s / $k; paused_s = [double]$r.paused_s / $k
+                usd = $(if ($null -ne $u) { $u / $k } else { $null }); new = $(if ($null -ne $nw) { $nw / $k } else { $null }); cache_read = $(if ($null -ne $cr) { $cr / $k } else { $null }) }
         }
     }
     return $out
 }
 
 function Format-Rounds($Rows, [string]$Nl, $History = @{}, [switch]$NoList, $Remap = @{}) {
-    $o = @('## Rodadas', '*(Regravado pelo `kanban.ps1` ao fim de cada rodada de agente — não editar à mão. Custo = tokens processados e tempo; o consolidado fica no `consumption.md`.)*', '')
+    $o = @('## Rodadas', '*(Regravado pelo `kanban.ps1` ao fim de cada rodada de agente — não editar à mão. Custo = preço de API do modelo (`scripts/checks/prices.json`), não o que a assinatura cobra; **novos** = o que o modelo processou de novo (entrada + cache gravado + saída); **cache lido** = contexto relido, que custa ~1/20 do novo. O consolidado fica no `consumption.md`.)*', '')
     if (-not $Rows.Count) { return (($o + 'Nenhuma rodada medida ainda.' + '') -join $Nl) + $Nl }
     # Por tarefa e fase: Plano e preparo · Construção · Verificação · Outros (PO, SM, UX); a última linha é o consolidado.
     # Rodada que cita várias Tasks (plano por História) entra rateada em cada uma; sem Task própria, na linha do item citado.
+    # v3.73.3 (K1): a célula é custo · tempo (era tokens processados, ~90 % cache lido: o Arquiteto e o dev pareciam iguais).
     $names = 'Plano', 'Construção', 'Verificação', 'Outros'
     $parts = @(Split-Rounds $Rows $History $Remap)
-    $cell = { param($rs) if (-not @($rs).Count) { '—' } else { "$(Format-Tokens ((@($rs) | Measure-Object processed -Sum).Sum)) · $(Format-Duration ([int]((@($rs) | Measure-Object duration_s -Sum).Sum)))" } }
+    $money = { param($rs) $u = Get-OptSum $rs 'usd'; if ($null -eq $u) { '—' } else { Format-Usd $u } }
+    $cell = { param($rs) if (-not @($rs).Count) { '—' } else { "$(& $money $rs) · $(Format-Duration ([int]((@($rs) | Measure-Object duration_s -Sum).Sum)))" } }
     $pause = { param($rs) $s = [int]((@($rs) | Measure-Object paused_s -Sum).Sum); if ($s -gt 0) { Format-Duration $s } else { '—' } }
-    $o += '### Por tarefa e fase *(tokens · tempo; pausa = lacuna de limite de conta ou máquina parada, fora do tempo)*'; $o += ''
+    $o += '### Por tarefa e fase *(custo · tempo; pausa = lacuna de limite de conta ou máquina parada, fora do tempo)*'; $o += ''
     $o += '| Item | ' + ($names -join ' | ') + ' | Total | Pausa |'; $o += '|---|---|---|---|---|---|---|'
     foreach ($g in @($parts | Group-Object { [string]$_.work } | Sort-Object Name)) {
         $o += "| $($g.Name) | " + (($names | ForEach-Object { $n = $_; & $cell @($g.Group | Where-Object { $_.phase -eq $n }) }) -join ' | ') + " | $(& $cell $g.Group) | $(& $pause $g.Group) |"
     }
-    $o += '| **Consolidado** | ' + (($names | ForEach-Object { $n = $_; & $cell @($parts | Where-Object { $_.phase -eq $n }) }) -join ' | ') + " | **$(& $cell $Rows)** | $(& $pause $parts) |"
-    $o += ''; $o += '### Por papel e modelo'; $o += ''
-    $o += '| Papel | Modelo | Rodadas | Tokens | Tempo |'; $o += '|---|---|---|---|---|'
-    $groups = @($Rows | Group-Object { (Get-Role $_) + '|' + (Get-ShortModel ([string]$_.model)) } | ForEach-Object {
-        [pscustomobject]@{ k = $_.Name; n = $_.Count; t = ($_.Group | Measure-Object processed -Sum).Sum; s = ($_.Group | Measure-Object duration_s -Sum).Sum } } | Sort-Object t -Descending)
-    foreach ($g in $groups) { $rm = $g.k -split '\|', 2; $o += "| $($rm[0]) | $($rm[1]) | $($g.n) | $(Format-Tokens $g.t) | $(Format-Duration ([int]$g.s)) |" }
-    $o += "| **Total** | — | **$($Rows.Count)** | **$(Format-Tokens (($Rows | Measure-Object processed -Sum).Sum))** | **$(Format-Duration ([int](($Rows | Measure-Object duration_s -Sum).Sum)))** |"
+    $o += '| **Consolidado** | ' + (($names | ForEach-Object { $n = $_; & $cell @($parts | Where-Object { $_.phase -eq $n }) }) -join ' | ') + " | **$(& $cell $parts)** | $(& $pause $parts) |"
+    $o += ''; $o += '### Por papel e modelo *(ordenado pelo custo)*'; $o += ''
+    $o += '| Papel | Modelo | Rodadas | Custo | Novos | Cache lido | Tempo |'; $o += '|---|---|---|---|---|---|---|'
+    $rowsX = @($Rows | ForEach-Object { $nw = Get-RowNew $_; [pscustomobject]@{ k = (Get-Role $_) + '|' + (Get-ShortModel ([string]$_.model)); usd = (Get-RowNum $_ 'usd'); new = $nw; cache_read = $(if ($null -ne $nw) { Get-RowNum $_ 'cache_read' } else { $null }); duration_s = [double]$_.duration_s } })
+    $opt = { param($v, [switch]$Usd) if ($null -eq $v) { '—' } elseif ($Usd) { Format-Usd $v } else { Format-Tokens $v } }
+    $groups = @($rowsX | Group-Object k | ForEach-Object {
+        $u = Get-OptSum $_.Group 'usd'
+        [pscustomobject]@{ k = $_.Name; n = $_.Count; u = $u; nw = (Get-OptSum $_.Group 'new'); cr = (Get-OptSum $_.Group 'cache_read'); s = ($_.Group | Measure-Object duration_s -Sum).Sum; ord = $(if ($null -ne $u) { [double]$u } else { -1.0 }) } } | Sort-Object ord -Descending)
+    foreach ($g in $groups) { $rm = $g.k -split '\|', 2; $o += "| $($rm[0]) | $($rm[1]) | $($g.n) | $(& $opt $g.u -Usd) | $(& $opt $g.nw) | $(& $opt $g.cr) | $(Format-Duration ([int]$g.s)) |" }
+    $o += "| **Total** | — | **$($Rows.Count)** | **$(& $opt (Get-OptSum $rowsX 'usd') -Usd)** | **$(& $opt (Get-OptSum $rowsX 'new'))** | **$(& $opt (Get-OptSum $rowsX 'cache_read'))** | **$(Format-Duration ([int](($Rows | Measure-Object duration_s -Sum).Sum)))** |"
+    $noU = @($rowsX | Where-Object { $null -eq $_.usd }).Count; $noN = @($rowsX | Where-Object { $null -eq $_.new }).Count
+    if ($noU -or $noN) { $o += ''; $o += "*($noU rodada(s) sem custo (modelo sem preço ou gravada antes da v3.52.3) e $noN sem a divisão novos × cache lido (antes da G16 gravar os tipos): ficam fora dessas somas.)*" }
     if ($NoList) { $o += ''; $o += '*(Rodada a rodada e espera de comando: no `consumption.md` do sprint.)*'; return (($o + '') -join $Nl) + $Nl }
     $o += ''; $o += '### Rodada a rodada *(a mais nova primeiro)*'; $o += ''
     $o += Format-RoundRows $Rows
     return (($o + '') -join $Nl) + $Nl
 }
 function Format-RoundRows($Rows) {
-    $o = @('| Quando | Item | Papel | Modelo | Tokens | Tempo |', '|---|---|---|---|---|---|')
+    $o = @('| Quando | Item | Papel | Modelo | Custo | Novos | Cache lido | Tempo |', '|---|---|---|---|---|---|---|---|')
     for ($i = $Rows.Count - 1; $i -ge 0; $i--) {
         $r = $Rows[$i]; $when = try { ([datetime]$r.start).ToString('yyyy-MM-dd HH:mm') } catch { [string]$r.start }
-        $o += "| $when | $([string]$r.work) | $(Get-Role $r) | $(Get-ShortModel ([string]$r.model)) | $(Format-Tokens ([double]$r.processed)) | $(Format-Duration ([int]$r.duration_s)) |"
+        $u = Get-RowNum $r 'usd'; $nw = Get-RowNew $r
+        $o += "| $when | $([string]$r.work) | $(Get-Role $r) | $(Get-ShortModel ([string]$r.model)) | $(if ($null -ne $u) { Format-Usd $u } else { '—' }) | $(if ($null -ne $nw) { Format-Tokens $nw } else { '—' }) | $(if ($null -ne $nw) { Format-Tokens ([double](Get-RowNum $r 'cache_read')) } else { '—' }) | $(Format-Duration ([int]$r.duration_s)) |"
     }
     return $o
 }
