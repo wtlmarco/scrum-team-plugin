@@ -4473,6 +4473,50 @@ Put $pq691 '.team-project/quality/baseline.json' '{"schema":1,"at":"2026-12-01 1
 $o691 = & powershell -NoProfile -ExecutionPolicy Bypass -File $fd691 -Checks $checks -Root $pq691 -Mode improve 2>&1 | Out-String
 Check 'v3.69.1: o arquivo que ficou melhor que a régua grava o número novo (fechamento do fix)' @{ Code = $LASTEXITCODE; Out = $o691 } 0 @('IMP=\[src/vendas/a\.ts: 320 → 306 linhas\] LOC=306')
 
+# v3.74.0 (R2 e R3; garden S9 T-124 e T-141): a folga na ficha, a regra 38c (arquivo perto do limite traz a previsão e a
+# saída que o dev executa se passar) e a 38a também no plano leve.
+Edit-File $sb691 '| **Aprovado em** | 2026-09-01 |' '| **Aprovado em** | 2026-12-07 |'
+Put $pq691 'src/vendas/b.ts' (((1..250 | ForEach-Object { "export const w$_ = $_;" }) -join "`n") + "`n")
+$fdR3 = Join-Path $tmp 'v3740-ficha.ps1'
+[System.IO.File]::WriteAllText($fdR3, @'
+param([string]$Checks, [string]$Root)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $Checks 'lib.ps1'); . (Join-Path $Checks 'quality-lib.ps1'); . (Join-Path $Checks 'quality-phases.ps1')
+Get-QmFichaDigest $Root ([pscustomobject]@{ Read = @('src/vendas/b.ts', 'src/estoque/pedido.formatter.ts') })
+'@, (New-Object System.Text.UTF8Encoding($true)))
+$oR3 = & powershell -NoProfile -ExecutionPolicy Bypass -File $fdR3 -Checks $checks -Root $pq691 2>&1 | Out-String
+Check 'v3.74.0 R3: a ficha traz a folga, marca perto o arquivo com 250 de 300 linhas (80 %) e pede a linha headroom' @{ Code = 0; Out = $oR3 } 0 @('\| Débito \| Folga \|', '`src/vendas/b\.ts` \| 250 × 300 \|[^\r\n]*\| 50 — \*\*perto\*\* \|', '`src/estoque/pedido\.formatter\.ts` \| 1 × 300 \|[^\r\n]*\| 299 \|', 'Perto do limite \(≥ 80 % de 300 linhas\): `src/vendas/b\.ts`', '- headroom: `<arquivo>` — \+<n> previstas; se passar:')
+$s2aR3 = "- none: a Task só muda código que já existe`n- debt: ``src/vendas/a.ts`` — DT-007"
+Put $pq691 $pl691 (& $plan691 $s2aR3 $stepOk691 "``src/vendas/b.ts```n")
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.74.0 regra 38c: o plano toca o arquivo perto do limite sem a linha headroom — reprova' $r 1 @('\| régua \| falhou.*src/vendas/b\.ts tem 250 linhas \(limite 300, folga 50, perto a partir de 80 %\): o plano não diz quanto ele cresce.*regra 38c')
+Put $pq691 $pl691 (& $plan691 ($s2aR3 + "`n- headroom: ``src/vendas/b.ts`` — +40 previstas; se passar: split: → ``src/vendas/b-calculo.ts``") $stepOk691 "``src/vendas/b.ts```n")
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.74.0 regra 38c: a saída split: com o arquivo novo fora de Arquivos tocados — reprova' $r 1 @('\| régua \| falhou.*se passar: split:. cita src/vendas/b-calculo\.ts fora de \*\*Arquivos tocados:\*\*')
+Put $pq691 $pl691 (& $plan691 ($s2aR3 + "`n- headroom: ``src/vendas/b.ts`` — +40 previstas; se passar: split: → ``src/vendas/b-calculo.ts``") $stepOk691 "``src/vendas/b.ts```n``src/vendas/b-calculo.ts```n")
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.74.0 regra 38c: previsão e saída split: dentro de Arquivos tocados — passa' $r 0 @('\| régua \| ok.*1 perto.*src/vendas/b\.ts \+40 previstas, se passar divide em src/vendas/b-calculo\.ts')
+Put $pq691 $pl691 (& $plan691 ($s2aR3 + "`n- headroom: ``src/vendas/b.ts`` — +40 previstas") $stepOk691 "``src/vendas/b.ts```n")
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.74.0 regra 38c: previsão de +40 sem se passar: — reprova' $r 1 @('\| régua \| falhou.*.headroom:. sem .se passar:.')
+Put $pq691 $pl691 (& $plan691 ($s2aR3 + "`n- headroom: ``src/vendas/b.ts`` — +40 previstas; se passar: debt: DT-031") $stepOk691 "``src/vendas/b.ts```n")
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.74.0 regra 38c: se passar: debt: DT-031 — passa' $r 0 @('\| régua \| ok.*src/vendas/b\.ts \+40 previstas, se passar DT-031')
+Put $pq691 '.team-project/guards.json' '{ "quality": { "headroomPct": 0 } }'
+Put $pq691 $pl691 (& $plan691 $s2aR3 $stepOk691 "``src/vendas/b.ts```n")
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.74.0 regra 38c: quality.headroomPct 0 desliga a folga — o plano sem headroom passa' $r 0 @('\| régua \| ok.*0 perto')
+Put $pq691 '.team-project/guards.json' '{}'
+$plLR2 = { param([string]$Extra) "# Plano`n**Trilha:** leve`n**Cenários:** nenhum — interno`n**Risco:** infraestrutura`n`n**Arquivos tocados:** ``src/vendas/a.ts```n``tests/a.spec.ts```n`n**Arquivos protegidos:** nenhum`n$Extra`n## 6. Testes`nsem prova: refatoração coberta pela suíte`n`n## 9. Onde parar`n- **Pré-requisito ausente** — 🔺 GAP`n" }
+Put $pq691 $pl691 (& $plLR2 '')
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.74.0 R2: plano leve tocando arquivo acima do limite sem saída — a régua reprova também na trilha leve' @{ Code = 0; Out = $r.Out } 0 @('\| régua \| falhou.*src/vendas/a\.ts tem 306 linhas \(limite 300.*o plano não diz o que fazer.*trilha leve', '\| responsabilidade \| n-a \| trilha leve', '\| passos \| n-a \| trilha leve')
+Put $pq691 $pl691 (& $plLR2 "`n- debt: ``src/vendas/a.ts`` — DT-007`n")
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl691, '-Root', $pq691)
+Check 'v3.74.0 R2: plano leve com debt: DT-007 em qualquer parte do plano — a régua passa' @{ Code = 0; Out = $r.Out } 0 @('\| régua \| ok.*coberto pelo DT-007.*trilha leve')
+Remove-Item -LiteralPath (Join-Path $pq691 'src/vendas/b.ts') -Force
+Edit-File $sb691 '| **Aprovado em** | 2026-12-07 |' '| **Aprovado em** | 2026-09-01 |'
+
 # v3.72.0 regra 39: o passo de Anel borda pede o bloco Contrato HTTP com as API-<n> de standards/implementation-api-design.md.
 Remove-Item -LiteralPath (Join-Path $pq691 '.team-project/quality/baseline.json') -Force -ErrorAction SilentlyContinue
 Edit-File $sb691 '| **Aprovado em** | 2026-09-01 |' '| **Aprovado em** | 2026-12-12 |'
@@ -6526,6 +6570,53 @@ $oB73 = & $lib63 ". '$(Join-Path $checks 'quality-lib.ps1')'; . '$(Join-Path $ch
 Check 'v3.73.0 régua: as linhas da Task são as do commit dela (não as da T-041a), as sem commit e as do arquivo novo; no arquivo alheio, o sem commit não conta' @{ Code = 0; Out = $oB73 } 0 @('(?m)^A=4,5,7\s*$', '(?m)^C=1,2\s*$', '(?m)^F=4,5\s*$')
 $oS73 = & $lib63 ". '$(Join-Path $checks 'quality-lib.ps1')'; `$m = Get-Content -Raw -Encoding UTF8 '$(Join-Path $pQ73 'm.json')' | ConvertFrom-Json; `$b = New-QmBaseline `$m `$null '9' 0 'qa'; 'S=' + `$b.sources.functions + '/' + `$b.sources.edges; 'M1=' + (Test-QmBaselineMeasured (Get-Content -Raw -Encoding UTF8 '$(Join-Path $pQ73 'b-sem.json')' | ConvertFrom-Json) 'functions'); 'M2=' + (Test-QmBaselineMeasured (Get-Content -Raw -Encoding UTF8 '$(Join-Path $pQ73 'b-com.json')' | ConvertFrom-Json) 'functions')"
 Check 'v3.73.0 régua: o baseline grava o que a medida trouxe (sources); o antigo sem maxFnLoc conta como sem medida de funções' @{ Code = 0; Out = $oS73 } 0 @('S=tool/scan', 'M1=False', 'M2=True')
+
+# v3.74.0 (R1, garden S9 T-109a): a função que já existia e teve a assinatura mudada pela Task segue a exceção, sem passar do
+# valor dela; a nova (nome ausente no texto de antes da Task) vale pelo limite cheio; sem o texto de antes, como na v3.73.0.
+$pR1 = Join-Path $tmp 'v3740-r1'
+Put $pR1 'm14.json' '{"limits":{"fileLoc":900,"fanOut":10,"complexity":10,"functionLoc":50,"params":5,"cloneLines":20,"cloneTokens":100},"files":[{"path":"x.ts","loc":200,"module":"a","layer":"dominio","functions":[{"name":"LoteService.criar","line":10,"complexity":14,"loc":20,"params":3},{"name":"novinha","line":40,"complexity":12,"loc":10,"params":1}]}],"edges":[],"clones":[],"modules":{"map":[{"name":"a"}],"source":"03"},"sources":{"edges":"scan","functions":"tool","clones":"tool"},"layers":{"dominio":[""]},"duplication":{"pct":0}}'
+Put $pR1 'm15.json' '{"limits":{"fileLoc":900,"fanOut":10,"complexity":10,"functionLoc":50,"params":5,"cloneLines":20,"cloneTokens":100},"files":[{"path":"x.ts","loc":200,"module":"a","layer":"dominio","functions":[{"name":"LoteService.criar","line":10,"complexity":15,"loc":20,"params":3}]}],"edges":[],"clones":[],"modules":{"map":[{"name":"a"}],"source":"03"},"sources":{"edges":"scan","functions":"tool","clones":"tool"},"layers":{"dominio":[""]},"duplication":{"pct":0}}'
+Put $pR1 'b.json' '{"schema":1,"sprint":"8","files":{"x.ts":{"loc":200,"maxComplexity":10,"maxFnLoc":30,"maxParams":3}},"modules":{},"project":{"cycles":[],"clonePairs":[],"layerEdges":[]},"exceptions":[{"rule":"Q6","path":"x.ts","value":14,"id":"DT-021"}],"sources":{"functions":"tool","edges":"scan","clones":"tool"}}'
+Put $pR1 'antes.ts' "export class LoteService {`n  criar(a: string) {`n    return this.repo.salvar(a);`n  }`n}`n"
+$qpR1 = Join-Path $tmp 'v3740-rows.ps1'
+[System.IO.File]::WriteAllText($qpR1, @'
+param([string]$Checks, [string]$MPath, [string]$BPath, [string]$Lines, [string]$PriorPath)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $Checks 'lib.ps1'); . (Join-Path $Checks 'quality-lib.ps1')
+$mo = Get-Content -Raw -Encoding UTF8 $MPath | ConvertFrom-Json
+$bo = Get-Content -Raw -Encoding UTF8 $BPath | ConvertFrom-Json
+$set = New-Object 'System.Collections.Generic.HashSet[int]'; foreach ($i in @($Lines -split ',' | Where-Object { $_ })) { [void]$set.Add([int]$i) }
+$pr = $null; if ($PriorPath) { $pr = @{ 'x.ts' = (Get-Content -Raw -Encoding UTF8 $PriorPath) } }
+$r = Get-QmRows $mo $bo @('x.ts') @{ Mode = 'reprova'; Why = 't' } @{ architecture = $false; metrics = $false; duplication = $false } @{ 'x.ts' = $set } $pr
+foreach ($x in $r.Rows) { if ($x.regra -eq 'Q6') { "Q6=$($x.resultado) :: $($x.linha)" } }
+'@, (New-Object System.Text.UTF8Encoding($true)))
+$oR1a = & powershell -NoProfile -ExecutionPolicy Bypass -File $qpR1 -Checks $checks -MPath (Join-Path $pR1 'm14.json') -BPath (Join-Path $pR1 'b.json') -Lines '10,11,40,41' -PriorPath (Join-Path $pR1 'antes.ts') 2>&1 | Out-String
+Check 'v3.74.0 R1: assinatura de criar mudada pela Task, complexidade 14 = a exceção DT-021 → não reprova; novinha (nome ausente antes) acima de 10 → reprova como nova' @{ Code = 0; Out = $oR1a } 0 @('(?m)^Q6=falhou :: 1: x\.ts:40 novinha \(complexidade 12\) — nova, limite 10', '^(?![\s\S]*x\.ts:10 LoteService\.criar)')
+$oR1b = & powershell -NoProfile -ExecutionPolicy Bypass -File $qpR1 -Checks $checks -MPath (Join-Path $pR1 'm15.json') -BPath (Join-Path $pR1 'b.json') -Lines '10,11' -PriorPath (Join-Path $pR1 'antes.ts') 2>&1 | Out-String
+Check 'v3.74.0 R1: a mesma criar subindo a 15, acima da exceção (14) → reprova como tocada, com a exceção na linha' @{ Code = 0; Out = $oR1b } 0 @('(?m)^Q6=falhou :: 1: x\.ts:10 LoteService\.criar \(complexidade 15\) — tocada, teto complexidade 10 [^\r\n]*· exceção até 14')
+$oR1c = & powershell -NoProfile -ExecutionPolicy Bypass -File $qpR1 -Checks $checks -MPath (Join-Path $pR1 'm14.json') -BPath (Join-Path $pR1 'b.json') -Lines '10,11' 2>&1 | Out-String
+Check 'v3.74.0 R1: sem o texto de antes da Task (sem git) → como na v3.73.0: a assinatura da Task faz criar nova e ela reprova' @{ Code = 0; Out = $oR1c } 0 @('(?m)^Q6=falhou :: 1: x\.ts:10 LoteService\.criar \(complexidade 14\) — nova')
+# O texto de antes da Task: o pai do primeiro commit dela no arquivo, o HEAD sem commit dela, '' no arquivo novo, nada no alheio.
+$pP1 = Join-Path $tmp 'v3740-prior'
+$ErrorActionPreference = 'Continue'
+& git init -q $pP1 2>$null
+Put $pP1 'a.ts' "function criar(a) {}`n"; Put $pP1 'b.ts' "function velha() {}`n"; & git -C $pP1 add -A 2>$null; & git -C $pP1 -c user.email=t@t -c user.name=t commit -qm 'init' 2>$null
+Put $pP1 'a.ts' "function criar(a, b) {}`n"; & git -C $pP1 -c user.email=t@t -c user.name=t commit -qam 'T-041: parametro' 2>$null
+Put $pP1 'a.ts' "function criar(a, b, c) {}`n"; & git -C $pP1 -c user.email=t@t -c user.name=t commit -qam 'T-041 (checkpoint, sem fechar): mais um' 2>$null
+Put $pP1 'b.ts' "function velha() {}`nfunction nova() {}`n"
+Put $pP1 'c.ts' "function c1() {}`n"; Put $pP1 'd.ts' "function d1() {}`n"
+$ErrorActionPreference = 'Stop'
+$qpP1 = Join-Path $tmp 'v3740-prior.ps1'
+[System.IO.File]::WriteAllText($qpP1, @'
+param([string]$Checks, [string]$Root)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $Checks 'lib.ps1'); . (Join-Path $Checks 'quality-lib.ps1'); . (Join-Path $Checks 'quality-phases.ps1')
+$o = Get-QmTaskPrior $Root 'T-041' @('a.ts', 'b.ts', 'c.ts', 'd.ts') @('d.ts')
+foreach ($k in 'a.ts', 'b.ts', 'c.ts', 'd.ts') { if ($o.ContainsKey($k)) { "$k=[" + ($o[$k] -replace '\s+$', '') + ']' } else { "$k=ausente" } }
+$n = Get-QmTaskPrior $Root '' @('a.ts'); 'SEMID=' + ($null -eq $n)
+'@, (New-Object System.Text.UTF8Encoding($true)))
+$oP1 = & powershell -NoProfile -ExecutionPolicy Bypass -File $qpP1 -Checks $checks -Root $pP1 2>&1 | Out-String
+Check 'v3.74.0 R1: o texto de antes da Task — pai do 1º commit dela (a.ts), HEAD sem commit dela (b.ts), vazio no arquivo novo (c.ts), nada no alheio (d.ts), $null sem id' @{ Code = 0; Out = $oP1 } 0 @('(?m)^a\.ts=\[function criar\(a\) \{\}\]', '(?m)^b\.ts=\[function velha\(\) \{\}\]', '(?m)^c\.ts=\[\]', '(?m)^d\.ts=ausente', 'SEMID=True')
 
 # A recusa do impasse raise durante o sprint run diz o comando que leva a decisão (antes a sessão pausou sem saber).
 $pI73 = Join-Path $tmp 'v3730-raise'; New-Project $pI73
