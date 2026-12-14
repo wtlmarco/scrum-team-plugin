@@ -449,6 +449,14 @@ try {
         else { Add-Result 'http' 'ok' "Contrato HTTP com $(@([regex]::Matches($r39Blk, '\bAPI-\d+\b') | ForEach-Object { $_.Value } | Select-Object -Unique).Count) regra(s) API-<n> citada(s); $($r39Steps.Count) passo(s) na borda" }
     }
 
+    # ---------- 40 · plano gerado sem marca pendente (v3.75.0; Entrega B do plano da régua e da divisão) ----------
+    # O plano filho que o run.ps1 next grava a partir do plano pai (New-ChildPlan) traz <<ajustar onde o Arquiteto tira o que
+    # é da outra Task; plano com a marca ainda é rascunho. A mesma regra vale para outra marca de preenchimento (<<preencher).
+    $r40 = @(); $ln40 = 0
+    foreach ($l40 in ($text -split "`r?`n")) { $ln40++; if ($l40 -match '<<(ajustar|preencher)\b') { $r40 += "l. $ln40" } }
+    if ($r40.Count) { Add-Result 'marcas' 'falhou' "$($r40.Count) marca(s) <<ajustar/<<preencher pendente(s) ($((@($r40 | Select-Object -First 8)) -join ', ')$(if ($r40.Count -gt 8) { ' …' })) — ajuste o trecho e apague a marca (regra 40)" }
+    else { Add-Result 'marcas' 'ok' 'nenhuma marca pendente' }
+
     # ---------- 22 · plano enxuto (v3.51; sem corte por tamanho desde a v3.53.2) ----------
     # v3.53.2 (plugin-report prévio do sprint 5 do garden, decisão do stakeholder): o teto de 20 KB fazia o Arquiteto escrever
     # e depois cortar em dezenas de edições, cada uma relendo a conversa toda — metade do custo do plano da T-042 (US$ 4,39 de

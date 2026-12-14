@@ -773,12 +773,12 @@ function Write-SplitAction($t, [string]$Story, $F, $Big) {
         Out "  depois: a sessão troca a linha da $($t.Id) no Sprint Backlog pelas Tasks novas, transcritas do breakdown (mesma História), e roda run.ps1 next"
         return
     }
-    $where = if ($F) { "No próprio ${bdRel}, dentro da História ${Story}: uma linha da tabela e uma ficha por Task nova, cada ficha com **Arquivos previstos:** até $mx e a linha **Base:** ``$($Big.Rel)`` — <os blocos ou passos que ela herda>, a dependência entre elas na coluna Depende de; retire a ficha da $($t.Id)." } else { "A $($t.Id) não tem ficha no breakdown: volte com, por Task nova, o título, a estimativa (somando a da $($t.Id)), a dependência e os blocos ou passos do plano que ela herda." }
+    $where = if ($F) { "No próprio ${bdRel}, dentro da História ${Story}: uma linha da tabela e uma ficha por Task nova, cada ficha com **Arquivos previstos:** até $mx e a linha **Base:** ``$($Big.Rel)`` — passos 1, 2, 3, 5 (ou blocos 1-2): os números da §4 que ela herda, nessa forma, que o run.ps1 next lê para gravar o plano dela a partir deste (v3.75.0); a dependência entre elas na coluna Depende de; retire a ficha da $($t.Id)." } else { "A $($t.Id) não tem ficha no breakdown: volte com, por Task nova, o título, a estimativa (somando a da $($t.Id)), a dependência e os blocos ou passos do plano que ela herda." }
     $plx = Get-RunPlanner $Root
     Out "PRÓXIMA AÇÃO: dividir a $($t.Id) — o plano dela tem $($Big.Kb) KB (teto $($script:PlanMaxKb) KB, regra 22): Task grande; os blocos do plano são a base da divisão (Arquiteto, instância curta)"
     Say "$(Get-RunLabel $t.Id) é grande demais para uma entrega só; o arquiteto vai dividi-la em partes menores, sem mudar o que foi combinado."
     Out "  $(Get-AgentLine 'architect')"
-    Out "  prompt: `"O plano da $($t.Id) (``$($Big.Rel)``, $($Big.Kb) KB) passou do teto de $($script:PlanMaxKb) KB e reprovou no plan.ps1 (regra 22): a Task é grande demais para uma construção. Divida-a em $($newIds -join ', ') (e a letra seguinte, se precisar de mais) usando os blocos — ou grupos de passos — desse plano como base: cada Task nova herda blocos inteiros, com os arquivos e os testes deles, e o que já está decidido no plano não se decide de novo. Do plano, leia o cabeçalho e os títulos dos blocos e passos (Grep '^#{2,4} '); não o reescreva nem o corte. $where O escopo da História não muda (R2). Não escreva plano: cada Task nova ganha o seu no run.ps1 next. Volte em até 8 linhas: as Tasks novas, o título, a estimativa de cada uma e a dependência.`""
+    Out "  prompt: `"O plano da $($t.Id) (``$($Big.Rel)``, $($Big.Kb) KB) passou do teto de $($script:PlanMaxKb) KB e reprovou no plan.ps1 (regra 22): a Task é grande demais para uma construção. Divida-a em $($newIds -join ', ') (e a letra seguinte, se precisar de mais) usando os blocos — ou grupos de passos — desse plano como base: cada Task nova herda blocos inteiros, com os arquivos e os testes deles, e o que já está decidido no plano não se decide de novo. Do plano, leia o cabeçalho e os títulos dos blocos e passos (Grep '^#{2,4} '); não o reescreva nem o corte. $where O escopo da História não muda (R2). Não escreva plano: $(if ($F -and (Get-RunSetting $Root 'splitPlanCopy') -ne $false) { 'o run.ps1 next grava o plano de cada Task nova a partir deste, pelos passos da **Base:**, e outro Arquiteto só o ajusta' } else { 'cada Task nova ganha o seu no run.ps1 next' }). Volte em até 8 linhas: as Tasks novas, o título, a estimativa de cada uma e a dependência.`""
     Out "  depois: a sessão troca a linha da $($t.Id) no Sprint Backlog pelas Tasks novas$(if ($F) { ', transcritas do breakdown' }) (mesma História, coluna Plano sem link; quem dependia da $($t.Id) passa a depender da última Task nova — o next já lê a $($t.Id) ausente como todas as Tasks novas) e roda run.ps1 next; o plano grande fica no disco como base (não o apague)$(if ($plx -and @($plx.Tasks).Count -and (Test-ExternalTask $plx $t.Id)) { " · plano externo com a lista do piloto: as Tasks novas entram em guards.json → run.tasks (stakeholder)" })"
 }
 
@@ -2409,6 +2409,34 @@ try {
                 Out "  depois: run.ps1 next"
                 exit 0
             }
+            # v3.75.0 (Entrega B, D-1 e D-2): Task nascida da divisão — a **Base:** diz os passos ou blocos do plano pai que ela
+            # herda; o next grava o plano filho a partir do pai (New-ChildPlan) e o Arquiteto só o ajusta nas marcas <<ajustar.
+            # guards.json → run.splitPlanCopy: false volta ao plano escrito do zero, com o pai como referência (antes da v3.75).
+            $childRel = ''; $bref = Get-FichaBaseRef $pick.F.Body
+            if ($bref -and (Get-RunSetting $Root 'splitPlanCopy') -ne $false) {
+                $pPath = Join-Path $Root $bref.Plan
+                $exist = @(Get-ChildItem -LiteralPath (Join-Path $S 'plan') -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match ('^' + [regex]::Escape($t.Id) + '-.*\.md$') } | Select-Object -First 1)
+                $berr = $bref.Error
+                if (-not $berr -and -not $exist.Count -and -not (Test-Path -LiteralPath $pPath -PathType Leaf)) { $berr = "a **Base:** aponta ``$($bref.Plan)``, que não existe" }
+                $child = $null
+                if (-not $berr -and -not $exist.Count) { $child = New-ChildPlan (Read-Text $pPath) $bref $t.Id $t.Title $bref.Plan; if ($child.Error) { $berr = $child.Error } }
+                if ($berr) {
+                    Out "PRÓXIMA AÇÃO: corrigir a linha **Base:** da ficha da $($t.Id) antes do plano — $berr (Arquiteto, instância curta)"
+                    Say "Preparando $(Get-RunLabel $t.Id): o arquiteto está acertando a descrição antes de planejar."
+                    Out "  $(Get-AgentLine 'architect')"
+                    Out "  prompt: `"Na ficha da $($t.Id) em $bdRel, a linha **Base:** está fora da forma: $berr. Reescreva-a como **Base:** ``<plano pai>`` — passos 1, 2, 3, 5 (ou blocos 1-2), com os números de passo (ou bloco) da §4 do plano pai que esta Task herda (Grep '^#{3,4} (Passo|Bloco)' no plano pai). Não escreva plano nem abra outros arquivos. Volte em até 3 linhas.`""
+                    Out "  depois: run.ps1 next"
+                    exit 0
+                }
+                if ($exist.Count) { $childRel = ".team-project/sprints/$n/plan/$($exist[0].Name)" }
+                else {
+                    $cName = "$($t.Id)-$(ConvertTo-Slug ([string]$t.Title)).md"
+                    New-Item -ItemType Directory -Force (Join-Path $S 'plan') | Out-Null
+                    [System.IO.File]::WriteAllText((Join-Path $S "plan/$cName"), $child.Text, $utf8)
+                    $childRel = ".team-project/sprints/$n/plan/$cName"
+                    Out "  plano filho: $childRel gravado de $($bref.Plan) ($($bref.Kind) $($bref.Nums -join ', ')) — o Arquiteto ajusta (v3.75.0)"
+                }
+            }
             $dir = Join-Path $S 'handoff'; New-Item -ItemType Directory -Force $dir | Out-Null
             $depPlans = @($t.Deps | ForEach-Object { $d = $_; $dt = @($tasks | Where-Object { $_.Id -eq $d }) | Select-Object -First 1; if ($dt -and (Get-PlanFull $dt $S)) { ".team-project/sprints/$n/$($dt.Plan)" } })
             # v3.53.2: o resumo do plano da dependência vai no recorte; o plano inteiro só se abre no trecho que faltar.
@@ -2424,13 +2452,18 @@ try {
             $rest = @($noPlan | Where-Object { $_.Id -ne $t.Id } | ForEach-Object { $_.Id })
             # v3.53.6 (item 1): Task que nasceu da divisão de um plano grande — a ficha aponta o plano de origem em **Base:**.
             $bm0 = [regex]::Match($pick.F.Body, '\*\*Base:\*\*\s*`([^`]+)`')
-            if ($bm0.Success) { $depTxt += ". A ficha tem **Base:** ``$($bm0.Groups[1].Value)`` — o plano da Task dividida: reaproveite os blocos e passos que ela cita (abra só esse trecho, com offset e limit); o que muda é o recorte, não as decisões" }
+            if ($bm0.Success -and -not $childRel) { $depTxt += ". A ficha tem **Base:** ``$($bm0.Groups[1].Value)`` — o plano da Task dividida: reaproveite os blocos e passos que ela cita (abra só esse trecho, com offset e limit); o que muda é o recorte, não as decisões" }
             Out "PRÓXIMA AÇÃO: preparo da construção — plano da $($t.Id) ($(if (Test-NoStoryGroup $h.Name) { 'item sem História' } else { "História $($h.Name)" })) pela ficha, um Arquiteto por Task (regra 25)"
             Say "Planejando $(Get-RunLabel $t.Id): o arquiteto está escrevendo o passo a passo da construção."
             Out "  $(Get-AgentLine 'architect')"
             # v3.60.0: com o guia e os trechos no recorte, a abertura é a ficha e o context.md numa chamada, e o que faltar vem
             # numa chamada só — a exploração era 84 % do custo do plano no garden (S6). Sem guia (template fora da forma), como antes.
             $openTxt = if ($guide) { "Abra a ficha .team-project/sprints/$n/handoff/$($t.Id)-ficha.md e o .team-project/architect/context.md, os dois na mesma chamada$depTxt. A ficha já traz os trechos do código e das fontes que ela aponta, com o número das linhas, e o guia de escrita do plano (o esqueleto e a primeira frase de cada regra): escreva a partir dela, sem abrir o template inteiro nem reler os arquivos copiados — uma regra inteira, só pela linha que o guia dá. Se faltar algo, peça tudo numa chamada só (leituras em paralelo, com offset e limit) e registre cada arquivo na linha **Li além da ficha:** do cabeçalho" } else { "Abra só a ficha .team-project/sprints/$n/handoff/$($t.Id)-ficha.md, o template `${CLAUDE_PLUGIN_ROOT}/roles/architect/templates/implementation-plan.md e o .team-project/architect/context.md$depTxt. Do código e das fontes, leia o trecho que a ficha aponta (caminho:linha e §), não o arquivo inteiro. Ler além dela vale: cada arquivo vai na linha **Li além da ficha:** do cabeçalho" }
+            if ($childRel) {
+                Out "  prompt: `"Ajuste o Plano de Implementação da $($t.Id) — $($t.Title) em ${childRel}: ele foi gerado do plano da Task dividida ($($bref.Plan)), com os $($bref.Kind) $($bref.Nums -join ', ') que esta Task herda. Em cada marca <<ajustar, tire o que é só da outra Task e acerte o cabeçalho (Arquivos tocados, Cenários, Estimativa); depois apague a marca. Não reescreva o que segue valendo: as decisões do plano pai já estão tomadas. A ficha .team-project/sprints/$n/handoff/$($t.Id)-ficha.md traz o recorte desta Task; abra-a só se precisar$depTxt. Rode plan.ps1 -Plan $childRel e corrija pelo que ele imprime (a regra 40 reprova enquanto houver <<ajustar). A sessão atualiza a coluna Plano do quadro. Volte em até 10 linhas.`""
+                Out "  depois: plan.ps1 -Plan $childRel (exit 1 volta à mesma instância se ela respondeu há menos de 5 min; senão instância nova) e run.ps1 next$(if ($rest.Count) { " — faltam $($rest -join ', ')" })"
+                exit 0
+            }
             Out "  prompt: `"Escreva o Plano de Implementação da $($t.Id) — $($t.Title) em .team-project/sprints/$n/plan/$($t.Id)-<slug>.md, no template enxuto. $openTxt. O plano fica como sair: não o corte por tamanho (regra 22) — acima de $($script:PlanMaxKb) KB o plan.ps1 reprova e a Task se divide; aí volte dizendo 'tamanho', sem corrigir. Use os nomes comuns da ficha literalmente. Não abra o plan.ps1 nem plano de outro sprint: rode plan.ps1 e corrija pelo que ele imprime. A sessão atualiza a coluna Plano do quadro. Volte em até 15 linhas.`""
             Out "  depois: plan.ps1 -Plan <caminho> (exit 1 volta à mesma instância se ela respondeu há menos de 5 min; senão instância nova) e run.ps1 next$(if ($rest.Count) { " — faltam $($rest -join ', ')" })"
             exit 0
