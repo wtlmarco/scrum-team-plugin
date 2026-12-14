@@ -13,6 +13,51 @@
 
 ---
 
+## v3.77.0 — 2026-12-14
+**Branch:** `feat/v3.76.0` (a mesma da v3.76.0, a pedido do stakeholder: um PR só) a partir de `develop` (`c150190`) · **Origem:** `melhorias/plano-lote-de-planos.md`, Entrega B (D4 e D5) · **Processo:** sim (v3.77, Arquiteto + Dev) · **Regra nova:** a 41 do plano e a 12 da ficha
+
+**O problema:** no S9 do garden, o teto de 6 arquivos por Task partiu 24 migrações movidas pela mesma receita em 5 Tasks (T-157 a T-161). Cada uma pagou de novo o plano, o dev, o `verify` e o fechamento; o próprio breakdown dizia "nenhuma divisão cabe em 6 arquivos editados".
+
+**O que entra:**
+- **A série na ficha** (`lib.ps1` `Get-FichaSeries`, `Get-FichaUnits`, `Test-FichaTooBig`): `**Série:** <receita> — <arquivos ou glob> (<n>) · critério: \`<comando>\``. A série com critério conta 1 no teto de 6, mais os arquivos fora dela; sem critério por comando, conta arquivo por arquivo.
+- **Teto da série:** `guards.json` → `quality.seriesMax` (padrão 30). Acima dele, o `next` pede a divisão da série ou um **Comandos implicados:** (o script que aplica a receita).
+- **O pedido de divisão explica** a série acima do teto e a série sem critério (que não conta como série).
+- **Regra 41** (`plan.ps1`, linha `série`): o plano traz `**Série:**` com a receita e o critério por comando, e a lista fechada com todos os arquivos da série (R7). Reprova a série sem critério, a série da ficha ausente no plano e a lista menor que a série.
+- Docs: `breakdown.md` (campo e regra 12; a regra 7 conta receitas), modelo `implementation-plan.md` regra 41, `external-plan.md` `[série]`, `agents/architect.md`, `agents/developer.md` (aplicar em blocos de até 6, critério a cada bloco), `how-to.md`.
+
+**Suíte:** série de 24 com 2 fora → 3 unidades, não divide; sem critério → divide com a explicação; série de 40 com teto 30 → divide ou Comando implicado; `seriesMax` 50 → cabe; regra 41 (plano sem a série, série sem critério, lista menor, ok).
+
+**Como verificar:** `run-all-tests.ps1 -Suites check -Only 'v3\.77\.0|v3\.76\.0|v3\.53|v3\.57\.7|v3\.75\.0|v3\.67\.11|v3\.60\.0'` → 303 casos · 0 falharam · `-Full` → 1633 casos · 0 falharam · FIM exit=0 · C3 ok
+
+**Projeto antigo:** nada a fazer. Ficha sem **Série:** segue igual.
+
+---
+
+## v3.76.0 — 2026-12-14
+**Branch:** `feat/v3.76.0` a partir de `develop` (`c150190`, com a v3.75.0) · **Origem:** `melhorias/plano-lote-de-planos.md`, Entrega A (D1 a D6 pela recomendação) · **Processo:** sim (v3.76, SM + Arquiteto) · **Regra nova:** nenhuma (a regra 25 do plano muda de unidade)
+
+**O problema:** no S9 do garden, o Arquiteto custou US$ 81. Cada ficha abria uma instância que relia o mesmo código (~84 mil tokens, US$ 1,02 por plano). Quando as fichas faltavam, uma instância recebeu 104 Tasks, fez ~62 planos por US$ 20 e parou no limite de 5 horas. As 104 Tasks caíram no fallback porque o `Get-Ficha` não lia o `S9-debitos.md`.
+
+**O que entra:**
+- **Planos em grupo** (`lib.ps1` `Get-FichaReadSet`, `Get-PlanGroup`, `Get-PlanGroupTokens`; `run.ps1 next` `Write-PlanGroupAction`):
+  - a leitura de cada ficha vira blocos de 20 linhas (faixas do **Código a ler**, seções das **Fontes**, Fontes nomeadas, decisões comuns da seção);
+  - duas fichas se ligam quando a parte comum passa de 0,3 (Dice); bloco lido por mais da metade das fichas não conta (com 8 ou mais);
+  - o grupo parte da Task pronta, cresce pela maior sobreposição até o contexto estimado (80 mil + 72 tokens por linha única + 4 mil por plano) caber em `run.planGroup.context` (150 mil) e em `run.planGroup.max` (20 Tasks); a dependência ainda sem plano entra só depois da sua dependência, e vem antes no prompt;
+  - o recorte `handoff/<semente>-grupo.md` traz a leitura comum uma vez, uma seção por Task (ficha, dependências, resumo do QM), as armadilhas da stack, as decisões, o conhecimento, os trechos de todas e o guia; o prompt pede um plano por Task, cada um no seu arquivo;
+  - fica de fora: Task com **Base:**, acima de 6 arquivos previstos, com caminho da ficha que não existe ou faixa a corrigir;
+  - `run.planGroup.max: 1` volta ao plano por Task.
+- **Sem ficha, grupos pequenos:** o fallback deixa de mandar a História inteira e pede o primeiro grupo pelo mesmo teto (2 Tasks por padrão); o `next` seguinte pede o resto sem repedir as fichas.
+- **Fichas em `S<n>-*.md`:** o `Get-Ficha` lê o `S<n>.md` e depois os `S<n>-<tema>.md`; a correção da ficha (regra 28 e divisão) aponta o arquivo dela.
+- Docs: regras 25 e 28 do `implementation-plan.md`, `breakdown.md`, `agents/architect.md`, `roles/architect/README.md`, `sprint-run.md` passo 1, `how-to.md` (Conversa enxuta).
+
+**Suíte:** casos novos do grupo (três fichas com a mesma faixa → um grupo, dependência antes, distinta de fora; teto de contexto 95 mil corta; `max: 1` volta ao de antes; **Base:** sai; plano já escrito sai do grupo), da ficha em `S1-debitos.md` e do fallback em grupos (2 de 3, depois o resto sem repedir as fichas).
+
+**Como verificar:** `run-all-tests.ps1 -Suites check -Only 'v3\.76\.0|v3\.75\.0|v3\.53|v3\.67\.11|v3\.60\.0'` → 295 casos · 0 falharam · `-Full` → 1625 casos · 1 falharam (PAR-08 da paridade CDP, intermitente: de novo, 8 casos · 0 falharam) · C3 ok
+
+**Projeto antigo:** nada a fazer. Para voltar ao plano por Task: `guards.json` → `"run": { "planGroup": { "max": 1 } }`.
+
+---
+
 ## v3.75.0 — 2026-12-13
 **Branch:** `feat/v3.75.0` a partir de `develop` (`baa7c79`, com a v3.74.0) · **Origem:** `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega B (D-1 e D-2; minor pela D5) · **Processo:** sim (v3.75, SM + Arquiteto) · **Regra nova:** a 40 do plano
 

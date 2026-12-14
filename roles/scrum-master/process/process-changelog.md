@@ -13,6 +13,8 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.74`](process-changelog-archive.md) |  — A régua decidida no plano: a função que já existia não vira nova, o arquivo perto do limite tem saída prevista e o plano leve também responde à régua (Arquiteto + Dev) — 13/12/2026 |
+| [`v3.73`](process-changelog-archive.md) |  — O bloqueio que volta depois da resposta do dono sobe, e a régua julga só as linhas da Task (SM + Arquiteto) — 12/12/2026 |
 | [`v3.72`](process-changelog-archive.md) | O padrão de API: a borda HTTP tem régua própria, o erro tem um formato só e o plano declara o contrato que a Task muda (Arquiteto + QA) — 11/12/2026 |
 | [`v3.71`](process-changelog-archive.md) | O modelo pelo trabalho: o dev sobe a sonnet só pela falha do código dele, e o executor de Task roda em haiku (SM) — 11/12/2026 |
 | [`v3.70`](process-changelog-archive.md) | O portão por regras, não por casos: uma porta só ao stakeholder, o técnico fica com o time e o desconhecido também (SM + Arquiteto) — 06/12/2026 |
@@ -114,6 +116,64 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 ---
 
+## v3.77 — A mesma mudança em vários arquivos é uma Task só: a série conta uma receita no teto de 6, com critério que um comando confere (Arquiteto + Dev) — 14/12/2026
+
+**Instrução:** (stakeholder, 14/12/2026) "imagine uma refatoração que impacta diversos arquivos sendo a mesma tarefa valeria muito a pena ser executada de uma vez"; "aprovo D1 a D6 pela recomendação"; depois, "Assim q terminar pode iniciar os demais e entregue tudo nessa mesma branch como commits diferentes". Plano em `melhorias/plano-lote-de-planos.md`, Entrega B.
+**Classificação:** instrumento (`lib.ps1` `Get-FichaSeries`, `Get-FichaUnits`, `Get-SeriesMax`, `Test-FichaTooBig`; `run.ps1 next` e `Write-SplitAction`; `plan.ps1` regra 41) · regra (`breakdown.md` regra 12 e campo **Série:**; modelo `implementation-plan.md` regra 41; `external-plan.md` `[série]`; `agents/architect.md`; `agents/developer.md`). Papéis movidos: 2 (Arquiteto: a quebra declara a série e o plano a traz uma vez; Dev: aplica a receita em blocos, com o critério a cada bloco).
+
+| Onde | O que muda |
+|---|---|
+| ficha · `breakdown.md` regra 12 | `**Série:** <receita> — <arquivos ou glob> (<n>) · critério: \`<comando>\``: a mesma mudança mecânica em vários arquivos. **Arquivos previstos:** continua com o total. |
+| `run.ps1 next` · `Test-FichaTooBig` | O teto de 6 conta receitas: a série com critério conta 1, mais os arquivos fora dela. Sem critério, não é série. A série acima de `quality.seriesMax` (30) pede a divisão da série ou um **Comandos implicados:**. |
+| `plan.ps1` regra 41 (`série`) | O plano traz a **Série:** com a receita e o critério por comando; a lista fechada tem todos os arquivos da série (R7). |
+| dev | Aplica a receita em blocos de até 6 arquivos e roda o critério a cada bloco; o arquivo que não cabe na receita é 🔺 GAP. |
+
+**Por quê:** no S9 do garden, o teto de 6 partiu 24 migrações da mesma receita em 5 Tasks (T-157 a T-161); cada uma pagou de novo o plano, o dev, o `verify` e o fechamento. O custo que o teto evita (o plano que cresce mais rápido que a Task) vem de decisões por arquivo; a receita repetida não tem decisão nova por arquivo. O critério por comando é a trava para a série não virar porta larga.
+
+**Quem passa a ser cobrado de forma diferente:** o Arquiteto da quebra declara a série com o critério, em vez de partir a Task; o do plano escreve a receita uma vez. O dev aplica em blocos e roda o critério a cada um.
+
+**Conflitos:** a v3.53.2 (teto de 6 por Task) segue com o mesmo valor; muda o que se conta. A regra 22 (30 KB) segue: o plano com série não repete o passo por arquivo. A R7 (lista fechada) não muda.
+
+**Como saberemos que funcionou (no próximo sprint do garden):** a mudança repetida de mais de 6 arquivos sai numa Task com série, não em várias; o custo total dessas Tasks (plano + dev + verify) cai pela metade em relação às Tasks partidas; nenhuma série reprova no portão por arquivo fora da receita.
+
+**Projeto antigo:** nada a fazer. Ficha sem **Série:** segue igual.
+
+**Evidência (R19):** `run-all-tests.ps1 -Suites check -Only 'v3\.77\.0|v3\.76\.0|v3\.53|v3\.57\.7|v3\.75\.0|v3\.67\.11|v3\.60\.0'` → 303 casos · 0 falharam · `-Full` → 1633 casos · 0 falharam · FIM exit=0 · C3 ok (R17 bloco v3.77 com 3327 bytes, 3 entradas vivas)
+
+**Pendente do stakeholder:** nada.
+
+---
+
+## v3.76 — Os planos que leem o mesmo código saem de um Arquiteto só: o grupo cresce até o contexto que ele ocupa, e a falta de ficha deixa de mandar a História inteira (SM + Arquiteto) — 14/12/2026
+
+**Instrução:** (stakeholder, 14/12/2026) "Não seria possível uma organização das fichas encontrando todas as que são semelhantes e assim o teto fica variável pelo contexto da tarefa"; depois, "aprovo D1 a D6 pela recomendação, comece pela entrega A". Plano em `melhorias/plano-lote-de-planos.md`, Entrega A.
+**Classificação:** instrumento (`lib.ps1` `Get-Ficha` em `S<n>-*.md`, `Get-FichaReadSet`, `Get-PlanGroup`, `Get-PlanGroupLimits`; `run.ps1 next` `Write-PlanGroupAction` e o fallback sem ficha; `plan.ps1` regra 28 aponta o arquivo da ficha) · regra (modelo `implementation-plan.md` regras 25 e 28; `breakdown.md`; `agents/architect.md`; `roles/architect/README.md`; `sprint-run.md` passo 1; `how-to.md`). Papéis movidos: 2 (SM: o preparo pede o plano por grupo; Arquiteto: escreve vários planos numa instância, um arquivo por Task).
+
+| Onde | O que muda |
+|---|---|
+| `Get-FichaReadSet` | A leitura de cada ficha vira blocos de 20 linhas: faixas do **Código a ler**, seções das **Fontes**, Fontes nomeadas sem caminho e as decisões comuns da seção. |
+| `Get-PlanGroup` | Duas fichas se ligam pela parte comum (Dice ≥ 0,3); bloco lido por mais da metade das fichas não liga (com 8 ou mais). O grupo parte da Task pronta e cresce pela maior sobreposição enquanto o contexto estimado (80 mil + 72 tokens por linha única + 4 mil por plano, calibrado em 35 planos do S8–S9) couber em `run.planGroup.context` (150 mil) e em `run.planGroup.max` (20). A dependência sem plano entra só depois da dela e vem antes. |
+| `run.ps1 next` · `Write-PlanGroupAction` | Com 2 ou mais no grupo: grava `handoff/<semente>-grupo.md` (leitura comum uma vez, uma seção por Task, decisões, conhecimento, trechos de todas, guia) e pede "Escreva os Planos de Implementação de …, um arquivo por Task". Fora do grupo: **Base:**, acima de 6 arquivos previstos, caminho ou faixa a corrigir. |
+| fallback sem ficha | Pede o primeiro grupo pelo mesmo teto (2 Tasks por padrão), e o `next` seguinte o resto, sem repedir as fichas. Acaba a instância com a História inteira. |
+| `Get-Ficha` | Lê o `S<n>.md` e depois os `S<n>-<tema>.md`. |
+| `guards.json` → `run.planGroup` | `context` e `max`; `max: 1` volta ao plano por Task. |
+
+**Por quê:** no S9 do garden, o plano por Task relia o mesmo código a cada instância (~84 mil tokens, US$ 1,02 por plano), e as 104 Tasks do `S9-debitos.md` caíram no fallback sem teto porque o `Get-Ficha` não lia aquele arquivo: uma instância fez ~62 planos por US$ 20 e parou no limite de 5 horas. Juntar o que lê o mesmo código paga a leitura uma vez; o teto pelo contexto impede a instância que cresce sem fim. Simulado nas fichas do S9: 110 pedidos viram 57 grupos.
+
+**Quem passa a ser cobrado de forma diferente:** o Arquiteto do grupo escreve cada plano pela ficha da Task, com o seu `**Li além da ficha:**`: a leitura é comum, as decisões não. O Arquiteto da quebra aponta faixas e seções na ficha, não o arquivo inteiro sem necessidade, porque é por elas que o grupo se forma.
+
+**Conflitos:** a v3.53 (plano por Task com ficha) e a v3.67.11 (ficha antes do plano) seguem: o grupo de 1 é o pedido de antes, e a ficha que falta ainda vem antes. A v3.75 (plano filho) não muda: Task com **Base:** fica fora do grupo. As 24 migrações partidas em 5 Tasks pelo limite de 6 arquivos são da Entrega B (v3.77, **Série:**).
+
+**Como saberemos que funcionou (no próximo sprint do garden):** custo do Arquiteto por plano de US$ 1,02 para ≤ 0,60 em média; nenhuma instância de plano acima do teto de contexto nem parada pelo limite de 5 horas; o `**Li além da ficha:**` dos planos do grupo não cresce em relação ao plano sozinho.
+
+**Projeto antigo:** nada a fazer. Para voltar ao plano por Task: `guards.json` → `"run": { "planGroup": { "max": 1 } }`.
+
+**Evidência (R19):** `run-all-tests.ps1 -Suites check -Only 'v3\.76\.0|v3\.75\.0|v3\.53|v3\.67\.11|v3\.60\.0'` → 295 casos · 0 falharam · `-Full` → 1625 casos · 1 falharam (PAR-08 da paridade CDP, intermitente: de novo, 8 casos · 0 falharam) · C3 ok (R17 bloco v3.76 com 4275 bytes, 3 entradas vivas)
+
+**Pendente do stakeholder:** nada.
+
+---
+
 ## v3.75 — A Task dividida herda o plano: o run grava o plano filho pelos passos da Base e o Arquiteto só o ajusta (SM + Arquiteto) — 13/12/2026
 
 **Instrução:** (stakeholder, 13/12/2026) "aprovo D1 a D7 pela recomendação"; "comece a entrega B da divisão". Plano em `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega B (D-1 e D-2; minor pela D5).
@@ -139,65 +199,5 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 **Projeto antigo:** nada a fazer. A ficha antiga com **Base:** em texto livre volta uma vez ao Arquiteto para a forma nova, antes do plano; `run.splitPlanCopy: false` evita isso.
 
 **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.75\.0|v3\.53\.6 item 1|v3\.57\.7|v3\.53\.4' -Suites check` → 130 casos · 0 falharam · `-Full` → 1616 casos · 0 falharam · FIM exit=0 (C3 ok: R17 bloco v3.75 com 3725 bytes, 3 entradas vivas)
-
-**Pendente do stakeholder:** nada.
-
----
-
-## v3.74 — A régua decidida no plano: a função que já existia não vira nova, o arquivo perto do limite tem saída prevista e o plano leve também responde à régua (Arquiteto + Dev) — 13/12/2026
-
-**Instrução:** (stakeholder, 13/12/2026) depois da análise do Arquiteto no sprint 9 do garden: "sim, escreva o plano da régua no plano e da divisão"; "aprovo D1 a D7 pela recomendação"; "comece a entrega A da régua no plano". Plano em `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega A (R1 a R4; a R5 não entra, D2).
-**Classificação:** instrumento (`quality-lib.ps1` Q6; `quality-phases.ps1` `Get-QmTaskPrior`, `Get-QmFileFacts` e a ficha; `plan.ps1` regra 38) · regra (modelo `implementation-plan.md` regra 38 e 38c, variante leve; `agents/developer.md` item 13). Papéis movidos: 2 (Arquiteto: o modelo do plano e a régua no plano; Dev: a saída prevista sem GAP).
-
-| Onde | O que muda |
-|---|---|
-| `quality-lib.ps1` Q6 · `quality-phases.ps1` (R1, D1) | Nova é a função cujo nome não estava no arquivo antes da Task: a versão do pai do primeiro commit dela no arquivo, ou a do HEAD sem commit dela (`Get-QmTaskPrior`). A que já existia e teve a assinatura mudada segue o teto da régua e a exceção, sem passar do valor dela. A linha da Q6 diz a regra que valeu (`— nova, limite …` ou `— tocada, teto … · exceção até …`). Sem git, como antes. |
-| ficha · `Get-QmFileFacts` (R3, D2) | A seção "Medidas — régua de qualidade" ganha a coluna **Folga** e marca **perto** o arquivo com linhas ≥ `quality.headroomPct` do limite (padrão 80; `0` desliga). |
-| `plan.ps1` regra 38c (R3) | Arquivo de produção perto do limite que o plano toca pede "- headroom: `<arquivo>` — +<n> previstas; se passar: split: → `<novo>`" (o novo em **Arquivos tocados:**) ou "…; se passar: debt: DT-<nnn>". `+0 previstas` dispensa a saída. A previsão é do Arquiteto; o script não a confere. |
-| `plan.ps1` regra 38 na trilha leve (R2) | A 38a e a 38c valem também no plano leve, com as linhas da régua em qualquer parte dele (o leve não tem §2a). A 38b, a responsabilidade e os passos continuam só no pleno. |
-| `agents/developer.md` item 13 · `roles/developer/README.md` (R4, D3) | A saída prevista (`se passar:`) é passo condicional do plano: o dev mede depois do passo que faz o arquivo crescer e, se passou, a executa e registra no relatório, sem 🔺 GAP. O GAP fica para quando a saída não basta ou o plano não traz a linha. O `close.ps1` não muda. |
-| modelo `implementation-plan.md` · `standards/quality-measure.md` | A linha `headroom:` na §2a e na variante leve; a regra 38 descreve a 38c, a saída sem GAP e a trilha leve; o padrão de medida diz o que é função nova e a folga. |
-
-**Por quê:** no trecho do S9 do garden (08/12 a 13/12), o Arquiteto custou US$ 19,2 de 23,1 (83 %), e 6 dos 9 GAPs decididos por ele foram da régua (US$ 5,0, 26 % do Arquiteto). T-109a: a Task acrescentou um parâmetro a `criar`, a linha da assinatura passou a ser dela no `git blame`, a Q6 julgou `criar` como nova e a exceção DT-021 deixou de valer — 3 GAPs, US$ 1,92 e 162 min do dev. T-124: `lote-sementeira.service.ts` foi de 253 a 308 linhas; a regra 38 só olhava arquivo já acima, e o plano só sabia mandar ao GAP — US$ 0,67 e 36 min. T-141: plano leve, e a regra 38 não valia na trilha leve — US$ 2,00 e 51 min.
-
-**Quem passa a ser cobrado de forma diferente:** o Arquiteto escreve a previsão e a saída do arquivo perto do limite, e responde à régua também no plano leve. O dev executa a saída prevista em vez de abrir GAP. A régua só cobra como nova a função que a Task criou.
-
-**Conflitos:** a v3.73.0 (régua pelas linhas da Task) segue; muda só o que conta como função nova. A regra 9 do dev (GAP para o que o plano não cobre) ganha o caso escrito da saída prevista, como a margem da v3.54.
-
-**Como saberemos que funcionou (no próximo sprint do garden, por Task fechada):** GAPs ao Arquiteto pela régua (Q6, Q25, Q29) de 6/8 para ≤ 1/8; o tempo do dev em `verify` (mediana ~50 min) não sobe; os planos reprovados pela 38c sem saída são contados. Freio: GAPs do dev, todos os motivos (64/30 no S7–S9), não sobem.
-
-**Projeto antigo:** nada a fazer. O plano já aprovado não é reconferido; o próximo plano escrito, ou o emendado, responde à 38c e, no leve, à 38a. Sem `quality.headroomPct`, vale 80.
-
-**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.74\.0|v3\.69\.1|variante leve|Plano leve'` → 202 casos · 0 falharam · `-Full` → 1610 casos · 0 falharam · C3 ok (R17: bloco v3.74 com 4835 bytes, 3 entradas vivas)
-
-**Pendente do stakeholder:** nada. A R5 (funções acima do limite na ficha) não entra: depende de a medida por função ser barata, e a R1 cobre o caso medido (D2).
-
----
-
-## v3.73 — O bloqueio que volta depois da resposta do dono sobe, e a régua julga só as linhas da Task (SM + Arquiteto) — 12/12/2026
-
-**Instrução:** (stakeholder, 12/12/2026) leu o `plugin-report.md` da parada da T-130 (garden S9) e perguntou por que o sprint ainda parava se o controle já era central; "pense mais para resolvermos corretamente otimizando o código e não mais criando puxadinhos"; "sim, escreva o plano, ao término pode executá-lo até o final". Plano em `melhorias/plano-v3.73-bloqueio-e-diff.md` (partes A, B e C).
-**Classificação:** instrumento (`lib.ps1` registro do bloqueio e `Get-BlockDecision`; `run.ps1` `start` e `done`; `mark.ps1`; `impasse.ps1 raise`; `quality-lib.ps1` Q6 e `sources`; `quality-phases.ps1` `Get-QmTaskLines`; `verify.ps1` a medida da Task) · regra (`hooks/impasses.json` e `impasse-matrix.md` §1c, causa `repeated`). Papéis movidos: 2 (SM: a matriz, o `mark` e o run; Arquiteto: a saída "não é do time" no prompt do GAP e da reprovação repetida).
-
-| Onde | O que muda |
-|---|---|
-| `verify.ps1` · `quality-phases.ps1` | A medida da Task julga só os arquivos em que ela tem linha, pelo `git blame`: linha de commit cujo assunto começa pelo id da Task, linha ainda sem commit (salvo em arquivo alheio) e arquivo fora do git. A medida grava `owned` (quantas linhas da Task por arquivo); a medida de antes, sem o campo, não é reaproveitada. Sem git, segue como antes. |
-| `quality-lib.ps1` Q6 | Função por função: sem linha da Task, não reprova (o portão do sprint a mede); a nova vale pelo limite cheio; a antiga tocada vale pelo teto da régua e pela exceção com DT; se a régua não mediu funções (baseline sem `maxFnLoc`), ela vira **aviso** com a ordem de regravar a régua. O baseline novo grava `sources`. |
-| `lib.ps1` · `run.ps1 done` | Um registro só, `handoff/<ID>-bloqueio.json`: cada `done` que não fecha grava a assinatura do bloqueio (as linhas do close que reprovaram, sem data nem hash; no GAP, mais a causa), a árvore e para quem foi. Uma regra decide: a mesma assinatura que um dono recebeu **duas vezes** (no GAP, na mesma árvore) → a Task vai a 🔴 com `-Cause repeated` e a fila segue; a mesma na mesma árvore depois do dev ou do operator → Arquiteto (a D4); três idas seguidas ao dev com a mesma → Arquiteto; senão, quem a natureza manda. Saem o `handoff/<ID>-evidencia.json`, o `planSig` e o `fail`/`gap` do `handoff/<ID>.json`. |
-| `run.ps1 start` | O modelo do dev sai do mesmo registro: sonnet com duas falhas do código dele desde a última resposta de um dono e desde o último sonnet. A Task em 🔴 é recusada (exit 2): o executor devolve a linha 🔴 e a fila segue. |
-| `impasses.json` · matriz §1c · `mark.ps1` | Causa nova `repeated` (tipo `blocked`). O `mark` apaga o registro quando a Task sai de 🔴. O Arquiteto que conclui que a decisão não é do time tem a saída escrita no prompt: `mark.ps1 -To blocked -Cause outside`, sem emendar o plano. |
-| `impasse.ps1 raise` | A recusa durante o sprint run diz o comando que leva a decisão (`mark.ps1 … -Cause outside`) e que a fila segue. |
-
-**Por quê:** na T-130 a Q6 reprovou `carregar` (`dashboard.page.ts:167`, 57 linhas), que a Task nunca tocou: a medida usava os **Arquivos tocados** do plano, e a régua do S8 não tinha `maxFnLoc`, então toda função antiga contava como nova. O mesmo GAP voltou ao Arquiteto e ao dev em laço porque cada caminho tinha o seu contador: o `fail` zerava com a emenda do plano, o `gap` não levava a degrau, a D4 só valia na mesma árvore e o retrato do laço mudava a cada relatório novo. O caminho central (dono → 2 vezes → degrau 1 → formulário) já existia no portão, mas o run nunca mandava a Task para lá. A sessão, sem saber como subir a decisão, pausou.
-
-**Quem passa a ser cobrado de forma diferente:** o Arquiteto, quando a decisão não é do time, marca 🔴 `-Cause outside` em vez de emendar o plano de novo. O executor devolve a linha 🔴 quando o `start` recusa. A régua só cobra da Task o que ela escreveu.
-
-**Conflitos:** a R27 (escalonamento por falha do código) segue; muda a fronteira, que passa da emenda do plano para a resposta do dono. A D4 da v3.64.0 vira um caso da regra única.
-
-**Como saberemos que funcionou (no próximo sprint do garden):** nenhuma Task reprovada na Q6 por função sem linha dela; nenhum par dono → dev → dono com o mesmo bloqueio mais de duas vezes por Task; nenhuma pausa da sessão por bloqueio repetido. A Task que sobe aparece em 🔴 `repeated` e chega ao degrau 1 pelo portão.
-
-**Projeto antigo:** a Task parada numa versão anterior é reaberta uma vez pelo `next` (v3.68.2); a T-130 do garden volta e a Q6 deixa de reprovar `carregar`. A régua sem `sources` é regravada no próximo portão (`quality.ps1 -Baseline`). O `handoff/<ID>-evidencia.json` antigo é ignorado.
-
-**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.73\.0|M1|item 14|item 9: run start'` → 0 falharam · `-Full` → 1580 casos · 1 falhou (intermitente: v3.65.10 A, sozinho 41/0) · C3 ok, 3 entradas vivas
 
 **Pendente do stakeholder:** nada.

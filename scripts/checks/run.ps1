@@ -759,17 +759,27 @@ function Get-OversizedPlan($T) {
 }
 # Divisão da Task por uma instância curta do Arquiteto (v3.53.2: ficha com Arquivos previstos acima do teto; v3.53.6, item 1:
 # plano acima de 30 KB — os blocos do plano grande são a base da divisão, para o trabalho não se perder). $F = ficha ou $null.
+# v3.76.0: o arquivo da quebra onde a ficha está (S<n>.md ou S<n>-<parte>.md, Get-BreakdownFiles); sem ficha, o S<n>.md.
+function Get-FichaRel($F) { if ($F -and $F.Path) { return ".team-project/architect/breakdown/$(Split-Path ([string]$F.Path) -Leaf)" }; return ".team-project/architect/breakdown/S$n.md" }
 function Write-SplitAction($t, [string]$Story, $F, $Big) {
-    $bdRel = ".team-project/architect/breakdown/S$n.md"
+    $bdRel = Get-FichaRel $F
     # IDs novos: sufixo de uma letra (TaskIdRe), livres no quadro; a Task dividida não empresta o seu.
     $base = $t.Id -replace '[a-z]$', ''; $taken = @($tasks | ForEach-Object { $_.Id }) + $t.Id
     $newIds = @([char[]]'abcdefghijklmnopqrstuvwxyz' | ForEach-Object { "$base$_" } | Where-Object { $taken -notcontains $_ } | Select-Object -First 2)
     $mx = $script:FichaMaxFiles
     if (-not $Big) {
-        Out "PRÓXIMA AÇÃO: dividir a $($t.Id) antes do plano — a ficha prevê $($F.Planned) arquivos (máximo $mx) (Arquiteto, instância curta)"
+        # v3.77.0: o teto conta receitas — a série válida conta 1; a série acima de quality.seriesMax também divide.
+        $units = Get-FichaUnits $F; $vs = @(Get-FichaValidSeries $F); $sx = Get-SeriesMax $Root
+        $bigS = @($vs | Where-Object { $_.N -gt $sx }); $noCrit = @(@($F.Series) | Where-Object { $_ -and -not $_.Criterion })
+        $why = if ($bigS.Count) { "a série '$($bigS[0].Recipe)' tem $($bigS[0].N) arquivos (máximo $sx por série, quality.seriesMax)" }
+               elseif ($vs.Count) { "a ficha prevê $($F.Planned) arquivos, $units contando cada série como 1 (máximo $mx)" }
+               else { "a ficha prevê $($F.Planned) arquivos (máximo $mx)" }
+        $how = if ($bigS.Count) { "Divida a série em duas Tasks, cada uma com a sua **Série:** até $sx arquivos, ou faça dela um **Comandos implicados:** (o script que aplica a receita, rodado uma vez) e deixe na Task a conferência. " } else { '' }
+        $nc = if ($noCrit.Count) { ' A **Série:** sem o critério (critério: `<comando>`) não conta como série (conta arquivo por arquivo): se a mudança é a mesma receita em todos, acrescente o critério que um comando confere, em vez de dividir.' } else { '' }
+        Out "PRÓXIMA AÇÃO: dividir a $($t.Id) antes do plano — $why (Arquiteto, instância curta)"
         Say "$(Get-RunLabel $t.Id) é grande demais para uma entrega só; o arquiteto vai dividi-la em partes menores, sem mudar o que foi combinado."
         Out "  $(Get-AgentLine 'architect')"
-        Out "  prompt: `"A ficha da $($t.Id) em $bdRel prevê $($F.Planned) arquivos; o máximo por Task é $mx. Divida-a em $($newIds -join ', ') (e a letra seguinte, se precisar de mais) no próprio $bdRel, dentro da História ${Story}: uma linha da tabela e uma ficha por Task nova, cada ficha com **Arquivos previstos:** até $mx, a dependência entre elas na coluna Depende de, e retire a ficha da $($t.Id). O escopo da História não muda (R2). Não escreva plano. Volte em até 8 linhas: as Tasks novas, o título, a estimativa de cada uma (somando a da $($t.Id)) e a dependência.`""
+        Out ("  prompt: `"A ficha da $($t.Id) em ${bdRel}: ${why}.$nc $how" + "Divida-a em $($newIds -join ', ') (e a letra seguinte, se precisar de mais) no próprio $bdRel, dentro da História ${Story}: uma linha da tabela e uma ficha por Task nova, cada ficha com **Arquivos previstos:** até $mx (a **Série:** com critério conta 1), a dependência entre elas na coluna Depende de, e retire a ficha da $($t.Id). O escopo da História não muda (R2). Não escreva plano. Volte em até 8 linhas: as Tasks novas, o título, a estimativa de cada uma (somando a da $($t.Id)) e a dependência.`"")
         Out "  depois: a sessão troca a linha da $($t.Id) no Sprint Backlog pelas Tasks novas, transcritas do breakdown (mesma História), e roda run.ps1 next"
         return
     }
@@ -780,6 +790,45 @@ function Write-SplitAction($t, [string]$Story, $F, $Big) {
     Out "  $(Get-AgentLine 'architect')"
     Out "  prompt: `"O plano da $($t.Id) (``$($Big.Rel)``, $($Big.Kb) KB) passou do teto de $($script:PlanMaxKb) KB e reprovou no plan.ps1 (regra 22): a Task é grande demais para uma construção. Divida-a em $($newIds -join ', ') (e a letra seguinte, se precisar de mais) usando os blocos — ou grupos de passos — desse plano como base: cada Task nova herda blocos inteiros, com os arquivos e os testes deles, e o que já está decidido no plano não se decide de novo. Do plano, leia o cabeçalho e os títulos dos blocos e passos (Grep '^#{2,4} '); não o reescreva nem o corte. $where O escopo da História não muda (R2). Não escreva plano: $(if ($F -and (Get-RunSetting $Root 'splitPlanCopy') -ne $false) { 'o run.ps1 next grava o plano de cada Task nova a partir deste, pelos passos da **Base:**, e outro Arquiteto só o ajusta' } else { 'cada Task nova ganha o seu no run.ps1 next' }). Volte em até 8 linhas: as Tasks novas, o título, a estimativa de cada uma e a dependência.`""
     Out "  depois: a sessão troca a linha da $($t.Id) no Sprint Backlog pelas Tasks novas$(if ($F) { ', transcritas do breakdown' }) (mesma História, coluna Plano sem link; quem dependia da $($t.Id) passa a depender da última Task nova — o next já lê a $($t.Id) ausente como todas as Tasks novas) e roda run.ps1 next; o plano grande fica no disco como base (não o apague)$(if ($plx -and @($plx.Tasks).Count -and (Test-ExternalTask $plx $t.Id)) { " · plano externo com a lista do piloto: as Tasks novas entram em guards.json → run.tasks (stakeholder)" })"
+}
+
+# v3.76.0 (melhorias/plano-lote-de-planos.md, Entrega A): os planos de um grupo de Tasks cujas fichas leem o mesmo código,
+# numa instância do Arquiteto (regra 25). O recorte do grupo traz a ficha de cada Task (o contrato do plano dela), os trechos
+# que as fichas apontam — copiados uma vez para todas —, os digests e o guia uma vez. $Members: @{ T; F } na ordem de escrita.
+function Write-PlanGroupAction($Members, $Grp, [string]$Story, $Limits, [string[]]$Rest) {
+    $Members = @($Members); $seed = $Members[0]
+    $dir = Join-Path $S 'handoff'; New-Item -ItemType Directory -Force $dir | Out-Null
+    $ids = @($Members | ForEach-Object { $_.T.Id })
+    $files = @($Members | ForEach-Object { Get-FichaRel $_.F } | Select-Object -Unique); $fl = @($files | ForEach-Object { '`' + $_ + '`' }) -join ', '
+    $card = "# Grupo de planos — $($ids -join ', ') (v3.76.0)`n`n> Gerado pelo ``run.ps1 next`` para o Arquiteto do grupo, a partir de $fl. A fonte é o breakdown: não edite aqui.`n> As fichas abaixo leem o mesmo código; os trechos vêm uma vez, no fim. Contexto estimado do grupo: ~$([Math]::Round($Grp.Tokens / 1000)) mil tokens (teto $([Math]::Round($Limits.Context / 1000)) mil).`n"
+    if (@($Grp.Common).Count) { $card += "> Leitura comum: " + (@($Grp.Common | ForEach-Object { '`' + $_ + '`' }) -join ' · ') + "`n" }
+    $commons = @($Members | ForEach-Object { [string]$_.F.Common } | Where-Object { $_ } | Select-Object -Unique)
+    if ($commons.Count) { $card += "`n" + ($commons -join "`n`n") + "`n" }
+    $pit = @()
+    foreach ($m in $Members) {
+        $deps = @($m.T.Deps | ForEach-Object { $d = $_; $dt = @($tasks | Where-Object { $_.Id -eq $d }) | Select-Object -First 1; if ($dt -and (Get-PlanFull $dt $S)) { ".team-project/sprints/$n/$($dt.Plan)" } })
+        $card += "`n---`n`n## $($m.T.Id) — $($m.T.Title)`n`n" + ([string]$m.F.Body -replace '(?m)^###\s+Ficha', '### Ficha') + "`n"
+        foreach ($dp in $deps) { $card += "`n### Plano da dependência — resumo de ``$dp```n`n" + (Get-PlanSummary (Join-Path $Root $dp)) + "`n" }
+        $qm = ''; try { $qm = Get-QmFichaDigest $Root $m.F } catch { $qm = "`n## Medidas — régua de qualidade (v3.69.1)`n`n(não medidas: $($_.Exception.Message))`n" }
+        $card += ($qm -replace '(?m)^## ', '### ')
+        $pd = Get-StackPitfallDigest $Root $n $m.T.Id; if ($pd -and $pit -notcontains $pd) { $pit += $pd }
+    }
+    # os trechos de todas as fichas, cada faixa uma vez (Get-FichaExcerpts junta as sobrepostas), com teto proporcional
+    $all = [pscustomobject]@{ CodeRefs = @($Members | ForEach-Object { @($_.F.CodeRefs) }); SourceRefs = @($Members | ForEach-Object { @($_.F.SourceRefs) }) }
+    $capWas = $script:FichaExcerptMaxKb; $script:FichaExcerptMaxKb = $capWas * [Math]::Min(3, $Members.Count)
+    try { $exc = Get-FichaExcerpts $Root $all (Get-FichaBase $S $seed.T.Id) } finally { $script:FichaExcerptMaxKb = $capWas }
+    $guide = Get-PlanGuide
+    $card += "`n---`n" + (Get-DecisionsDigest $Root $n) + (Get-KnowledgeDigest $Root) + ($pit -join '') + $exc + $guide
+    $cardRel = ".team-project/sprints/$n/handoff/$($seed.T.Id)-grupo.md"
+    [System.IO.File]::WriteAllText((Join-Path $Root $cardRel), $card, $utf8)
+    $lab = if (Test-NoStoryGroup $Story) { 'itens sem História' } else { "História $Story" }
+    Out "PRÓXIMA AÇÃO: preparo da construção — planos de $($ids -join ', ') ($lab) num grupo do Arquiteto: as fichas leem o mesmo código (regra 25; contexto estimado ~$([Math]::Round($Grp.Tokens / 1000)) mil de $([Math]::Round($Limits.Context / 1000)) mil)"
+    Say "Planejando $($ids.Count) tarefas parecidas de uma vez: o arquiteto está escrevendo o passo a passo da construção de cada uma."
+    Out "  $(Get-AgentLine 'architect')"
+    $list = @($Members | ForEach-Object { "$($_.T.Id) — $($_.T.Title)" }) -join '; '
+    $open = if ($guide) { "Abra o grupo $cardRel e o .team-project/architect/context.md, os dois na mesma chamada: o grupo traz a ficha de cada Task (o contrato do plano dela), os trechos do código e das fontes que as fichas apontam, copiados uma vez para todas, com o número das linhas, e o guia de escrita do plano. Escreva a partir dele, sem abrir o template inteiro nem reler os arquivos copiados" } else { "Abra o grupo $cardRel, o template `${CLAUDE_PLUGIN_ROOT}/roles/architect/templates/implementation-plan.md e o .team-project/architect/context.md: o grupo traz a ficha de cada Task e os trechos que elas apontam" }
+    Out "  prompt: `"Escreva os Planos de Implementação de $list, um arquivo por Task em .team-project/sprints/$n/plan/<T-ID>-<slug>.md, no template enxuto, nesta ordem (a dependência vem antes). $open. O que é só de uma Task, abra quando chegar nela, numa chamada só, e registre na linha **Li além da ficha:** do plano dela. Cada plano segue a sua ficha: a leitura é comum, as decisões não — não copie passo de um plano para outro sem que a ficha peça, e use os nomes comuns de cada ficha literalmente. O plano fica como sair: não o corte por tamanho (regra 22) — acima de $($script:PlanMaxKb) KB o plan.ps1 reprova e a Task se divide; volte dizendo 'tamanho' para ela, sem corrigir. Não abra o plan.ps1 nem plano de outro sprint: rode plan.ps1 em cada plano e corrija pelo que ele imprime. A sessão atualiza a coluna Plano do quadro. Volte em até 15 linhas, uma por Task.`""
+    Out "  depois: plan.ps1 -Plan <caminho> de cada plano (exit 1 volta à mesma instância se ela respondeu há menos de 5 min; senão instância nova) e run.ps1 next — se o grupo parar no meio (cota, erro), o next agrupa de novo as Tasks que ficaram sem plano$(if (@($Rest).Count) { "; faltam $(@($Rest) -join ', ')" })"
 }
 
 # v3.53.6 (sprint 5 do garden, item 2): os passos do plano que faltam, do ponto de retomada ("Parei no passo <n>") em diante —
@@ -2374,7 +2423,7 @@ try {
         $extF = @($withF | Where-Object { Test-ExternalTask $planner $_.T.Id })
         if ($extF.Count) {
             # v3.60.0: faixa fora do arquivo também volta à correção antes do pacote, como no Arquiteto interno.
-            $xbad = @($extF | Where-Object { ($null -ne $_.F.Planned -and $_.F.Planned -gt $script:FichaMaxFiles) -or @(Get-FichaMissing $Root $_.F).Count -or @(Get-FichaBadRanges $Root $_.F (Get-FichaBase $S $_.T.Id)).Count }) | Select-Object -First 1
+            $xbad = @($extF | Where-Object { (Test-FichaTooBig $Root $_.F) -or @(Get-FichaMissing $Root $_.F).Count -or @(Get-FichaBadRanges $Root $_.F (Get-FichaBase $S $_.T.Id)).Count }) | Select-Object -First 1
             if ($xbad) { $withF = @($xbad) }
             else {
                 $xpack = Update-StoryPack $h.Name @($extF | ForEach-Object { $_.T })
@@ -2392,8 +2441,8 @@ try {
             # v3.53.2 (plugin-report prévio do sprint 5 do garden): o que a ficha já mostra se confere ANTES do Opus — Task
             # grande se divide (o custo do plano cresce mais rápido que ela) e caminho que não existe se corrige numa instância
             # curta (no garden, só o plan.ps1 o via, com o plano já escrito e a conversa em ~280 mil tokens).
-            $bdRel = ".team-project/architect/breakdown/S$n.md"
-            if ($null -ne $pick.F.Planned -and $pick.F.Planned -gt $script:FichaMaxFiles) { Write-SplitAction $t $h.Name $pick.F $null; exit 0 }
+            $bdRel = Get-FichaRel $pick.F
+            if (Test-FichaTooBig $Root $pick.F) { Write-SplitAction $t $h.Name $pick.F $null; exit 0 }
             $miss = Get-FichaMissing $Root $pick.F
             # v3.60.0: faixa de linhas que passa do fim do arquivo também se corrige antes — o trecho copiado sairia vazio.
             $fBase = Get-FichaBase $S $t.Id
@@ -2435,6 +2484,29 @@ try {
                     [System.IO.File]::WriteAllText((Join-Path $S "plan/$cName"), $child.Text, $utf8)
                     $childRel = ".team-project/sprints/$n/plan/$cName"
                     Out "  plano filho: $childRel gravado de $($bref.Plan) ($($bref.Kind) $($bref.Nums -join ', ')) — o Arquiteto ajusta (v3.75.0)"
+                }
+            }
+            # v3.76.0 (plano-lote-de-planos.md, Entrega A): a semente passou nas conferências da ficha e não é plano filho — o
+            # next junta a ela as fichas que leem o mesmo código (Get-PlanGroup), enquanto o contexto estimado couber. Ficam fora
+            # do grupo, como antes, a Task a dividir, a com **Base:** e a com ficha a corrigir (quando for a semente, é corrigida
+            # aqui em cima). Grupo de 1 segue abaixo, igual a antes; guards.json → run.planGroup.max: 1 desliga.
+            $pgLim = Get-PlanGroupLimits $Root
+            if (-not $childRel -and $pgLim.Max -gt 1 -and $withF.Count -gt 1) {
+                $pgC = @($withF | Where-Object { $_.T.Id -eq $t.Id -or (-not (Test-FichaTooBig $Root $_.F) -and -not (Get-FichaBaseRef $_.F.Body) -and -not @(Get-FichaMissing $Root $_.F).Count) })
+                $pgPend = @{}
+                foreach ($c in $pgC) { $pgPend[$c.T.Id] = @($c.T.Deps | Where-Object { $d = $_; $dt = @($tasks | Where-Object { $_.Id -eq $d }) | Select-Object -First 1; $dt -and $dt.Mark -ne $E.Done -and -not (Get-PlanFull $dt $S) }) }
+                $pg = $null
+                for ($pgTry = 0; $pgTry -lt 5; $pgTry++) {
+                    $pg = Get-PlanGroup $Root $pgC $t.Id $pgPend $pgLim
+                    # faixa fora do arquivo: a Task sai do grupo e é corrigida quando for a semente
+                    $pgBad = @($pg.Members | Where-Object { $_ -ne $t.Id } | Where-Object { $id = $_; $mf = @($pgC | Where-Object { $_.T.Id -eq $id })[0].F; @(Get-FichaBadRanges $Root $mf (Get-FichaBase $S $id)).Count })
+                    if (-not $pgBad.Count) { break }
+                    $pgC = @($pgC | Where-Object { $pgBad -notcontains $_.T.Id })
+                }
+                if ($pg -and @($pg.Members).Count -ge 2) {
+                    $pgM = @($pg.Members | ForEach-Object { $id = $_; @($pgC | Where-Object { $_.T.Id -eq $id })[0] })
+                    Write-PlanGroupAction $pgM $pg $h.Name $pgLim @($noPlan | Where-Object { $pg.Members -notcontains $_.Id } | ForEach-Object { $_.Id })
+                    exit 0
                 }
             }
             $dir = Join-Path $S 'handoff'; New-Item -ItemType Directory -Force $dir | Out-Null
@@ -2481,7 +2553,9 @@ try {
             $fSt = Join-Path $S "handoff/prep-ficha-$fKey.json"
             $fSig = "$($h.Name)|$(@($fIds | Sort-Object) -join ',')"
             $fN = 1
-            if (Test-Path -LiteralPath $fSt) { try { $fo = Read-Text $fSt | ConvertFrom-Json; if ([string]$fo.sig -eq $fSig) { $fN = [int]$fo.count + 1 } } catch { } }
+            if (Test-Path -LiteralPath $fSt) { try { $fo = Read-Text $fSt | ConvertFrom-Json; if ([string]$fo.sig -eq $fSig) { $fN = [int]$fo.count + 1 } elseif ([int]$fo.count -ge 2) {
+                # v3.76.0: o grupo anterior desta mesma lista já planejou parte dela — o resto segue em grupo, sem pedir as fichas de novo
+                $was = @(([string]$fo.sig -split '\|', 2)[-1] -split ','); if (-not @($fIds | Where-Object { $was -notcontains $_ }).Count) { $fN = 2; $fSig = [string]$fo.sig } } } catch { } }
             if ($fN -le 2) {
                 $null = New-Item -ItemType Directory -Force -Path (Split-Path $fSt)
                 [System.IO.File]::WriteAllText($fSt, ([ordered]@{ sig = $fSig; count = $fN; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') } | ConvertTo-Json -Compress), $utf8)
@@ -2496,12 +2570,16 @@ try {
                 Out "  depois: run.ps1 next — com as fichas, um Arquiteto por Task (regra 25)"
                 exit 0
             }
-            if ($fN -eq 2) { Add-RunLog $S $n $h.Name "preparo sem ficha: o Arquiteto voltou sem escrever as fichas de $($fIds -join ', ') → planos $fGrp numa instância (regra 25)" 'o pedido das fichas pela 2ª vez não muda a volta; o plano por História é o caminho de antes da v3.53' $bdRel }
-            Out "PRÓXIMA AÇÃO: preparo da construção — planos $fGrp numa instância do Arquiteto (regra 25)"
+            if ($fN -eq 2) { Add-RunLog $S $n $h.Name "preparo sem ficha: o Arquiteto voltou sem escrever as fichas de $($fIds -join ', ') → planos $fGrp em grupos do Arquiteto (regra 25)" 'o pedido das fichas pela 2ª vez não muda a volta; o plano por História é o caminho de antes da v3.53' $bdRel }
+            # v3.76.0 (garden S9: 104 Tasks numa instância, cortada pelo limite de 5 h): sem ficha, o grupo tem o teto da mesma
+            # conta de contexto, com a leitura média de uma ficha por Task; o next seguinte pede o grupo do resto.
+            $ncAll = @($noPlan); $noPlan = @($ncAll | Select-Object -First (Get-PlanGroupNoFichaSize (Get-PlanGroupLimits $Root)))
+            $ncRest = @($ncAll | Select-Object -Skip $noPlan.Count | ForEach-Object { $_.Id })
+            Out "PRÓXIMA AÇÃO: preparo da construção — planos $fGrp numa instância do Arquiteto (regra 25)$(if ($ncRest.Count) { ": $($noPlan.Count) de $($ncAll.Count), pelo teto do grupo" })"
             Say "Planejando $(Get-RunStory $h.Name): o arquiteto está escrevendo o passo a passo da construção."
             Out "  $(Get-AgentLine 'architect')"
             Out "  prompt: `"Escreva os Planos de Implementação de $(($noPlan | ForEach-Object { $_.Id }) -join ', ') (História $($h.Name)) em .team-project/sprints/$n/plan/<T-ID>-<slug>.md, no template enxuto (regras 22 a 25: cite em vez de copiar, sem cortar por tamanho, **Cenários:** com os da Task, **Risco:**, **Layout novo:**). Leia o SDD, os standards citados e o código uma vez para todas. Rode plan.ps1 em cada plano e corrija até passar — menos o 'tamanho' (acima de $($script:PlanMaxKb) KB): esse plano fica como está e a Task se divide no run.ps1 next; atualize a coluna Plano do quadro pela sessão. Volte em até 15 linhas.`""
-            Out "  depois: para cada plano, plan.ps1 -Plan <caminho> (exit 1 volta à mesma instância se ela respondeu há menos de 5 min; senão instância nova) e run.ps1 next"
+            Out "  depois: para cada plano, plan.ps1 -Plan <caminho> (exit 1 volta à mesma instância se ela respondeu há menos de 5 min; senão instância nova) e run.ps1 next$(if ($ncRest.Count) { " — o next pede o grupo seguinte: faltam $($ncRest -join ', ')" })"
             exit 0
         }
         # v3.53.4: só falta o retorno do plano externo — a Task em construção segue; sem ela, o run espera o stakeholder.
