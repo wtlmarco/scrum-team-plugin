@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.72`](process-changelog-archive.md) | O padrão de API: a borda HTTP tem régua própria, o erro tem um formato só e o plano declara o contrato que a Task muda (Arquiteto + QA) — 11/12/2026 |
 | [`v3.71`](process-changelog-archive.md) | O modelo pelo trabalho: o dev sobe a sonnet só pela falha do código dele, e o executor de Task roda em haiku (SM) — 11/12/2026 |
 | [`v3.70`](process-changelog-archive.md) | O portão por regras, não por casos: uma porta só ao stakeholder, o técnico fica com o time e o desconhecido também (SM + Arquiteto) — 06/12/2026 |
 | [`v3.69`](process-changelog-archive.md) | A régua de qualidade: o sistema cresce dentro do padrão em qualquer tecnologia — uma medida comum, comparada com o estado aceito do projeto (SM + Arquiteto + Dev + QA) — 05/12/2026 |
@@ -113,6 +114,36 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 ---
 
+## v3.75 — A Task dividida herda o plano: o run grava o plano filho pelos passos da Base e o Arquiteto só o ajusta (SM + Arquiteto) — 13/12/2026
+
+**Instrução:** (stakeholder, 13/12/2026) "aprovo D1 a D7 pela recomendação"; "comece a entrega B da divisão". Plano em `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega B (D-1 e D-2; minor pela D5).
+**Classificação:** instrumento (`lib.ps1` `Get-FichaBaseRef` e `New-ChildPlan`; `run.ps1 next` e `Write-SplitAction`; `plan.ps1` regra 40) · regra (modelo `implementation-plan.md` regra 40; `external-plan.md` linha `[marcas]`; `agents/architect.md`; `sprint-run.md` §Plano acima de 30 KB). Papéis movidos: 2 (SM: o passo da divisão no run; Arquiteto: o plano filho se ajusta, não se escreve).
+
+| Onde | O que muda |
+|---|---|
+| `Write-SplitAction` (D-1) | O prompt da divisão pede em cada ficha nova `**Base:** \`<plano pai>\` — passos 1, 2, 3, 5` (ou `blocos 1-2`): números e faixas da §4 que ela herda, na forma que o script lê. |
+| `run.ps1 next` · `Get-FichaBaseRef` (D-1) | Lê a **Base:** da ficha antes do plano. Forma que não se lê, plano pai que não existe ou passo que a §4 do pai não tem → o Arquiteto, numa instância curta, corrige a linha da ficha antes do plano. |
+| `run.ps1 next` · `New-ChildPlan` (D-2) | Grava `plan/<ID>-<slug>.md` a partir do pai: título da Task nova, as seções do pai inteiras e, na §4, só os passos (ou blocos) da **Base:**, renumerados, cada um com "(passo N do plano pai)". Marcas `<<ajustar` no cabeçalho, na §1, na §2a, nas Premissas e na §6. O filho já gravado não se regrava. O neto sai do filho pela mesma lógica. |
+| prompt do plano filho (D-2) | "Ajuste o Plano de Implementação … em `<caminho>`": em cada marca, tire o que é só da outra Task e apague a marca; não reescreva o que segue valendo; rode `plan.ps1`. |
+| `plan.ps1` regra 40 | Plano com `<<ajustar` ou `<<preencher` reprova (linha `marcas`) e lista as linhas. |
+| `guards.json` → `run.splitPlanCopy` | `false` volta ao plano escrito do zero, com o pai como referência (o de antes). Padrão: ligado. |
+
+**Por quê:** no S9 do garden, o plano de cada Task nascida da divisão custou em média US$ 0,96 ao Arquiteto, que relia o plano pai e reescrevia decisões já tomadas; a divisão só muda o recorte. Copiar o trecho é trabalho de script, e o Arquiteto fica só com o julgamento do que é da outra Task.
+
+**Quem passa a ser cobrado de forma diferente:** o Arquiteto que divide escreve a **Base:** na forma que o script lê. O Arquiteto da Task nova ajusta o plano filho em vez de escrever um plano novo, e não o devolve com marca.
+
+**Conflitos:** a precedência do plano acima de 30 KB (v3.65) segue: só a divisão antes da construção gera filho; o plano emendado depois da construção continua sendo substituído no lugar. O pacote externo (v3.53.4) não muda: a Task do piloto segue pelo pacote, com o pai em `files/`.
+
+**Como saberemos que funcionou (no próximo sprint do garden, por Task nascida da divisão):** custo do Arquiteto no plano filho de US$ 0,96 para ≤ 0,40 em média; os GAPs de design dessas Tasks não sobem; os planos reprovados pela regra 40 são contados (marca esquecida).
+
+**Projeto antigo:** nada a fazer. A ficha antiga com **Base:** em texto livre volta uma vez ao Arquiteto para a forma nova, antes do plano; `run.splitPlanCopy: false` evita isso.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.75\.0|v3\.53\.6 item 1|v3\.57\.7|v3\.53\.4' -Suites check` → 130 casos · 0 falharam · `-Full` → 1616 casos · 0 falharam · FIM exit=0 (C3 ok: R17 bloco v3.75 com 3725 bytes, 3 entradas vivas)
+
+**Pendente do stakeholder:** nada.
+
+---
+
 ## v3.74 — A régua decidida no plano: a função que já existia não vira nova, o arquivo perto do limite tem saída prevista e o plano leve também responde à régua (Arquiteto + Dev) — 13/12/2026
 
 **Instrução:** (stakeholder, 13/12/2026) depois da análise do Arquiteto no sprint 9 do garden: "sim, escreva o plano da régua no plano e da divisão"; "aprovo D1 a D7 pela recomendação"; "comece a entrega A da régua no plano". Plano em `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega A (R1 a R4; a R5 não entra, D2).
@@ -170,32 +201,3 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.73\.0|M1|item 14|item 9: run start'` → 0 falharam · `-Full` → 1580 casos · 1 falhou (intermitente: v3.65.10 A, sozinho 41/0) · C3 ok, 3 entradas vivas
 
 **Pendente do stakeholder:** nada.
-
----
-
-## v3.72 — O padrão de API: a borda HTTP tem régua própria, o erro tem um formato só e o plano declara o contrato que a Task muda (Arquiteto + QA) — 11/12/2026
-
-**Instrução:** (stakeholder, 11/12/2026) "pode revalidar o plano-api-design com as boas praticas de qualidade" e "pode iniciar a v3.72.0". Plano em `melhorias/plano-api-design.md` (três etapas; esta é a etapa 1), com as decisões P1 a P5 da §9 e os achados R1 a R10 da revalidação (§11).
-**Classificação:** normativo (`standards/implementation-api-design.md` novo, API-1 a API-12; `implementation-principles.md` §2.3, §6 V23, §7 linhas 30 a 33 e §8; `implementation-appsec-web-api.md` §7, §11 e §13; `stacks/dotnet/guide.md` §11) · modelo (`deliverables/sdd/05-api-model.md`; `implementation-plan.md`, `fix-plan.md`, `external-plan.md` e `technical-delta.md` do Arquiteto; `verdict.md` do QA) · instrumento (`plan.ps1` regra 10 e regra 39) · competência (`roles/quality-assurance/skills.md` §10). Papéis movidos: 2 (Arquiteto e QA).
-
-| Onde | O que muda |
-|---|---|
-| `implementation-api-design.md` | Doze regras da borda HTTP: rotas, versionamento, verbos, idempotência, sucesso, erro em Problem Details (RFC 9457) com a tabela canônica de status (400 entrada, 422 regra de negócio, 409 duplicata ou conflito, 412 versão desatualizada), coleções, JSON, cache, controller fino, log e documentação. Cada regra diz como se verifica. |
-| `implementation-principles.md` | Caso 5 do teste de arquitetura (a borda não referencia adaptador fora da composição), V23 na Ficha (gerador da OpenAPI e teste do `no-store`), Q30 a Q33 no Quadro. Q30 e Q31 ficam na frente 2 do QA até a medida existir (v3.72.2); Q32 e Q33 bloqueiam o merge. |
-| appsec · .NET §11 · `05` | O corpo de erro e a escolha entre 400, 409 e 422 saem desses textos e passam a remeter à API-6, e a contradição do .NET §11.2 (409 para regra de negócio) some. O `05` ganha as Convenções (paginação, cursor, dinheiro, OpenAPI), o catálogo de `type` e o campo "Idempotência · cache · concorrência" por área. |
-| `implementation-plan.md` · `plan.ps1` regra 39 | O "Mapeamento de erro" vira o bloco **Contrato HTTP** (rota, verbo, sucesso, erros, cache e idempotência, com as `API-<n>`). Plano com passo **Anel:** borda e sem o bloco reprova, `API-<n>` inexistente reprova e `n/a` sem motivo reprova. A regra 10 aceita `API-<n>` como citação de standard. A Correção e o plano externo levam o mesmo bloco. |
-| `technical-delta.md` · QA `skills.md` §10 · `verdict.md` | "Compatível?" segue a API-2 (incompatível pede `/v2/`). A borda HTTP tem duas réguas na frente 2 (desenho e appsec), e o objeto 2 do veredito traz uma linha por `API-<n>` exigida. |
-
-**Por quê:** o normativo só tinha a segurança da borda. O desenho do contrato ficava com o projeto, e cada Task decidia de novo. O próprio plugin se contradizia: o `05` e o appsec pediam um corpo de erro próprio, e o .NET §11.2 mandava 409 para regra de negócio. O plano do Arquiteto só mapeava erros, e o QA não tinha seção para citar quando a Task tocava a borda (objeto 2).
-
-**Quem passa a ser cobrado de forma diferente:** o Arquiteto escreve o Contrato HTTP em todo plano com passo na borda, e o `plan.ps1` confere. O QA confere esse contrato contra a resposta real.
-
-**Conflitos:** a regra 10 do plano exigia `§<n>` na citação de standard. Agora aceita também `API-<n>`. O formato de erro já publicado num projeto continua, por ADR, naquela versão (P1).
-
-**Como saberemos que funcionou (no próximo sprint com borda HTTP):** todo plano com passo na borda tem o Contrato HTTP, com `API-<n>` (regra 39). Nenhum veredito do QA reprova por status trocado (409 × 422) sem que o plano tenha citado a API-6.
-
-**Projeto antigo:** o sprint aprovado antes de 11/12/2026 tem a regra 39 como n-a. O plano antigo com "Mapeamento de erro" continua legível. A nova regra vale para o plano escrito a partir de hoje.
-
-**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.72\.0|v3\.69\.1|plan\.ps1' -Suites check` → 193 casos · 0 falharam · `-Full` → 1569 casos · 0 falharam · FIM exit=0 (C3 ok: R17 bloco v3.72 com 4390 bytes, 3 entradas vivas).
-
-**Pendente do stakeholder:** nada. As etapas 2 (perfis de stack, v3.72.1) e 3 (conferência mecânica Q30 e Q31, v3.72.2) são `PATCH` sem entrada nova.

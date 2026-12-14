@@ -254,6 +254,8 @@ Salvo em `.team-project/sprints/<n>/plan/<T-ID>-<slug>.md` (sem sprint corrente,
 
 39. ✓ **Task que toca a borda HTTP declara o contrato** (v3.72; [`standards/implementation-api-design.md`](../../../standards/implementation-api-design.md)). Plano com um `### Passo` de **Anel:** `borda` traz o bloco **Contrato HTTP** da §5: uma linha por operação criada ou mudada, com rota, verbo, status de sucesso e de erro, cache e idempotência e as `API-<n>` que a governam. Borda que não é HTTP (tela, componente, comando de terminal) escreve `**Contrato HTTP:** n/a — <motivo>`. O `plan.ps1` (linha `http`) reprova o plano com passo na borda sem o bloco, o bloco sem nenhuma `API-<n>`, e `API-<n>` que o standard não tem.
 
+40. ✓ **Plano gerado de outro não guarda marca** (v3.75.0). Na divisão com ficha, o `run.ps1 next` grava o plano da Task nova copiando do plano pai os passos (ou blocos) da linha `**Base:** \`<plano pai>\` — passos 1, 2, 3, 5` da ficha, renumerados, cada um com a linha "(passo N do plano pai)", e põe `<<ajustar: …>>` no cabeçalho, na §1, na §2a, nas Premissas e na §6. O Arquiteto da Task ajusta só o que é da outra Task e apaga a marca; o que segue valendo não se reescreve. O `plan.ps1` (linha `marcas`) reprova enquanto houver `<<ajustar` ou `<<preencher` no plano.
+
 ## Variante leve (R23)
 
 Para Task com **`Trilha: leve`** no Sprint Backlog — decidida na Planning, só se tudo for verdade: estimativa ≤ 0,5; até 4 arquivos; sem migration; sem item da §10; sem interface (mudança visível de layout **nunca é leve**); sem arquivo protegido. Documentação pura entra sempre como leve. O `plan.ps1` confere o mecânico; o resto é da Planning. Disparado com `model: "sonnet"`.

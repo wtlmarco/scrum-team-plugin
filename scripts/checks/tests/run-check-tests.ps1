@@ -2909,8 +2909,53 @@ $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 Check 'v3.53.6 item 1: com ficha, cada ficha nova leva **Base:** com o plano grande e os blocos que herda' $r 0 @('dividir a T-041a — o plano dela tem', 'No próprio \.team-project/architect/breakdown/S1\.md', '\*\*Base:\*\* `\.team-project/sprints/1/plan/T-041a-x\.md`')
 Put $p '.team-project/architect/breakdown/S1.md' (([System.IO.File]::ReadAllText((Join-Path $p '.team-project/architect/breakdown/S1.md'), $utf8)) -replace '(\*\*Arquivos previstos:\*\* 2)', "`$1`n**Base:** ``.team-project/sprints/1/plan/T-041a-x.md`` — Bloco 1")
 Remove-Item -LiteralPath (Join-Path $p '.team-project/sprints/1/plan/T-041a-x.md') -Force
+# v3.75.0: com run.splitPlanCopy false, o caminho de antes (o Arquiteto escreve o plano com o pai como referência).
+Put $p '.team-project/guards.json' '{ "run": { "splitPlanCopy": false } }'
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
-Check 'v3.53.6 item 1: Task nova com **Base:** na ficha → o Arquiteto do plano reaproveita o trecho do plano de origem' $r 0 @('plano da T-041a \(História H-014\) pela ficha', 'A ficha tem \*\*Base:\*\* `\.team-project/sprints/1/plan/T-041a-x\.md`', 'reaproveite os blocos e passos')
+Check 'v3.53.6 item 1: Task nova com **Base:** na ficha → o Arquiteto do plano reaproveita o trecho do plano de origem (v3.75.0: com splitPlanCopy false)' $r 0 @('plano da T-041a \(História H-014\) pela ficha', 'A ficha tem \*\*Base:\*\* `\.team-project/sprints/1/plan/T-041a-x\.md`', 'reaproveite os blocos e passos', 'Escreva o Plano de Implementação da T-041a')
+Remove-Item -LiteralPath (Join-Path $p '.team-project/guards.json') -Force
+
+# v3.75.0 (Entrega B): a **Base:** com os passos que a Task herda — o next grava o plano filho a partir do pai e o Arquiteto
+# só o ajusta; a regra 40 reprova o filho com <<ajustar; a Base: fora da forma volta ao Arquiteto curto.
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+Check 'v3.75.0 D-1: **Base:** "Bloco 1" com o plano pai ausente → corrigir a linha Base: da ficha (Arquiteto curto), sem plano' $r 0 @('corrigir a linha \*\*Base:\*\* da ficha da T-041a antes do plano — a \*\*Base:\*\* aponta `\.team-project/sprints/1/plan/T-041a-x\.md`, que não existe', 'passos 1, 2, 3, 5 \(ou blocos 1-2\)', '^(?![\s\S]*Escreva o Plano)')
+$bdB = [System.IO.File]::ReadAllText((Join-Path $p '.team-project/architect/breakdown/S1.md'), $utf8)
+Put $p '.team-project/architect/breakdown/S1.md' ($bdB -replace '\*\*Base:\*\* [^\r\n]*', '**Base:** `.team-project/sprints/1/plan/T-041-pai.md` — os blocos do começo')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+Check 'v3.75.0 D-1: **Base:** sem os números na forma lida → corrigir a ficha' $r 0 @('corrigir a linha \*\*Base:\*\* da ficha da T-041a antes do plano — item fora da forma na \*\*Base:\*\*: .do começo.')
+$paiB = "# Plano de Implementação — T-041 Exportar`n`n**História:** H-014 · **Estimativa:** 3 · **Trilha:** plena`n**Cenários:** SC-001, SC-002`n**Arquivos tocados:** ``src/a.ts```n``src/b.ts```n``tests/a.spec.ts```n`n**Arquivos protegidos:** nenhum`n`n## 1. Objetivo e fora de escopo`nExportar o CSV e o PDF.`n`n## 2a. Reuse and patterns`n- none: só muda o que existe`n`n## 4. Passos, em ordem de execução`n`n### Passo 1 — modelo`n- **Arquivo:** ``src/a.ts```nPASSO-UM`n`n### Passo 2 — pdf`n- **Arquivo:** ``src/b.ts```nPASSO-DOIS`n`n### Passo 3 — csv`n- **Arquivo:** ``src/a.ts```nPASSO-TRES`n`n## 6. Testes`n- ``tests/a.spec.ts```n`n### Premissas`n- P1 · x · medido: y`n`n## 9. Onde parar`n- **Pré-requisito ausente** — 🔺 GAP`n"
+Put $p '.team-project/sprints/1/plan/T-041-pai.md' $paiB
+Put $p '.team-project/architect/breakdown/S1.md' ($bdB -replace '\*\*Base:\*\* [^\r\n]*', '**Base:** `.team-project/sprints/1/plan/T-041-pai.md` — passos 1, 3')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
+$chB = @(Get-ChildItem -LiteralPath (Join-Path $p '.team-project/sprints/1/plan') -Filter 'T-041a-*.md' -ErrorAction SilentlyContinue)
+$chT = if ($chB.Count) { [System.IO.File]::ReadAllText($chB[0].FullName, $utf8) } else { '(sem plano filho)' }
+Check 'v3.75.0 D-2: **Base:** passos 1, 3 → o next grava o plano filho (passos renumerados, com a origem e as marcas) e pede só o ajuste' @{ Code = $r.Code; Out = $r.Out + "`n=====`n" + $chT } 0 @('plano filho: \.team-project/sprints/1/plan/T-041a-variante\.md gravado de \.team-project/sprints/1/plan/T-041-pai\.md \(passos 1, 3\)', 'Ajuste o Plano de Implementação da T-041a', 'Em cada marca <<ajustar', 'Não reescreva o que segue valendo', '^(?![\s\S]*Escreva o Plano)', '(?m)^# Plano de Implementação — T-041a Variante', '(?s)### Passo 1 — modelo\r?\n\(passo 1 do plano pai\)\r?\n[^#]*PASSO-UM', '(?s)### Passo 2 — csv\r?\n\(passo 3 do plano pai\)\r?\n[^#]*PASSO-TRES', '^(?![\s\S]*PASSO-DOIS)', '(?m)^## 1\. Objetivo[^\r\n]*\r?\n<<ajustar: tire o que é só da outra Task>>', '(?m)^### Premissas\r?\n<<ajustar', '<<ajustar: Arquivos tocados, Cenários, Estimativa')
+$r = Invoke-Check 'plan.ps1' @('-Plan', '.team-project/sprints/1/plan/T-041a-variante.md', '-Root', $p)
+Check 'v3.75.0 regra 40: o plano filho sem ajuste reprova pelas marcas <<ajustar' $r 1 @('\| marcas \| falhou \| [45] marca\(s\) <<ajustar/<<preencher pendente\(s\) \(l\. \d+')
+Put $p '.team-project/sprints/1/plan/T-041a-variante.md' (([System.IO.File]::ReadAllText((Join-Path $p '.team-project/sprints/1/plan/T-041a-variante.md'), $utf8)) -replace '(?m)^[^\r\n]*<<ajustar[^\r\n]*\r?\n', '')
+$r = Invoke-Check 'plan.ps1' @('-Plan', '.team-project/sprints/1/plan/T-041a-variante.md', '-Root', $p)
+Check 'v3.75.0 regra 40: sem as marcas, a linha marcas passa' @{ Code = 0; Out = $r.Out } 0 @('\| marcas \| ok \| nenhuma marca pendente')
+Remove-Item -LiteralPath (Join-Path $p '.team-project/sprints/1/plan/T-041a-variante.md') -Force
+# Blocos e o neto: o filho grande sai do filho pela mesma função (a Base: aponta o filho).
+$qpB = Join-Path $tmp 'v3750-child.ps1'
+[System.IO.File]::WriteAllText($qpB, @'
+param([string]$Checks)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $Checks 'lib.ps1')
+$pai = "# Plano de Implementação — T-050 Grande`n`n**Arquivos tocados:** ``a.ts```n`n## 4. Passos`n`nintro`n`n### Bloco 1 — modelo`n**Pronto do bloco:** x`n#### Passo 1.1 — a`nB1`n`n### Bloco 2 — tela`n#### Passo 2.1 — b`nB2`n`n### Bloco 3 — api`n#### Passo 3.1 — c`nB3`n`n## 6. Testes`n- t`n"
+$rb = Get-FichaBaseRef '**Base:** `plan/T-050-g.md` — blocos 2-3'
+$c = New-ChildPlan $pai $rb 'T-050b' 'Tela e api' 'plan/T-050-g.md'
+'KIND=' + $rb.Kind + ' NUMS=' + ($rb.Nums -join ',')
+$c.Text
+$neto = New-ChildPlan $c.Text (Get-FichaBaseRef '**Base:** `plan/T-050b-x.md` — blocos 2') 'T-050c' 'Api' 'plan/T-050b-x.md'
+'=====NETO'
+$neto.Text
+'ERR=' + (New-ChildPlan $pai (Get-FichaBaseRef '**Base:** `p.md` — passos 7') 'T-050d' 'x' 'p.md').Error
+'FORMA=' + (Get-FichaBaseRef '**Base:** `p.md` — passos 1 e 2').Error
+'FAIXA=' + ((Get-FichaBaseRef '**Base:** `p.md` — passos 1-3, 5').Nums -join ',')
+'@, (New-Object System.Text.UTF8Encoding($true)))
+$oB = & powershell -NoProfile -ExecutionPolicy Bypass -File $qpB -Checks $checks 2>&1 | Out-String
+Check 'v3.75.0 New-ChildPlan: blocos 2-3 renumerados 1 e 2 com a origem; o neto sai do filho (bloco 2 do filho = bloco 3 do pai); número que não existe e forma errada dão o erro; faixa 1-3, 5' @{ Code = 0; Out = $oB } 0 @('KIND=blocos NUMS=2,3', '(?s)### Bloco 1 — tela\r?\n\(bloco 2 do plano pai\)\r?\n#### Passo 2\.1 — b\r?\nB2', '(?s)### Bloco 2 — api\r?\n\(bloco 3 do plano pai\)', '(?s)=====NETO.*# Plano de Implementação — T-050c Api.*### Bloco 1 — api\r?\n\(bloco 2 do plano pai\)[^=]*B3', '^(?![\s\S]*=====NETO[\s\S]*B2)', 'ERR=passos 7 não existe\(m\) na §4 de p\.md', 'FORMA=item fora da forma na \*\*Base:\*\*: .1 e 2.', 'FAIXA=1,2,3,5')
 # 18b. item 1, plano externo: o plano devolvido acima de 30 KB vai à divisão, não a um pacote de correção.
 $xg = Join-Path $tmp 'externo-grande'; New-Project $xg
 Put $xg '.team-project/architect/breakdown/S1.md' $bdText
