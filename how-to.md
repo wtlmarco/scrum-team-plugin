@@ -380,6 +380,7 @@ O rodapé passa a mostrar algo como `Opus 5.5 · 5h 37% (reinicia 14:20) · sema
 Cada chamada da conversa reenvia tudo o que ela carrega. Três ajustes mantêm a conversa do sprint pequena:
 
 - **O que o time não usa sai da conversa** (opcional, com a sua aprovação no `/team init` ou no `/team update`): ferramentas, conectores da conta e habilidades de Word, PowerPoint, Excel, gráficos e Google Drive. Medido: ~28 mil tokens a menos em cada conversa nova. Vale para todas as conversas do projeto. Para ver o estado: `powershell -NoProfile -File "<plugin>/scripts/checks/lean-session.ps1" -Check`; para desfazer: `… -Off`.
+- **Task dividida herda o plano** (v3.75.0): o `next` grava o plano de cada Task nova a partir do plano da dividida, pelos passos da linha **Base:** da ficha, e o Arquiteto só o ajusta. `guards.json` → `run.splitPlanCopy: false` volta ao plano escrito do zero.
 - **A conversa do `sprint run` reinicia em 100 mil tokens** (`guards.json` → `run.sessionContextCap`; 0 desliga). Acima disso o Haiku cobra 5×. Quando o time pedir, digite `/clear` e `/sm sprint run`: nada se perde.
 - **A conversa abre pelo `run.ps1 next`**, que traz as regras do laço uma vez por sessão, e não pelo roteiro inteiro do sprint (~73 mil caracteres). O marcador do run e a branch do sprint também são dele (v3.67.12).
 

@@ -13,6 +13,32 @@
 
 ---
 
+## v3.75.0 — 2026-12-13
+**Branch:** `feat/v3.75.0` a partir de `develop` (`baa7c79`, com a v3.74.0) · **Origem:** `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega B (D-1 e D-2; minor pela D5) · **Processo:** sim (v3.75, SM + Arquiteto) · **Regra nova:** a 40 do plano
+
+**O problema:** no S9 do garden, cada Task nascida da divisão custou em média US$ 0,96 de plano ao Arquiteto. Ele relia o plano da Task dividida e reescrevia decisões já tomadas, quando a divisão só muda o recorte.
+
+**O que entra:**
+- **D-1 · a Base: que o script lê** (`run.ps1` `Write-SplitAction`, `lib.ps1` `Get-FichaBaseRef`):
+  - a divisão pede em cada ficha nova `**Base:** \`<plano pai>\` — passos 1, 2, 3, 5` (ou `blocos 1-2`);
+  - o `next` confere a linha antes do plano. Forma que não se lê, pai que não existe ou passo que a §4 do pai não tem → o Arquiteto corrige a ficha numa instância curta.
+- **D-2 · o plano filho gravado pelo run** (`lib.ps1` `New-ChildPlan`, `run.ps1 next`):
+  - o `next` grava `plan/<ID>-<slug>.md` com o título da Task nova, as seções do pai e, na §4, só os passos da **Base:**, renumerados, cada um com "(passo N do plano pai)";
+  - marcas `<<ajustar` no cabeçalho, na §1, na §2a, nas Premissas e na §6;
+  - o prompt passa a "Ajuste o Plano de Implementação … em `<caminho>`": o Arquiteto tira o que é da outra Task e não reescreve o que segue valendo;
+  - o filho já gravado não se regrava; o neto sai do filho pela mesma lógica.
+- **Regra 40** (`plan.ps1`, modelo do plano, `external-plan.md`): plano com `<<ajustar` ou `<<preencher` reprova na linha `marcas`.
+- **`guards.json` → `run.splitPlanCopy: false`** volta ao plano escrito do zero (documentado no `how-to.md`).
+- Docs: `agents/architect.md`, `sprint-run.md` §Plano acima de 30 KB, modelo `implementation-plan.md` regra 40.
+
+**Suíte:** casos novos da D-1 (pai ausente, forma que não se lê), da D-2 (filho gravado com os passos 1 e 3 renumerados, origem e marcas; prompt de ajuste), da regra 40 (filho reprova, sem marcas passa) e de `New-ChildPlan` (blocos 2-3, neto, passo que não existe, "1 e 2" fora da forma, faixa "1-3, 5"); o caso v3.53.6 da Base roda com `splitPlanCopy: false`.
+
+**Como verificar:** `run-all-tests.ps1 -Only 'v3\.75\.0|v3\.53\.6 item 1|v3\.57\.7|v3\.53\.4' -Suites check` → 130 casos · 0 falharam · `-Full` → 1616 casos · 0 falharam · FIM exit=0 (C3 incluído)
+
+**Projeto antigo:** nada a fazer. A ficha com **Base:** em texto livre volta uma vez ao Arquiteto, para a forma nova, antes do plano.
+
+---
+
 ## v3.74.0 — 2026-12-13
 **Branch:** `feat/v3.74.0` a partir de `develop` (`7dc21ee`, com a v3.73.3) · **Origem:** `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega A (D1 a D3) · **Processo:** sim (v3.74, Arquiteto + Dev) · **Regra nova:** a 38c do plano
 

@@ -3534,6 +3534,84 @@ function Get-FichaMissing([string]$Root, $Ficha) {
     return @(@($Ficha.Read) + @($Ficha.Sources) | Where-Object { $_ -and -not (Test-Path -LiteralPath (Resolve-FichaPath $Root $_)) })
 }
 
+# ---------- v3.75.0 · a divisão que reaproveita o plano pai (Entrega B do plano da régua e da divisão) ----------
+# Garden S9: T-142 e T-138 reprovaram só pelo tamanho (regra 22) e cada metade foi replanejada do zero no Opus — US$ 3,85
+# nos 4 planos filhos, 48 % do Arquiteto com a divisão. O T-138a era o plano pai sem o passo 4. Agora a ficha diz quais
+# passos (ou blocos) a Task nova herda, numa forma que o script lê, o run.ps1 next grava o plano filho a partir do pai e o
+# Arquiteto só ajusta o recorte nas marcas <<ajustar (regra 40 do plan.ps1).
+#
+# A linha **Base:** da ficha: `<plano pai>` — passos 1, 2, 3, 5 | passos 1-3, 5 | blocos 1-2. $null sem a linha;
+# @{ Plan; Kind ('passos'|'blocos'); Nums (strings); Error } — Error diz o que está fora da forma.
+function Get-FichaBaseRef([string]$Body) {
+    $m = [regex]::Match([string]$Body, '\*\*Base:\*\*\s*`([^`]+)`([^\r\n]*)')
+    if (-not $m.Success) { return $null }
+    $r = @{ Plan = $m.Groups[1].Value.Trim(); Kind = ''; Nums = @(); Error = '' }
+    $km = [regex]::Match($m.Groups[2].Value, '(?i)\b(passos?|blocos?)\s+([^;(*\r\n]+)')
+    if (-not $km.Success) { $r.Error = "a linha **Base:** não diz os passos ou blocos na forma lida pelo script: ``$($r.Plan)`` — passos 1, 2, 3, 5 (ou blocos 1-2)"; return $r }
+    $r.Kind = if ($km.Groups[1].Value -match '(?i)^bloco') { 'blocos' } else { 'passos' }
+    $nums = @()
+    foreach ($p in ($km.Groups[2].Value -split ',')) {
+        $p = $p.Trim(); if (-not $p) { continue }
+        $rm = [regex]::Match($p, '^(\d+)\s*[–-]\s*(\d+)$')
+        if ($rm.Success) { $a = [int]$rm.Groups[1].Value; $z = [int]$rm.Groups[2].Value; if ($z -lt $a) { $r.Error = "faixa invertida na **Base:**: $p"; return $r }; for ($i = $a; $i -le $z; $i++) { $nums += "$i" } }
+        elseif ($p -match '^\d+(\.\d+)*$') { $nums += $p }
+        else { $r.Error = "item fora da forma na **Base:**: '$p' (use números e faixas: passos 1, 2, 3-5)"; return $r }
+    }
+    if (-not $nums.Count) { $r.Error = 'a linha **Base:** sem nenhum número de passo ou bloco'; return $r }
+    $r.Nums = @($nums | Select-Object -Unique)
+    return $r
+}
+
+# O plano filho, a partir do pai: o cabeçalho com o ID e o título novos, as seções inteiras e, na §4, só os passos (ou blocos)
+# da **Base:**, renumerados, cada um com "(passo <n> do plano pai)". Marcas <<ajustar onde o Arquiteto tira o que é da outra
+# Task. @{ Text; Error } — Error quando um número da Base: não existe no plano pai ou o pai não tem §4.
+function New-ChildPlan([string]$ParentText, $Ref, [string]$NewId, [string]$NewTitle, [string]$ParentRel) {
+    $nl = if ($ParentText.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $t = $ParentText -replace "`r`n", "`n"
+    $mk = { param($w) "<<ajustar: $w>>" }
+    $secs = [regex]::Matches($t, '(?ms)^##\s[^\n]*\n.*?(?=^##\s|\z)')
+    $head = if ($secs.Count) { $t.Substring(0, $secs[0].Index) } else { $t }
+    # cabeçalho: título com o ID e o título novos; a marca logo abaixo
+    $tm = [regex]::Match($head, '(?m)^#\s+Plano de Implementação[^\n]*$')
+    $title = "# Plano de Implementação — $NewId $NewTitle"
+    $origin = "> Gerado pelo ``run.ps1 next`` a partir de ``$ParentRel`` ($($Ref.Kind) $($Ref.Nums -join ', ')). " + (& $mk 'Arquivos tocados, Cenários, Estimativa e o resto do cabeçalho: só o que é desta Task')
+    if ($tm.Success) { $head = $head.Substring(0, $tm.Index) + $title + "`n`n" + $origin + $head.Substring($tm.Index + $tm.Length) }
+    else { $head = $title + "`n`n" + $origin + "`n" + $head }
+    $out = New-Object System.Text.StringBuilder
+    [void]$out.Append($head)
+    $has4 = $false
+    foreach ($s in $secs) {
+        $v = $s.Value
+        $hl = ([regex]::Match($v, '^##\s+([^\n]*)')).Groups[1].Value
+        if ($hl -match '^4\.') {
+            $has4 = $true
+            $intro = ([regex]::Match($v, '(?s)^##[^\n]*\n(.*?)(?=^#{3,4}\s|\z)', 'Multiline')).Groups[1].Value
+            $units = @()
+            if ($Ref.Kind -eq 'blocos') {
+                foreach ($b in [regex]::Matches($v, '(?ms)^###\s+Bloco\s+(\d+)([^\n]*)\n(.*?)(?=^###\s+Bloco\s|\z)')) { $units += @{ N = $b.Groups[1].Value; Rest = $b.Groups[2].Value; Body = $b.Groups[3].Value } }
+            } else {
+                foreach ($p in [regex]::Matches($v, '(?ms)^#{3,4}\s+Passo\s+([\d.]+)([^\n]*)\n(.*?)(?=^#{3,4}\s|\z)')) { $units += @{ N = $p.Groups[1].Value; Rest = $p.Groups[2].Value; Body = $p.Groups[3].Value } }
+            }
+            $miss = @($Ref.Nums | Where-Object { $n0 = $_; -not @($units | Where-Object { $_.N -eq $n0 }).Count })
+            if ($miss.Count) { return @{ Text = ''; Error = "$($Ref.Kind) $($miss -join ', ') não existe(m) na §4 de $ParentRel" } }
+            $word = if ($Ref.Kind -eq 'blocos') { 'Bloco' } else { 'Passo' }
+            $sec = "## $hl`n" + $intro
+            $k = 0
+            foreach ($n0 in $Ref.Nums) {
+                $u = @($units | Where-Object { $_.N -eq $n0 })[0]; $k++
+                $sec += "### $word $k$($u.Rest)`n($($word.ToLowerInvariant()) $n0 do plano pai)`n$($u.Body.TrimEnd())`n`n"
+            }
+            [void]$out.Append($sec)
+            continue
+        }
+        if ($hl -match '^(1\.|2a\.|6\.)') { $v = [regex]::Replace($v, '^(##[^\n]*\n)', ('$1' + (& $mk 'tire o que é só da outra Task') + "`n")) }
+        $v = [regex]::Replace($v, '(?m)^(###\s+Premissas[^\n]*\n)', ('$1' + (& $mk 'tire o que é só da outra Task') + "`n"))
+        [void]$out.Append($v)
+    }
+    if (-not $has4) { return @{ Text = ''; Error = "$ParentRel sem a §4 (passos)" } }
+    return @{ Text = ($out.ToString() -replace "`n", $nl); Error = '' }
+}
+
 # ---------- v3.60.0 · a ficha leva os trechos, o plano não explora ----------
 # Medido no garden (S6, H-M, 3 planos, US$ 9,02): 111 de 125 chamadas do Arquiteto e 84 % do custo foram exploração antes do
 # primeiro Write — ~75 buscas e leituras em pedaços do código que a Planning já tinha medido (o breakdown trazia as linhas).

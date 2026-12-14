@@ -1,7 +1,7 @@
 # Plano: a régua de qualidade decidida no plano, e a divisão que reaproveita o plano pai
 
 > **Versão base:** v3.73.2 do `scrum-team-plugin`
-> **Status:** **Aprovado em 13/12/2026**, D1 a D7 pela recomendação. C = v3.73.3 (mesclada, PR #301); A = v3.74.0 (`feat/v3.74.0`: R1 a R4; a R5 não entra, D2; a árvore do início vem do git, pelo primeiro commit da Task, sem gravar nada no `start`); depois B
+> **Status:** **Aprovado em 13/12/2026**, D1 a D7 pela recomendação. C = v3.73.3 (mesclada, PR #301); A = v3.74.0 (mesclada, PR #303: R1 a R4; a R5 não entra, D2; a árvore do início vem do git, pelo primeiro commit da Task, sem gravar nada no `start`); B = v3.75.0 (`feat/v3.75.0`: D-1 e D-2, regra 40, `run.splitPlanCopy`; a Base: fora da forma volta ao Arquiteto antes do plano)
 > **Versão-alvo:** Entrega A = próxima **minor** livre (v3.74.0); Entrega B = a **minor** seguinte (v3.75.0, recomendação da D5), ou patch se a D5 dispensar o changelog do processo
 > **Rota:** `/review`. O Arquiteto é dono do modelo do plano, do `plan.ps1` e da régua no plano; o SM, do run (`sprint-run.md`, `run.ps1`); a régua (`quality-lib.ps1`, `standards/quality-measure.md`) é do QA com o Arquiteto
 > **Base da medição:** transcripts do garden de 08/12 07:49 a 13/12 08:31 (trecho do sprint 9 depois da medição do `plano-consumo-medido.md`; plugin 3.71.0 a 3.73.1), perfil `.claude-pessoal`, preço de API da tabela do `transcript-metrics.js`. **Arquiteto: US$ 19,2 de 23,1 (83 %), 23 instâncias**

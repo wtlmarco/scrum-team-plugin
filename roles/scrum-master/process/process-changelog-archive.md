@@ -9,6 +9,35 @@ Entradas anteriores, **íntegras e inalteradas**. Arquivar é relocar para tirar
 ---
 
 
+## v3.72 — O padrão de API: a borda HTTP tem régua própria, o erro tem um formato só e o plano declara o contrato que a Task muda (Arquiteto + QA) — 11/12/2026
+
+**Instrução:** (stakeholder, 11/12/2026) "pode revalidar o plano-api-design com as boas praticas de qualidade" e "pode iniciar a v3.72.0". Plano em `melhorias/plano-api-design.md` (três etapas; esta é a etapa 1), com as decisões P1 a P5 da §9 e os achados R1 a R10 da revalidação (§11).
+**Classificação:** normativo (`standards/implementation-api-design.md` novo, API-1 a API-12; `implementation-principles.md` §2.3, §6 V23, §7 linhas 30 a 33 e §8; `implementation-appsec-web-api.md` §7, §11 e §13; `stacks/dotnet/guide.md` §11) · modelo (`deliverables/sdd/05-api-model.md`; `implementation-plan.md`, `fix-plan.md`, `external-plan.md` e `technical-delta.md` do Arquiteto; `verdict.md` do QA) · instrumento (`plan.ps1` regra 10 e regra 39) · competência (`roles/quality-assurance/skills.md` §10). Papéis movidos: 2 (Arquiteto e QA).
+
+| Onde | O que muda |
+|---|---|
+| `implementation-api-design.md` | Doze regras da borda HTTP: rotas, versionamento, verbos, idempotência, sucesso, erro em Problem Details (RFC 9457) com a tabela canônica de status (400 entrada, 422 regra de negócio, 409 duplicata ou conflito, 412 versão desatualizada), coleções, JSON, cache, controller fino, log e documentação. Cada regra diz como se verifica. |
+| `implementation-principles.md` | Caso 5 do teste de arquitetura (a borda não referencia adaptador fora da composição), V23 na Ficha (gerador da OpenAPI e teste do `no-store`), Q30 a Q33 no Quadro. Q30 e Q31 ficam na frente 2 do QA até a medida existir (v3.72.2); Q32 e Q33 bloqueiam o merge. |
+| appsec · .NET §11 · `05` | O corpo de erro e a escolha entre 400, 409 e 422 saem desses textos e passam a remeter à API-6, e a contradição do .NET §11.2 (409 para regra de negócio) some. O `05` ganha as Convenções (paginação, cursor, dinheiro, OpenAPI), o catálogo de `type` e o campo "Idempotência · cache · concorrência" por área. |
+| `implementation-plan.md` · `plan.ps1` regra 39 | O "Mapeamento de erro" vira o bloco **Contrato HTTP** (rota, verbo, sucesso, erros, cache e idempotência, com as `API-<n>`). Plano com passo **Anel:** borda e sem o bloco reprova, `API-<n>` inexistente reprova e `n/a` sem motivo reprova. A regra 10 aceita `API-<n>` como citação de standard. A Correção e o plano externo levam o mesmo bloco. |
+| `technical-delta.md` · QA `skills.md` §10 · `verdict.md` | "Compatível?" segue a API-2 (incompatível pede `/v2/`). A borda HTTP tem duas réguas na frente 2 (desenho e appsec), e o objeto 2 do veredito traz uma linha por `API-<n>` exigida. |
+
+**Por quê:** o normativo só tinha a segurança da borda. O desenho do contrato ficava com o projeto, e cada Task decidia de novo. O próprio plugin se contradizia: o `05` e o appsec pediam um corpo de erro próprio, e o .NET §11.2 mandava 409 para regra de negócio. O plano do Arquiteto só mapeava erros, e o QA não tinha seção para citar quando a Task tocava a borda (objeto 2).
+
+**Quem passa a ser cobrado de forma diferente:** o Arquiteto escreve o Contrato HTTP em todo plano com passo na borda, e o `plan.ps1` confere. O QA confere esse contrato contra a resposta real.
+
+**Conflitos:** a regra 10 do plano exigia `§<n>` na citação de standard. Agora aceita também `API-<n>`. O formato de erro já publicado num projeto continua, por ADR, naquela versão (P1).
+
+**Como saberemos que funcionou (no próximo sprint com borda HTTP):** todo plano com passo na borda tem o Contrato HTTP, com `API-<n>` (regra 39). Nenhum veredito do QA reprova por status trocado (409 × 422) sem que o plano tenha citado a API-6.
+
+**Projeto antigo:** o sprint aprovado antes de 11/12/2026 tem a regra 39 como n-a. O plano antigo com "Mapeamento de erro" continua legível. A nova regra vale para o plano escrito a partir de hoje.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.72\.0|v3\.69\.1|plan\.ps1' -Suites check` → 193 casos · 0 falharam · `-Full` → 1569 casos · 0 falharam · FIM exit=0 (C3 ok: R17 bloco v3.72 com 4390 bytes, 3 entradas vivas).
+
+**Pendente do stakeholder:** nada. As etapas 2 (perfis de stack, v3.72.1) e 3 (conferência mecânica Q30 e Q31, v3.72.2) são `PATCH` sem entrada nova.
+
+---
+
 ## v3.71 — O modelo pelo trabalho: o dev sobe a sonnet só pela falha do código dele, e o executor de Task roda em haiku (SM) — 11/12/2026
 
 **Instrução:** (stakeholder, 11/12/2026) "vamos trabalhar no plano /melhorias/plano-consumo-medido.md"; decisões em formulário, todas pela recomendação: D7 congelamento liberado, D6 este plano antes do padrão de API, D1 o sonnet vale para uma instância, D2 o executor direto para haiku. Plano em `melhorias/plano-consumo-medido.md` (cinco entregas; esta é a Entrega 1: M1, M2 e M8).
