@@ -714,7 +714,7 @@ try {
         $miss = @($ficha.Names | Where-Object { -not $text.Contains($_) })
         if ($miss.Count) { $iss += 'nome comum da ficha ausente no plano: ' + ($miss -join ', ') }
         $gone = Get-FichaMissing $Root $ficha
-        if ($gone.Count) { $iss += "a ficha aponta caminho que não existe (corrija em architect/breakdown/S$($sm.Groups[1].Value).md): " + ($gone -join ', ') }
+        if ($gone.Count) { $iss += "a ficha aponta caminho que não existe (corrija em architect/breakdown/$(Split-Path $ficha.Path -Leaf)): " + ($gone -join ', ') }
         if ($iss.Count) { Add-Result 'ficha' 'falhou' (($iss -join '; ') + ' (regra 28)') }
         else {
             $extra = if ($lm.Groups[1].Value -match '^\s*nenhum') { 0 } else { @([regex]::Matches($lm.Groups[1].Value, '`[^`]+`')).Count }

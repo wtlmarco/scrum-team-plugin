@@ -2956,6 +2956,62 @@ $neto.Text
 '@, (New-Object System.Text.UTF8Encoding($true)))
 $oB = & powershell -NoProfile -ExecutionPolicy Bypass -File $qpB -Checks $checks 2>&1 | Out-String
 Check 'v3.75.0 New-ChildPlan: blocos 2-3 renumerados 1 e 2 com a origem; o neto sai do filho (bloco 2 do filho = bloco 3 do pai); número que não existe e forma errada dão o erro; faixa 1-3, 5' @{ Code = 0; Out = $oB } 0 @('KIND=blocos NUMS=2,3', '(?s)### Bloco 1 — tela\r?\n\(bloco 2 do plano pai\)\r?\n#### Passo 2\.1 — b\r?\nB2', '(?s)### Bloco 2 — api\r?\n\(bloco 3 do plano pai\)', '(?s)=====NETO.*# Plano de Implementação — T-050c Api.*### Bloco 1 — api\r?\n\(bloco 2 do plano pai\)[^=]*B3', '^(?![\s\S]*=====NETO[\s\S]*B2)', 'ERR=passos 7 não existe\(m\) na §4 de p\.md', 'FORMA=item fora da forma na \*\*Base:\*\*: .1 e 2.', 'FAIXA=1,2,3,5')
+# 18a2. v3.76.0 (plano-lote-de-planos.md, Entrega A): as fichas que leem o mesmo código são planejadas juntas, num grupo do
+# Arquiteto, com o teto pelo contexto estimado; a dependência vem antes; Base:, teto e max 1 seguem o caminho de antes.
+$gp = Join-Path $tmp 'grupo-planos'; New-Project $gp
+$sbG = Join-Path $gp '.team-project/sprints/1/sprint-backlog.md'; $sbT = [System.IO.File]::ReadAllText($sbG, $utf8)
+$rowA = ([regex]::Match($sbT, '(?m)^\|[^\r\n]*T-041a \| Variante[^\r\n]*')).Value
+$rowN = { param($id, $title, $dep) (($rowA -replace 'T-041a', $id) -replace '\| Variante \|', "| $title |") -replace '\| dev \| T-041 \|', "| dev | $dep |" }
+$sbT = $sbT.Replace($rowA, ($rowA + "`n" + (& $rowN 'T-042' 'Segunda' 'T-043') + "`n" + (& $rowN 'T-043' 'Terceira' '—') + "`n" + (& $rowN 'T-044' 'Distinta' '—')))
+Put $gp '.team-project/sprints/1/sprint-backlog.md' $sbT
+$fG = { param($id, $title, $read, $extra) "### Ficha $id — $title`n**Código a ler:**`n- ``$read`` — trecho`n`n**Fontes:** ``docs/sdd/03-architecture.md`` §4`n**Nomes comuns:** ``export_job```n**Arquivos previstos:** 2$extra`n`n" }
+$bdG = "# Quebra — Sprint 1`n`n## H-014 Exportar`n`n### Decisões comuns — H-014`n- ``export_job`` — tabela dos pedidos`n`n" + (& $fG 'T-041a' 'Variante' 'src/a.ts:1-40' '') + (& $fG 'T-042' 'Segunda' 'src/a.ts:1-40' '') + (& $fG 'T-043' 'Terceira' 'src/a.ts:1-40' '') + ((& $fG 'T-044' 'Distinta' 'src/b.ts:1-140' '').Replace('`docs/sdd/03-architecture.md` §4', '`docs/sdd/05-api.md` §1'))
+Put $gp '.team-project/architect/breakdown/S1.md' $bdG
+Put $gp 'src/a.ts' ((1..60 | ForEach-Object { "export const v$_ = $_" }) -join "`n"); Put $gp 'src/b.ts' ((1..150 | ForEach-Object { "export const w$_ = $_" }) -join "`n")
+Put $gp 'docs/sdd/03-architecture.md' "# Arquitetura`n`n## 4. Camadas`nCAMADA`n"; Put $gp 'docs/sdd/05-api.md' "# API`n`n## 1. Rotas`nROTA`n"
+$gcard = Join-Path $gp '.team-project/sprints/1/handoff/T-041a-grupo.md'
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $gp)
+$gct = if (Test-Path -LiteralPath $gcard) { [System.IO.File]::ReadAllText($gcard, $utf8) } else { 'sem grupo' }
+Check 'v3.76.0: três fichas que leem src/a.ts:1-40 → um grupo do Arquiteto, a dependência antes (T-043 antes de T-042); a distinta fica de fora' @{ Code = $r.Code; Out = $r.Out + "`nTRECHOS-A=" + ([regex]::Matches($gct, '### `src/a\.ts`')).Count + "`n" + $gct } 0 @('planos de T-041a, T-043, T-042 \(História H-014\) num grupo do Arquiteto: as fichas leem o mesmo código', 'Escreva os Planos de Implementação de T-041a — Variante; T-043 — Terceira; T-042 — Segunda, um arquivo por Task', 'handoff/T-041a-grupo\.md e o \.team-project/architect/context\.md', 'a leitura é comum, as decisões não', 'faltam T-044', 'TRECHOS-A=1\b', '## T-041a — Variante', '## T-043 — Terceira', '## T-042 — Segunda', '### Decisões comuns — H-014', 'Leitura comum: .*`src/a\.ts:1-40`', '## Guia de escrita do plano', '^(?![\s\S]*## T-044)(?![\s\S]*w141 = 141)')
+# o teto pelo contexto: base 80 mil + leitura + 4 mil por plano — com 95 mil cabem só dois
+Put $gp '.team-project/guards.json' '{ "run": { "planGroup": { "context": 95000 } } }'
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $gp)
+Check 'v3.76.0: run.planGroup.context 95000 → o grupo para no teto (2 Tasks)' $r 0 @('planos de T-041a, T-043 \(História H-014\) num grupo', 'faltam T-042, T-044')
+Put $gp '.team-project/guards.json' '{ "run": { "planGroup": { "max": 1 } } }'
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $gp)
+Check 'v3.76.0: run.planGroup.max 1 → um Arquiteto por Task, como antes' $r 0 @('plano da T-041a \(História H-014\) pela ficha, um Arquiteto por Task', '^(?![\s\S]*num grupo do Arquiteto)')
+Remove-Item -LiteralPath (Join-Path $gp '.team-project/guards.json') -Force
+# a Task com **Base:** fica de fora (o plano filho é dela); a Task acima do teto de arquivos também (vai à divisão)
+Put $gp '.team-project/architect/breakdown/S1.md' ($bdG.Replace("### Ficha T-042 — Segunda`n**Código a ler:**", "### Ficha T-042 — Segunda`n**Base:** ``.team-project/sprints/1/plan/T-040-pai.md`` — passos 1`n**Código a ler:**"))
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $gp)
+Check 'v3.76.0: a Task com **Base:** fica fora do grupo' $r 0 @('planos de T-041a, T-043 \(História H-014\) num grupo', '^(?![\s\S]*T-042 — Segunda, um arquivo)')
+Put $gp '.team-project/architect/breakdown/S1.md' $bdG
+# grupo cortado: a T-041a já tem plano — o next agrupa de novo o que ficou sem plano
+Put $gp '.team-project/sprints/1/plan/T-041a-x.md' "# Plano de Implementação — T-041a Variante`n"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $gp)
+Check 'v3.76.0: grupo que parou no meio → o next agrupa as Tasks que ficaram sem plano' $r 0 @('planos de T-043, T-042 \(História H-014\) num grupo', '^(?![\s\S]*T-041a — Variante;)')
+# v3.76.0: a ficha num arquivo da quebra S<n>-<parte>.md vale (garden S9: as 70 fichas dos débitos estavam em S9-debitos.md)
+$gq = Join-Path $tmp 'grupo-parte'; New-Project $gq
+Put $gq '.team-project/architect/breakdown/S1.md' "# Quebra — Sprint 1`n`n## H-020 Outra`n`nnada aqui`n"
+Put $gq '.team-project/architect/breakdown/S1-debitos.md' $bdText
+Put $gq 'src/a.ts' ((1..60 | ForEach-Object { "export const v$_ = $_" }) -join "`n"); Put $gq 'docs/sdd/03-architecture.md' "# Arquitetura`n`n## 4. Camadas`nX`n"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $gq)
+Check 'v3.76.0: ficha em breakdown/S1-debitos.md é ficha — o next segue por ela, sem pedir as fichas' $r 0 @('plano da T-041a \(História H-014\) pela ficha', '^(?![\s\S]*fichas que faltam)')
+Put $gq 'src/a.ts' "x`n"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $gq)
+Check 'v3.76.0: a correção da ficha aponta o arquivo onde ela está' $r 0 @('Na ficha da T-041a em \.team-project/architect/breakdown/S1-debitos\.md, corrija')
+# fallback sem ficha (as fichas não vieram na 2ª vez): o grupo tem o teto da conta de contexto, não a História inteira
+$gn = Join-Path $tmp 'grupo-sem-ficha'; New-Project $gn
+$sbN = [System.IO.File]::ReadAllText((Join-Path $gn '.team-project/sprints/1/sprint-backlog.md'), $utf8)
+$rowB = ([regex]::Match($sbN, '(?m)^\|[^\r\n]*T-041a \| Variante[^\r\n]*')).Value
+Put $gn '.team-project/sprints/1/sprint-backlog.md' $sbN.Replace($rowB, ($rowB + "`n" + ($rowB -replace 'T-041a', 'T-045') + "`n" + ($rowB -replace 'T-041a', 'T-046')))
+$null = Invoke-Check 'run.ps1' @('next', '-Root', $gn)
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $gn)
+Check 'v3.76.0: sem ficha na 2ª volta → o grupo pelo teto (2 de 3), não as 3 numa instância' $r 0 @('planos da História H-014 numa instância do Arquiteto \(regra 25\): 2 de 3, pelo teto do grupo', 'Escreva os Planos de Implementação de T-041a, T-045 \(História H-014\)', 'faltam T-046')
+Put $gn '.team-project/sprints/1/plan/T-041a-x.md' "# Plano`n"; Put $gn '.team-project/sprints/1/plan/T-045-x.md' "# Plano`n"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $gn)
+Check 'v3.76.0: o grupo seguinte do mesmo fallback não pede as fichas de novo' $r 0 @('Escreva os Planos de Implementação de T-046 \(História H-014\)', '^(?![\s\S]*fichas que faltam)')
+
 # 18b. item 1, plano externo: o plano devolvido acima de 30 KB vai à divisão, não a um pacote de correção.
 $xg = Join-Path $tmp 'externo-grande'; New-Project $xg
 Put $xg '.team-project/architect/breakdown/S1.md' $bdText

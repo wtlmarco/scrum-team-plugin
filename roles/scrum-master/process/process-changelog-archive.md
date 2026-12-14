@@ -9,6 +9,36 @@ Entradas anteriores, **íntegras e inalteradas**. Arquivar é relocar para tirar
 ---
 
 
+## v3.73 — O bloqueio que volta depois da resposta do dono sobe, e a régua julga só as linhas da Task (SM + Arquiteto) — 12/12/2026
+
+**Instrução:** (stakeholder, 12/12/2026) leu o `plugin-report.md` da parada da T-130 (garden S9) e perguntou por que o sprint ainda parava se o controle já era central; "pense mais para resolvermos corretamente otimizando o código e não mais criando puxadinhos"; "sim, escreva o plano, ao término pode executá-lo até o final". Plano em `melhorias/plano-v3.73-bloqueio-e-diff.md` (partes A, B e C).
+**Classificação:** instrumento (`lib.ps1` registro do bloqueio e `Get-BlockDecision`; `run.ps1` `start` e `done`; `mark.ps1`; `impasse.ps1 raise`; `quality-lib.ps1` Q6 e `sources`; `quality-phases.ps1` `Get-QmTaskLines`; `verify.ps1` a medida da Task) · regra (`hooks/impasses.json` e `impasse-matrix.md` §1c, causa `repeated`). Papéis movidos: 2 (SM: a matriz, o `mark` e o run; Arquiteto: a saída "não é do time" no prompt do GAP e da reprovação repetida).
+
+| Onde | O que muda |
+|---|---|
+| `verify.ps1` · `quality-phases.ps1` | A medida da Task julga só os arquivos em que ela tem linha, pelo `git blame`: linha de commit cujo assunto começa pelo id da Task, linha ainda sem commit (salvo em arquivo alheio) e arquivo fora do git. A medida grava `owned` (quantas linhas da Task por arquivo); a medida de antes, sem o campo, não é reaproveitada. Sem git, segue como antes. |
+| `quality-lib.ps1` Q6 | Função por função: sem linha da Task, não reprova (o portão do sprint a mede); a nova vale pelo limite cheio; a antiga tocada vale pelo teto da régua e pela exceção com DT; se a régua não mediu funções (baseline sem `maxFnLoc`), ela vira **aviso** com a ordem de regravar a régua. O baseline novo grava `sources`. |
+| `lib.ps1` · `run.ps1 done` | Um registro só, `handoff/<ID>-bloqueio.json`: cada `done` que não fecha grava a assinatura do bloqueio (as linhas do close que reprovaram, sem data nem hash; no GAP, mais a causa), a árvore e para quem foi. Uma regra decide: a mesma assinatura que um dono recebeu **duas vezes** (no GAP, na mesma árvore) → a Task vai a 🔴 com `-Cause repeated` e a fila segue; a mesma na mesma árvore depois do dev ou do operator → Arquiteto (a D4); três idas seguidas ao dev com a mesma → Arquiteto; senão, quem a natureza manda. Saem o `handoff/<ID>-evidencia.json`, o `planSig` e o `fail`/`gap` do `handoff/<ID>.json`. |
+| `run.ps1 start` | O modelo do dev sai do mesmo registro: sonnet com duas falhas do código dele desde a última resposta de um dono e desde o último sonnet. A Task em 🔴 é recusada (exit 2): o executor devolve a linha 🔴 e a fila segue. |
+| `impasses.json` · matriz §1c · `mark.ps1` | Causa nova `repeated` (tipo `blocked`). O `mark` apaga o registro quando a Task sai de 🔴. O Arquiteto que conclui que a decisão não é do time tem a saída escrita no prompt: `mark.ps1 -To blocked -Cause outside`, sem emendar o plano. |
+| `impasse.ps1 raise` | A recusa durante o sprint run diz o comando que leva a decisão (`mark.ps1 … -Cause outside`) e que a fila segue. |
+
+**Por quê:** na T-130 a Q6 reprovou `carregar` (`dashboard.page.ts:167`, 57 linhas), que a Task nunca tocou: a medida usava os **Arquivos tocados** do plano, e a régua do S8 não tinha `maxFnLoc`, então toda função antiga contava como nova. O mesmo GAP voltou ao Arquiteto e ao dev em laço porque cada caminho tinha o seu contador: o `fail` zerava com a emenda do plano, o `gap` não levava a degrau, a D4 só valia na mesma árvore e o retrato do laço mudava a cada relatório novo. O caminho central (dono → 2 vezes → degrau 1 → formulário) já existia no portão, mas o run nunca mandava a Task para lá. A sessão, sem saber como subir a decisão, pausou.
+
+**Quem passa a ser cobrado de forma diferente:** o Arquiteto, quando a decisão não é do time, marca 🔴 `-Cause outside` em vez de emendar o plano de novo. O executor devolve a linha 🔴 quando o `start` recusa. A régua só cobra da Task o que ela escreveu.
+
+**Conflitos:** a R27 (escalonamento por falha do código) segue; muda a fronteira, que passa da emenda do plano para a resposta do dono. A D4 da v3.64.0 vira um caso da regra única.
+
+**Como saberemos que funcionou (no próximo sprint do garden):** nenhuma Task reprovada na Q6 por função sem linha dela; nenhum par dono → dev → dono com o mesmo bloqueio mais de duas vezes por Task; nenhuma pausa da sessão por bloqueio repetido. A Task que sobe aparece em 🔴 `repeated` e chega ao degrau 1 pelo portão.
+
+**Projeto antigo:** a Task parada numa versão anterior é reaberta uma vez pelo `next` (v3.68.2); a T-130 do garden volta e a Q6 deixa de reprovar `carregar`. A régua sem `sources` é regravada no próximo portão (`quality.ps1 -Baseline`). O `handoff/<ID>-evidencia.json` antigo é ignorado.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.73\.0|M1|item 14|item 9: run start'` → 0 falharam · `-Full` → 1580 casos · 1 falhou (intermitente: v3.65.10 A, sozinho 41/0) · C3 ok, 3 entradas vivas
+
+**Pendente do stakeholder:** nada.
+
+---
+
 ## v3.72 — O padrão de API: a borda HTTP tem régua própria, o erro tem um formato só e o plano declara o contrato que a Task muda (Arquiteto + QA) — 11/12/2026
 
 **Instrução:** (stakeholder, 11/12/2026) "pode revalidar o plano-api-design com as boas praticas de qualidade" e "pode iniciar a v3.72.0". Plano em `melhorias/plano-api-design.md` (três etapas; esta é a etapa 1), com as decisões P1 a P5 da §9 e os achados R1 a R10 da revalidação (§11).

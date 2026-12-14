@@ -3500,8 +3500,23 @@ function Get-PlanScope([string]$PlanText) {
 # caminhos de **Código a ler:** (o primeiro entre crases de cada linha, sem ":linha"), Sources os de **Fontes:** e Names os
 # de **Nomes comuns:**. $null sem o arquivo ou sem a ficha — a História segue no preparo por História (regra 25).
 function Get-Ficha([string]$Root, [string]$Sprint, [string]$Id) {
-    $bp = Join-Path $Root ".team-project/architect/breakdown/S$Sprint.md"
-    if (-not (Test-Path -LiteralPath $bp)) { return $null }
+    # v3.76.0 (garden S9): a quebra dos débitos ficou em breakdown/S9-debitos.md, com as 70 fichas — o Get-Ficha lia só o
+    # S9.md, o next as deu por ausentes e caiu no plano das 104 Tasks numa instância. A ficha vale em S<n>.md e em S<n>-*.md.
+    foreach ($bp in @(Get-BreakdownFiles $Root $Sprint)) {
+        $f = Get-FichaIn $bp $Id
+        if ($f) { return $f }
+    }
+    return $null
+}
+# Os arquivos da quebra do sprint: S<n>.md primeiro, depois S<n>-<parte>.md em ordem de nome.
+function Get-BreakdownFiles([string]$Root, [string]$Sprint) {
+    $dir = Join-Path $Root '.team-project/architect/breakdown'
+    if (-not (Test-Path -LiteralPath $dir)) { return @() }
+    $main = Join-Path $dir "S$Sprint.md"
+    $parts = @(Get-ChildItem -LiteralPath $dir -File -Filter "S$Sprint-*.md" -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.FullName })
+    return @(@($(if (Test-Path -LiteralPath $main) { $main })) + $parts | Where-Object { $_ })
+}
+function Get-FichaIn([string]$bp, [string]$Id) {
     $txt = Read-Text $bp
     foreach ($h in [regex]::Matches($txt, '(?ms)^##\s[^\r\n]*\r?\n.*?(?=^##\s|\z)')) {
         $fm = [regex]::Match($h.Value, '(?ms)^###\s+Ficha\s+' + [regex]::Escape($Id) + '(?![\w-])[^\r\n]*\r?\n.*?(?=^#{1,3}\s|\z)')
@@ -3815,6 +3830,142 @@ $script:FichaMaxFiles = 6
 # arredondados a 0,1, como o plan.ps1 imprime.
 $script:PlanMaxKb = 30
 function Get-PlanKb([string]$Text) { return [Math]::Round(([System.Text.Encoding]::UTF8.GetByteCount($Text)) / 1024, 1) }
+
+# ---------- v3.76.0 · o grupo de planos (melhorias/plano-lote-de-planos.md, Entrega A) ----------
+# Garden S9: uma instância com 104 Tasks (o plano por História sem teto) fez ~62 planos a US$ 0,32 e parou no limite de 5 h
+# da assinatura; os 19 restantes saíram um por Task a US$ 1,02. No S8, 12 itens distintos numa instância custaram mais que
+# um por Task (US$ 1,63 contra 1,30). O que decide é a leitura comum: o grupo junta as fichas que leem as mesmas linhas, e o
+# teto é o contexto estimado do grupo — fichas parecidas somam pouco e o grupo cresce; fichas distintas somam tudo e ele
+# fica com 1 a 3. Grupo de 1 = o plano de hoje, um Arquiteto por Task. guards.json → run.planGroup { context, max }.
+$script:PlanGroupContext = 150000   # contexto estimado máximo do grupo, em tokens (D2)
+$script:PlanGroupMax = 20           # trava em Tasks, para a estimativa que erre (D2); 1 desliga o grupo
+$script:PlanGroupBucket = 20        # a leitura conta em blocos de 20 linhas (caminho#bloco)
+$script:PlanGroupLink = 0.3         # duas fichas são vizinhas quando a leitura comum é ≥ 30 % da média das duas (2·comum / (a + b))
+$script:PlanGroupTokPerLine = 72    # tokens por linha da ficha: o trecho e o que o Arquiteto lê por causa dele (garden S8–S9, 35 planos: pico ≈ 84 mil + 72 × linhas)
+$script:PlanGroupOutTok = 4000      # saída por plano (S9: 12 KB por plano)
+$script:PlanGroupBaseTok = 80000    # o resto do pico de um plano sozinho: prefixo, guia, context.md, digests, plan.ps1 (84 mil − a saída)
+$script:PlanGroupNamedBlocks = 3    # fonte citada pelo nome (ADR-0012, NG-1): ~60 linhas de leitura comum
+$script:PlanGroupNoFichaRead = 340  # linhas por Task sem ficha: a média das fichas do S8–S9 (o fallback não sabe o que ela lê)
+
+function Get-PlanGroupLimits([string]$Root) {
+    $ctx = $script:PlanGroupContext; $max = $script:PlanGroupMax
+    $s = Get-RunSetting $Root 'planGroup'
+    if ($s) {
+        if ($s.PSObject.Properties['context'] -and [int]$s.context -gt 0) { $ctx = [int]$s.context }
+        if ($s.PSObject.Properties['max'] -and [int]$s.max -ge 1) { $max = [int]$s.max }
+    }
+    return [pscustomobject]@{ Context = $ctx; Max = $max }
+}
+# Leitura da ficha em blocos (caminho#k, k = bloco de PlanGroupBucket linhas): faixas do Código a ler (a janela, sem fim),
+# seções das Fontes e, sem faixa nem §, o arquivo até FichaWholeMaxLines — o que o recorte copia. $Cache: caminho → linhas.
+function Get-FichaReadSet([string]$Root, $Ficha, [hashtable]$Cache) {
+    $set = New-Object 'System.Collections.Generic.HashSet[string]'
+    $B = $script:PlanGroupBucket
+    foreach ($r in @(@($Ficha.CodeRefs) + @($Ficha.SourceRefs))) {
+        if (-not $r -or -not $r.Path) { continue }
+        if (-not $Cache.ContainsKey($r.Path)) { $fp = Resolve-FichaPath $Root $r.Path; $Cache[$r.Path] = $(if (Test-Path -LiteralPath $fp -PathType Leaf) { , (Read-FileLines $fp) } else { $null }) }
+        $ls = $Cache[$r.Path]; if ($null -eq $ls) { continue }
+        $n = [Math]::Max(1, @($ls).Count); $spans = @()
+        foreach ($s in @($r.Spans)) {
+            if ($s[1]) { $spans += , @([int]$s[0], [int]$s[1]) }
+            else { $a = [Math]::Max(1, [int]$s[0] - 5); $spans += , @($a, ($a + $script:FichaLineWindow - 1)) }
+        }
+        foreach ($sec in @($r.Sections)) { $sp = Get-MdSectionSpan $ls $sec; if ($sp) { $spans += , @([int]$sp[0], [int]$sp[1]) } }
+        if (-not @($r.Spans).Count -and -not @($r.Sections).Count) { $spans += , @(1, [Math]::Min($n, $script:FichaWholeMaxLines)) }
+        foreach ($sp in $spans) {
+            $a = [Math]::Max(1, $sp[0]); $z = [Math]::Min($n, [Math]::Max($sp[0], $sp[1])); if ($a -gt $z) { continue }
+            for ($k = [Math]::Floor(($a - 1) / $B); $k -le [Math]::Floor(($z - 1) / $B); $k++) { [void]$set.Add("$($r.Path)#$k") }
+        }
+    }
+    # Fonte citada pelo nome, sem caminho (ADR-0012, NG-1, R9): a mesma leitura para quem a cita — PlanGroupNamedBlocks blocos.
+    $fm = [regex]::Match([string]$Ficha.Body, '\*\*Fontes:\*\*([^\r\n]*)')
+    if ($fm.Success) {
+        foreach ($it in ($fm.Groups[1].Value -split '\s·\s|,|;')) {
+            $lab = ($it -replace '`[^`]*`', '' -replace '§\S*', '' -replace '[^\p{L}\p{N}-]+', ' ').Trim().ToLowerInvariant()
+            if (-not $lab -or $it -match '`[^`]*(/|\.[A-Za-z0-9]{1,6})`') { continue }
+            for ($k = 0; $k -lt $script:PlanGroupNamedBlocks; $k++) { [void]$set.Add("fonte:$lab#$k") }
+        }
+    }
+    # As "Decisões comuns" da seção da ficha: lidas por todas as fichas da seção.
+    if ($Ficha.Common) {
+        $cl = @(([string]$Ficha.Common) -split "`r?`n").Count; $key = "comuns:$(Split-Path ([string]$Ficha.Path) -Leaf):$((([string]$Ficha.Common) -split "`r?`n")[0].Trim())"
+        for ($k = 0; $k -le [Math]::Floor(($cl - 1) / $B); $k++) { [void]$set.Add("$key#$k") }
+    }
+    return , $set
+}
+# Contexto estimado de um grupo: a base, as linhas únicas a ler (blocos × tamanho do bloco) e a saída de cada plano.
+function Get-PlanGroupTokens([int]$Blocks, [int]$Tasks) {
+    return $script:PlanGroupBaseTok + $Blocks * $script:PlanGroupBucket * $script:PlanGroupTokPerLine + $Tasks * $script:PlanGroupOutTok
+}
+# O grupo da semente entre as candidatas (todas as Tasks do grupo do quadro com ficha, prontas para o plano, na ordem do
+# quadro). $Cands: @{ T; F }; $Pending: id → ids das dependências abertas e sem plano. Os vizinhos são achados entre TODAS as
+# candidatas (componente da semente pelo elo de PlanGroupLink, sem os blocos lidos por mais da metade delas, como um shared/),
+# e entram pela maior leitura em comum enquanto o contexto estimado couber; Task com dependência sem plano só entra depois da
+# dependência. Saída: Members (na ordem de escrita), Common (caminho:a-b lidos por 2 ou mais), Tokens, Blocks.
+function Get-PlanGroup([string]$Root, $Cands, [string]$SeedId, [hashtable]$Pending, $Limits) {
+    $Cands = @($Cands); $cache = @{}
+    $sets = @{}; $idx = @{}; $i = 0
+    foreach ($c in $Cands) { $sets[$c.T.Id] = Get-FichaReadSet $Root $c.F $cache; $idx[$c.T.Id] = $i; $i++ }
+    $freq = @{}
+    foreach ($id in $sets.Keys) { foreach ($b in $sets[$id]) { $freq[$b] = 1 + [int]$freq[$b] } }
+    # com menos de 8 fichas, "mais da metade" é o próprio arquivo comum do grupo: o corte só vale a partir de 8
+    $wide = @{}; if ($Cands.Count -ge 8) { foreach ($b in $freq.Keys) { if ($freq[$b] -gt $Cands.Count / 2) { $wide[$b] = $true } } }
+    $own = @{}
+    foreach ($id in $sets.Keys) { $h = New-Object 'System.Collections.Generic.HashSet[string]'; foreach ($b in $sets[$id]) { if (-not $wide.ContainsKey($b)) { [void]$h.Add($b) } }; $own[$id] = $h }
+    $share = { param($x, $y) $n = 0; foreach ($b in $x) { if ($y.Contains($b)) { $n++ } }; return $n }
+    $linked = { param($a, $b) $sa = $own[$a].Count; $sb = $own[$b].Count; if ($sa -le 0 -or $sb -le 0) { return $false }; return ((2.0 * (& $share $own[$a] $own[$b])) / ($sa + $sb)) -ge $script:PlanGroupLink }
+    # componente da semente
+    $comp = New-Object System.Collections.Generic.List[string]; $comp.Add($SeedId); $q = 0
+    while ($q -lt $comp.Count) { $x = $comp[$q]; $q++; foreach ($c in $Cands) { $y = $c.T.Id; if (-not $comp.Contains($y) -and (& $linked $x $y)) { $comp.Add($y) } } }
+    $members = New-Object System.Collections.Generic.List[string]; $members.Add($SeedId)
+    $union = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList (, [string[]]@($sets[$SeedId]))
+    $tok = Get-PlanGroupTokens $union.Count 1
+    $skip = @{}
+    while ($members.Count -lt $Limits.Max) {
+        $best = $null; $bestScore = -1.0
+        foreach ($y in $comp) {
+            if ($members.Contains($y) -or $skip.ContainsKey($y)) { continue }
+            $deps = @($Pending[$y] | Where-Object { $_ })
+            if (@($deps | Where-Object { -not $members.Contains($_) }).Count) { continue }
+            $den = [Math]::Max(1, $own[$y].Count); $sc = (& $share $own[$y] $union) / $den
+            if ($sc -gt $bestScore -or ($sc -eq $bestScore -and $idx[$y] -lt $idx[$best])) { $best = $y; $bestScore = $sc }
+        }
+        if (-not $best) { break }
+        $nu = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList (, [string[]]@($union)); $nu.UnionWith($sets[$best])
+        $nt = Get-PlanGroupTokens $nu.Count ($members.Count + 1)
+        if ($nt -gt $Limits.Context) { $skip[$best] = $true; continue }
+        $members.Add($best); $union = $nu; $tok = $nt
+    }
+    # ordem de escrita: a do quadro, com a dependência antes de quem depende
+    $ord = New-Object System.Collections.Generic.List[string]
+    $left = @($members | Sort-Object { $idx[$_] })
+    while ($left.Count) {
+        $nx = @($left | Where-Object { $y = $_; -not @(@($Pending[$y]) | Where-Object { $_ -and $left -contains $_ }).Count }) | Select-Object -First 1
+        if (-not $nx) { $nx = $left[0] }
+        $ord.Add($nx); $left = @($left | Where-Object { $_ -ne $nx })
+    }
+    # o que dois ou mais leem, em faixas caminho:a-b
+    $cnt = @{}
+    foreach ($m in $ord) { foreach ($b in $sets[$m]) { $cnt[$b] = 1 + [int]$cnt[$b] } }
+    $byPath = @{}
+    foreach ($b in $cnt.Keys) { if ($cnt[$b] -lt 2) { continue }; $p = $b.Substring(0, $b.LastIndexOf('#')); $k = [int]$b.Substring($b.LastIndexOf('#') + 1); if (-not $byPath.ContainsKey($p)) { $byPath[$p] = @() }; $byPath[$p] += $k }
+    $common = @()
+    foreach ($p in @($byPath.Keys | Sort-Object)) {
+        if ($p -like 'fonte:*') { $common += "fonte $($p.Substring(6))"; continue }
+        if ($p -like 'comuns:*') { $common += "Decisões comuns de $(($p.Substring(7) -split ':')[0])"; continue }
+        $ks = @($byPath[$p] | Sort-Object); $runs = @(); $a = $ks[0]; $z = $ks[0]
+        foreach ($k in @($ks | Select-Object -Skip 1)) { if ($k -eq $z + 1) { $z = $k } else { $runs += "$($a * $script:PlanGroupBucket + 1)-$(($z + 1) * $script:PlanGroupBucket)"; $a = $k; $z = $k } }
+        $runs += "$($a * $script:PlanGroupBucket + 1)-$(($z + 1) * $script:PlanGroupBucket)"
+        $common += "$p`:$($runs -join ',')"
+    }
+    return [pscustomobject]@{ Members = @($ord); Common = $common; Tokens = $tok; Blocks = $union.Count }
+}
+# Fallback sem ficha (regra 25): quantas Tasks cabem num grupo pela mesma conta, com a leitura padrão por Task.
+function Get-PlanGroupNoFichaSize($Limits) {
+    $per = $script:PlanGroupOutTok + $script:PlanGroupNoFichaRead * $script:PlanGroupTokPerLine
+    $k = [Math]::Floor(($Limits.Context - $script:PlanGroupBaseTok) / $per)
+    return [int][Math]::Max(1, [Math]::Min($Limits.Max, $k))
+}
 # v3.60.1 (sprint 6 do garden, T-090): o teto mede o plano que o Arquiteto escreveu, não as decisões de 🔺 GAP que a
 # construção acrescentou. A T-090 passou a 30,2 KB com as decisões do degrau 1 e a sessão levou ao stakeholder "encurtar ou
 # dividir" uma Task já construída — a regra 22 (Task grande → divisão) é da Planning. Os blocos "**Decisão do GAP …:**"
