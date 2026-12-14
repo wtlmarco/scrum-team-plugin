@@ -3531,8 +3531,10 @@ function Get-FichaIn([string]$bp, [string]$Id) {
         # v3.53.2: **Arquivos previstos:** <n> — quantos arquivos (produção e teste) a Task deve mudar; $null sem a linha.
         $pm = [regex]::Match($fm.Value, '\*\*Arquivos previstos:\*\*\s*(\d+)')
         $planned = if ($pm.Success) { [int]$pm.Groups[1].Value } else { $null }
+        # v3.77.0: **Série:** <receita> — <arquivos ou glob> (<n>) · critério: `<comando>` — a mesma mudança em n arquivos (Get-FichaSeries).
+        $series = @(Get-FichaSeries $fm.Value)
         # v3.60.0: as mesmas linhas, com as faixas (CodeRefs) e as seções (SourceRefs) — o run.ps1 next copia os trechos.
-        return [pscustomobject]@{ Path = $bp; Common = $(if ($dm.Success) { $dm.Value.TrimEnd() } else { '' }); Body = $fm.Value.TrimEnd(); Read = $read; Sources = $src; Names = $names; Planned = $planned
+        return [pscustomobject]@{ Path = $bp; Common = $(if ($dm.Success) { $dm.Value.TrimEnd() } else { '' }); Body = $fm.Value.TrimEnd(); Read = $read; Sources = $src; Names = $names; Planned = $planned; Series = $series
                                   CodeRefs = @(Get-FichaCodeRefs (& $label 'C[óo]digo a ler')); SourceRefs = @(Get-FichaSourceRefs (& $label 'Fontes')) }
     }
     return $null
@@ -3825,6 +3827,54 @@ function Get-PlanGuide {
 # Teto de arquivos previstos por Task com ficha (v3.53.2, plugin-report prévio do sprint 5 do garden): acima dele, o custo
 # do plano cresce mais rápido que a Task (6 arquivos ≈ US$ 2,5; 9 ≈ US$ 4,7; 12 ≈ US$ 8,7) — a Task se divide antes do Opus.
 $script:FichaMaxFiles = 6
+# v3.77.0 (melhorias/plano-lote-de-planos.md, Entrega B; garden S9: 24 migrações movidas pela mesma receita partidas em 5
+# Tasks pelo teto de 6 arquivos, cada uma pagando de novo o plano, o dev, o verify e o fechamento): o teto conta RECEITAS,
+# não arquivos. Uma série é a mesma mudança mecânica em vários arquivos, com o critério de pronto rodado por comando:
+#   **Série:** <receita em uma frase> — <arquivos ou o glob> (<n>) · critério: `<comando>`
+# Conta 1 no teto, mais os arquivos fora dela. Sem critério por comando não é série: conta arquivo por arquivo. Acima de
+# guards.json → quality.seriesMax (padrão 30) a Task se divide, ou a série vira Comando implicado (o script da receita).
+$script:SeriesMaxDefault = 30
+function Get-FichaSeries([string]$Body) {
+    $out = @()
+    foreach ($m in [regex]::Matches($Body, '(?m)^\*\*S[ée]rie:\*\*[ \t]*(.+?)[ \t]*$')) {
+        $line = $m.Groups[1].Value
+        $nm = @([regex]::Matches($line, '\((\d+)\)'))
+        $cm = [regex]::Match($line, '(?i)crit[ée]rio:?\s*`([^`]+)`')
+        $rm = [regex]::Match($line, '^(.*?)\s+[—–]\s+')
+        $out += [pscustomobject]@{
+            Line = $line.Trim(); Recipe = $(if ($rm.Success) { $rm.Groups[1].Value.Trim() } else { $line.Trim() })
+            N = $(if ($nm.Count) { [int]$nm[$nm.Count - 1].Groups[1].Value } else { 0 })
+            Criterion = $(if ($cm.Success) { $cm.Groups[1].Value.Trim() } else { '' })
+        }
+    }
+    return $out
+}
+# A série que conta como série: critério por comando e pelo menos 2 arquivos.
+function Get-FichaValidSeries($F) { return @(@($F.Series) | Where-Object { $_ -and $_.Criterion -and $_.N -ge 2 }) }
+# Unidades da ficha contra o FichaMaxFiles: as séries válidas contam 1 cada, mais os arquivos fora delas. $null sem a linha
+# **Arquivos previstos:** (como antes: sem previsto, não se divide).
+function Get-FichaUnits($F) {
+    if (-not $F -or $null -eq $F.Planned) { return $null }
+    $vs = @(Get-FichaValidSeries $F)
+    if (-not $vs.Count) { return [int]$F.Planned }
+    $inSeries = ($vs | Measure-Object -Property N -Sum).Sum
+    return $vs.Count + [Math]::Max(0, [int]$F.Planned - [int]$inSeries)
+}
+function Get-SeriesMax([string]$Root) {
+    $g = Join-Path $Root '.team-project/guards.json'
+    if (Test-Path -LiteralPath $g) {
+        try { $j = Read-Text $g | ConvertFrom-Json } catch { $j = $null }
+        if ($j -and $j.PSObject.Properties['quality'] -and $j.quality -and $j.quality.PSObject.Properties['seriesMax'] -and [int]$j.quality.seriesMax -gt 0) { return [int]$j.quality.seriesMax }
+    }
+    return $script:SeriesMaxDefault
+}
+# A ficha que pede divisão antes do plano: unidades acima do teto, ou série válida acima de quality.seriesMax.
+function Test-FichaTooBig([string]$Root, $F) {
+    $u = Get-FichaUnits $F
+    if ($null -ne $u -and $u -gt $script:FichaMaxFiles) { return $true }
+    $sx = Get-SeriesMax $Root
+    return [bool](@(Get-FichaValidSeries $F | Where-Object { $_.N -gt $sx }).Count)
+}
 # Teto do plano (v3.53.6, sprint 5 do garden, item 1): acima dele o plan.ps1 reprova (regra 22) e o run.ps1 next divide a
 # Task com os blocos do plano como base — nunca se corta o plano (v3.53.2: cortar custou metade do plano da T-042). Em KB
 # arredondados a 0,1, como o plan.ps1 imprime.

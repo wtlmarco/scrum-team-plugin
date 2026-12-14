@@ -1,7 +1,7 @@
 # Plano: o trabalho agrupado pelo que tem em comum — fichas semelhantes planejadas juntas e mudança repetida numa Task só
 
 > **Versão base:** v3.75.0 do `scrum-team-plugin`
-> **Status:** proposto e revisto em 14/12/2026; **aprovado em 14/12/2026**, D1 a D6 pela recomendação. A = v3.76.0 em `feat/v3.76.0` (o grupo sai da Task semente, a primeira pronta; ligação de Dice ≥ 0,3; contexto calibrado em 35 planos do S8–S9: 80 mil de base + 72 tokens por linha + 4 mil por plano; e o achado de campo: o `Get-Ficha` não lia `S<n>-*.md`, e por isso as 104 Tasks do `S9-debitos.md` caíram no fallback sem ficha). B = v3.77.0, depois de A.
+> **Status:** proposto e revisto em 14/12/2026; **aprovado em 14/12/2026**, D1 a D6 pela recomendação. A = v3.76.0 em `feat/v3.76.0` (o grupo sai da Task semente, a primeira pronta; ligação de Dice ≥ 0,3; contexto calibrado em 35 planos do S8–S9: 80 mil de base + 72 tokens por linha + 4 mil por plano; e o achado de campo: o `Get-Ficha` não lia `S<n>-*.md`, e por isso as 104 Tasks do `S9-debitos.md` caíram no fallback sem ficha). B = v3.77.0 na mesma branch, em commit próprio (a pedido do stakeholder: um PR só): **Série:** com critério por comando conta 1 no teto, `quality.seriesMax` 30, regra 41 do plano.
 > **Versão-alvo:** Entrega A = próxima **minor** livre (v3.76.0); Entrega B = a **minor** seguinte (v3.77.0)
 > **Rota:** `/review`. O SM é dono do run (`run.ps1 next`, `sprint-run.md`); o Arquiteto, da quebra (`breakdown.md`), do modelo do plano (regras 25 e 28) e do `agents/architect.md`
 > **Base da medição:** `usage.jsonl` do garden, sprints 7 a 9 (652 rodadas), custo recalculado chamada por chamada pelos transcripts e pelo `prices.json` atual; `architect/breakdown/S9-debitos.md`. Sprint 9 ainda aberto (até 14/12 09:13)

@@ -724,6 +724,21 @@ try {
         }
     }
 
+    # ---------- 41 · série: a mesma receita em vários arquivos (v3.77.0; Entrega B do plano do lote de planos) ----------
+    # A ficha com **Série:** conta a receita como 1 no teto de arquivos; o plano traz a receita uma vez, o critério de pronto
+    # que um comando confere e a lista fechada com todos os arquivos (R7). Série sem critério por comando não é série.
+    $r41Plan = @([regex]::Matches($text, '(?m)^\*\*S[ée]rie:\*\*[ \t]*(.+?)[ \t]*$') | ForEach-Object { $_.Groups[1].Value })
+    $r41F = @(if ($ficha) { Get-FichaValidSeries $ficha })
+    if ($r41Plan.Count -or $r41F.Count) {
+        $r41NoCrit = @($r41Plan | Where-Object { $_ -notmatch '(?i)crit[ée]rio:?\s*`[^`]+`' })
+        $r41Ok = $r41Plan.Count - $r41NoCrit.Count
+        $r41N = [int](($r41F | Measure-Object -Property N -Sum).Sum)
+        if ($r41NoCrit.Count) { Add-Result 'série' 'falhou' "$($r41NoCrit.Count) **Série:** sem o critério de pronto por comando (critério: ``<comando>``) — sem ele não é série: cada arquivo conta no teto (regra 41)" }
+        elseif ($r41Ok -lt $r41F.Count) { Add-Result 'série' 'falhou' "a ficha declara $($r41F.Count) série(s) e o plano traz $r41Ok — escreva **Série:** <receita> — <arquivos> (<n>) · critério: ``<comando>``, a receita uma vez, aplicada em blocos de até $($script:FichaMaxFiles) arquivos (regra 41)" }
+        elseif ($r41N -and @($files).Count -lt $r41N) { Add-Result 'série' 'falhou' "a lista fechada tem $(@($files).Count) arquivo(s) e a série da ficha, $r41N — a série não dispensa a lista (R7): todo arquivo dela entra na lista (regra 41)" }
+        else { Add-Result 'série' 'ok' "$r41Ok série(s) com receita e critério por comando$(if ($r41N) { "; $r41N arquivo(s) da série na lista fechada" })" }
+    }
+
     # ---------- 29 · decisões do sprint citadas, não copiadas (v3.53.7, encadeamento do sprint 5 do garden) ----------
     # A mesma decisão de 🔺 GAP (emulador fora, teste instável) foi colada em 8 planos; os acréscimos chegaram a 57 % de um
     # plano, relidos por cada instância nova do dev. A decisão que vale para mais de uma Task fica uma vez na ficha comum do

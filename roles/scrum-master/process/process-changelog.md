@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.74`](process-changelog-archive.md) |  — A régua decidida no plano: a função que já existia não vira nova, o arquivo perto do limite tem saída prevista e o plano leve também responde à régua (Arquiteto + Dev) — 13/12/2026 |
 | [`v3.73`](process-changelog-archive.md) |  — O bloqueio que volta depois da resposta do dono sobe, e a régua julga só as linhas da Task (SM + Arquiteto) — 12/12/2026 |
 | [`v3.72`](process-changelog-archive.md) | O padrão de API: a borda HTTP tem régua própria, o erro tem um formato só e o plano declara o contrato que a Task muda (Arquiteto + QA) — 11/12/2026 |
 | [`v3.71`](process-changelog-archive.md) | O modelo pelo trabalho: o dev sobe a sonnet só pela falha do código dele, e o executor de Task roda em haiku (SM) — 11/12/2026 |
@@ -115,6 +116,34 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 ---
 
+## v3.77 — A mesma mudança em vários arquivos é uma Task só: a série conta uma receita no teto de 6, com critério que um comando confere (Arquiteto + Dev) — 14/12/2026
+
+**Instrução:** (stakeholder, 14/12/2026) "imagine uma refatoração que impacta diversos arquivos sendo a mesma tarefa valeria muito a pena ser executada de uma vez"; "aprovo D1 a D6 pela recomendação"; depois, "Assim q terminar pode iniciar os demais e entregue tudo nessa mesma branch como commits diferentes". Plano em `melhorias/plano-lote-de-planos.md`, Entrega B.
+**Classificação:** instrumento (`lib.ps1` `Get-FichaSeries`, `Get-FichaUnits`, `Get-SeriesMax`, `Test-FichaTooBig`; `run.ps1 next` e `Write-SplitAction`; `plan.ps1` regra 41) · regra (`breakdown.md` regra 12 e campo **Série:**; modelo `implementation-plan.md` regra 41; `external-plan.md` `[série]`; `agents/architect.md`; `agents/developer.md`). Papéis movidos: 2 (Arquiteto: a quebra declara a série e o plano a traz uma vez; Dev: aplica a receita em blocos, com o critério a cada bloco).
+
+| Onde | O que muda |
+|---|---|
+| ficha · `breakdown.md` regra 12 | `**Série:** <receita> — <arquivos ou glob> (<n>) · critério: \`<comando>\``: a mesma mudança mecânica em vários arquivos. **Arquivos previstos:** continua com o total. |
+| `run.ps1 next` · `Test-FichaTooBig` | O teto de 6 conta receitas: a série com critério conta 1, mais os arquivos fora dela. Sem critério, não é série. A série acima de `quality.seriesMax` (30) pede a divisão da série ou um **Comandos implicados:**. |
+| `plan.ps1` regra 41 (`série`) | O plano traz a **Série:** com a receita e o critério por comando; a lista fechada tem todos os arquivos da série (R7). |
+| dev | Aplica a receita em blocos de até 6 arquivos e roda o critério a cada bloco; o arquivo que não cabe na receita é 🔺 GAP. |
+
+**Por quê:** no S9 do garden, o teto de 6 partiu 24 migrações da mesma receita em 5 Tasks (T-157 a T-161); cada uma pagou de novo o plano, o dev, o `verify` e o fechamento. O custo que o teto evita (o plano que cresce mais rápido que a Task) vem de decisões por arquivo; a receita repetida não tem decisão nova por arquivo. O critério por comando é a trava para a série não virar porta larga.
+
+**Quem passa a ser cobrado de forma diferente:** o Arquiteto da quebra declara a série com o critério, em vez de partir a Task; o do plano escreve a receita uma vez. O dev aplica em blocos e roda o critério a cada um.
+
+**Conflitos:** a v3.53.2 (teto de 6 por Task) segue com o mesmo valor; muda o que se conta. A regra 22 (30 KB) segue: o plano com série não repete o passo por arquivo. A R7 (lista fechada) não muda.
+
+**Como saberemos que funcionou (no próximo sprint do garden):** a mudança repetida de mais de 6 arquivos sai numa Task com série, não em várias; o custo total dessas Tasks (plano + dev + verify) cai pela metade em relação às Tasks partidas; nenhuma série reprova no portão por arquivo fora da receita.
+
+**Projeto antigo:** nada a fazer. Ficha sem **Série:** segue igual.
+
+**Evidência (R19):** `run-all-tests.ps1 -Suites check -Only 'v3\.77\.0|v3\.76\.0|v3\.53|v3\.57\.7|v3\.75\.0|v3\.67\.11|v3\.60\.0'` → 303 casos · 0 falharam · `-Full` → 1633 casos · 0 falharam · FIM exit=0 · C3 ok (R17 bloco v3.77 com 3327 bytes, 3 entradas vivas)
+
+**Pendente do stakeholder:** nada.
+
+---
+
 ## v3.76 — Os planos que leem o mesmo código saem de um Arquiteto só: o grupo cresce até o contexto que ele ocupa, e a falta de ficha deixa de mandar a História inteira (SM + Arquiteto) — 14/12/2026
 
 **Instrução:** (stakeholder, 14/12/2026) "Não seria possível uma organização das fichas encontrando todas as que são semelhantes e assim o teto fica variável pelo contexto da tarefa"; depois, "aprovo D1 a D6 pela recomendação, comece pela entrega A". Plano em `melhorias/plano-lote-de-planos.md`, Entrega A.
@@ -172,33 +201,3 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 **Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.75\.0|v3\.53\.6 item 1|v3\.57\.7|v3\.53\.4' -Suites check` → 130 casos · 0 falharam · `-Full` → 1616 casos · 0 falharam · FIM exit=0 (C3 ok: R17 bloco v3.75 com 3725 bytes, 3 entradas vivas)
 
 **Pendente do stakeholder:** nada.
-
----
-
-## v3.74 — A régua decidida no plano: a função que já existia não vira nova, o arquivo perto do limite tem saída prevista e o plano leve também responde à régua (Arquiteto + Dev) — 13/12/2026
-
-**Instrução:** (stakeholder, 13/12/2026) depois da análise do Arquiteto no sprint 9 do garden: "sim, escreva o plano da régua no plano e da divisão"; "aprovo D1 a D7 pela recomendação"; "comece a entrega A da régua no plano". Plano em `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega A (R1 a R4; a R5 não entra, D2).
-**Classificação:** instrumento (`quality-lib.ps1` Q6; `quality-phases.ps1` `Get-QmTaskPrior`, `Get-QmFileFacts` e a ficha; `plan.ps1` regra 38) · regra (modelo `implementation-plan.md` regra 38 e 38c, variante leve; `agents/developer.md` item 13). Papéis movidos: 2 (Arquiteto: o modelo do plano e a régua no plano; Dev: a saída prevista sem GAP).
-
-| Onde | O que muda |
-|---|---|
-| `quality-lib.ps1` Q6 · `quality-phases.ps1` (R1, D1) | Nova é a função cujo nome não estava no arquivo antes da Task: a versão do pai do primeiro commit dela no arquivo, ou a do HEAD sem commit dela (`Get-QmTaskPrior`). A que já existia e teve a assinatura mudada segue o teto da régua e a exceção, sem passar do valor dela. A linha da Q6 diz a regra que valeu (`— nova, limite …` ou `— tocada, teto … · exceção até …`). Sem git, como antes. |
-| ficha · `Get-QmFileFacts` (R3, D2) | A seção "Medidas — régua de qualidade" ganha a coluna **Folga** e marca **perto** o arquivo com linhas ≥ `quality.headroomPct` do limite (padrão 80; `0` desliga). |
-| `plan.ps1` regra 38c (R3) | Arquivo de produção perto do limite que o plano toca pede "- headroom: `<arquivo>` — +<n> previstas; se passar: split: → `<novo>`" (o novo em **Arquivos tocados:**) ou "…; se passar: debt: DT-<nnn>". `+0 previstas` dispensa a saída. A previsão é do Arquiteto; o script não a confere. |
-| `plan.ps1` regra 38 na trilha leve (R2) | A 38a e a 38c valem também no plano leve, com as linhas da régua em qualquer parte dele (o leve não tem §2a). A 38b, a responsabilidade e os passos continuam só no pleno. |
-| `agents/developer.md` item 13 · `roles/developer/README.md` (R4, D3) | A saída prevista (`se passar:`) é passo condicional do plano: o dev mede depois do passo que faz o arquivo crescer e, se passou, a executa e registra no relatório, sem 🔺 GAP. O GAP fica para quando a saída não basta ou o plano não traz a linha. O `close.ps1` não muda. |
-| modelo `implementation-plan.md` · `standards/quality-measure.md` | A linha `headroom:` na §2a e na variante leve; a regra 38 descreve a 38c, a saída sem GAP e a trilha leve; o padrão de medida diz o que é função nova e a folga. |
-
-**Por quê:** no trecho do S9 do garden (08/12 a 13/12), o Arquiteto custou US$ 19,2 de 23,1 (83 %), e 6 dos 9 GAPs decididos por ele foram da régua (US$ 5,0, 26 % do Arquiteto). T-109a: a Task acrescentou um parâmetro a `criar`, a linha da assinatura passou a ser dela no `git blame`, a Q6 julgou `criar` como nova e a exceção DT-021 deixou de valer — 3 GAPs, US$ 1,92 e 162 min do dev. T-124: `lote-sementeira.service.ts` foi de 253 a 308 linhas; a regra 38 só olhava arquivo já acima, e o plano só sabia mandar ao GAP — US$ 0,67 e 36 min. T-141: plano leve, e a regra 38 não valia na trilha leve — US$ 2,00 e 51 min.
-
-**Quem passa a ser cobrado de forma diferente:** o Arquiteto escreve a previsão e a saída do arquivo perto do limite, e responde à régua também no plano leve. O dev executa a saída prevista em vez de abrir GAP. A régua só cobra como nova a função que a Task criou.
-
-**Conflitos:** a v3.73.0 (régua pelas linhas da Task) segue; muda só o que conta como função nova. A regra 9 do dev (GAP para o que o plano não cobre) ganha o caso escrito da saída prevista, como a margem da v3.54.
-
-**Como saberemos que funcionou (no próximo sprint do garden, por Task fechada):** GAPs ao Arquiteto pela régua (Q6, Q25, Q29) de 6/8 para ≤ 1/8; o tempo do dev em `verify` (mediana ~50 min) não sobe; os planos reprovados pela 38c sem saída são contados. Freio: GAPs do dev, todos os motivos (64/30 no S7–S9), não sobem.
-
-**Projeto antigo:** nada a fazer. O plano já aprovado não é reconferido; o próximo plano escrito, ou o emendado, responde à 38c e, no leve, à 38a. Sem `quality.headroomPct`, vale 80.
-
-**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.74\.0|v3\.69\.1|variante leve|Plano leve'` → 202 casos · 0 falharam · `-Full` → 1610 casos · 0 falharam · C3 ok (R17: bloco v3.74 com 4835 bytes, 3 entradas vivas)
-
-**Pendente do stakeholder:** nada. A R5 (funções acima do limite na ficha) não entra: depende de a medida por função ser barata, e a R1 cobre o caso medido (D2).

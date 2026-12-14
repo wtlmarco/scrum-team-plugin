@@ -3012,6 +3012,43 @@ Put $gn '.team-project/sprints/1/plan/T-041a-x.md' "# Plano`n"; Put $gn '.team-p
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $gn)
 Check 'v3.76.0: o grupo seguinte do mesmo fallback não pede as fichas de novo' $r 0 @('Escreva os Planos de Implementação de T-046 \(História H-014\)', '^(?![\s\S]*fichas que faltam)')
 
+# 18a3. v3.77.0 (plano-lote-de-planos.md, Entrega B): a mesma receita em vários arquivos é uma Task só — a **Série:** com
+# critério por comando conta 1 no teto de 6; sem critério conta arquivo por arquivo; acima de quality.seriesMax, divide.
+$ps = Join-Path $tmp 'serie'; New-Project $ps
+Put $ps 'src/a.ts' ((1..60 | ForEach-Object { "export const v$_ = $_" }) -join "`n"); Put $ps 'docs/sdd/03-architecture.md' "# Arquitetura`n`n## 4. Camadas`nX`n"
+$serOk = "**Arquivos previstos:** 26`n**Série:** migração movida para versoes/vNN.ts, corpo igual — src/migracoes.ts → src/versoes/v01..v24.ts (24) · critério: ``npm run test:migracoes``"
+Put $ps '.team-project/architect/breakdown/S1.md' ($bdText.Replace('**Arquivos previstos:** 2', $serOk))
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $ps)
+Check 'v3.77.0: ficha com série de 24 e 2 arquivos fora → 3 unidades, não divide; o plano segue pela ficha' $r 0 @('plano da T-041a \(História H-014\) pela ficha', '^(?![\s\S]*dividir a T-041a)')
+Put $ps '.team-project/architect/breakdown/S1.md' ($bdText.Replace('**Arquivos previstos:** 2', $serOk.Replace(' · critério: `npm run test:migracoes`', '')))
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $ps)
+Check 'v3.77.0: série sem critério por comando não é série → conta os 26 arquivos e divide, dizendo o que falta' $r 0 @('dividir a T-041a antes do plano — a ficha prevê 26 arquivos \(máximo 6\)', 'A \*\*Série:\*\* sem o critério \(critério: `<comando>`\) não conta como série', 'a \*\*Série:\*\* com critério conta 1')
+Put $ps '.team-project/architect/breakdown/S1.md' ($bdText.Replace('**Arquivos previstos:** 2', $serOk.Replace('(24)', '(40)').Replace('previstos:** 26', 'previstos:** 42')))
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $ps)
+Check 'v3.77.0: série de 40 acima de quality.seriesMax (30) → divide a série ou vira Comando implicado' $r 0 @("dividir a T-041a antes do plano — a série 'migração movida para versoes/vNN\.ts, corpo igual' tem 40 arquivos \(máximo 30 por série, quality\.seriesMax\)", 'Divida a série em duas Tasks', '\*\*Comandos implicados:\*\* \(o script que aplica a receita')
+Put $ps '.team-project/guards.json' '{ "quality": { "seriesMax": 50 } }'
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $ps)
+Check 'v3.77.0: quality.seriesMax 50 → a série de 40 cabe, não divide' $r 0 @('plano da T-041a \(História H-014\) pela ficha', '^(?![\s\S]*dividir a T-041a)')
+Remove-Item -LiteralPath (Join-Path $ps '.team-project/guards.json') -Force
+# regra 41 no plan.ps1: a série volta no plano com a receita, o critério por comando e a lista fechada inteira (R7)
+Put $ps '.team-project/architect/breakdown/S1.md' ($bdText.Replace('**Arquivos previstos:** 2', $serOk))
+$plS = '.team-project/sprints/1/plan/T-041a-x.md'
+$sTail = "**Cenários:** nenhum — interno`n**Risco:** infraestrutura`n`n**Arquivos protegidos:** nenhum`n`n## 6. Testes`nsem prova: x`n"
+$sList = { param($k) "**Arquivos tocados:** ``src/migracoes.ts```n``src/a.ts```n" + ((1..$k | ForEach-Object { '`src/versoes/v{0:00}.ts`' -f $_ }) -join "`n") + "`n`n" }
+$sHead = "# Plano de Implementação — T-041a Variante`n**Li além da ficha:** nenhum`n"
+Put $ps $plS ($sHead + (& $sList 24) + $sTail)
+$r = Invoke-Check 'plan.ps1' @('-Plan', $plS, '-Root', $ps)
+Check 'v3.77.0 regra 41: a ficha tem série e o plano não → reprova na linha série' $r 1 @('\| série \| falhou \| a ficha declara 1 série\(s\) e o plano traz 0')
+Put $ps $plS ($sHead + "**Série:** migração movida, corpo igual — src/versoes/v01..v24.ts (24)`n" + (& $sList 24) + $sTail)
+$r = Invoke-Check 'plan.ps1' @('-Plan', $plS, '-Root', $ps)
+Check 'v3.77.0 regra 41: **Série:** do plano sem critério por comando → reprova' $r 1 @('\| série \| falhou \| 1 \*\*Série:\*\* sem o critério de pronto por comando')
+Put $ps $plS ($sHead + "**Série:** migração movida, corpo igual — src/versoes/v01..v24.ts (24) · critério: ``npm run test:migracoes```n" + (& $sList 5) + $sTail)
+$r = Invoke-Check 'plan.ps1' @('-Plan', $plS, '-Root', $ps)
+Check 'v3.77.0 regra 41: a série não dispensa a lista fechada (R7) → lista com 7 arquivos para série de 24 reprova' $r 1 @('\| série \| falhou \| a lista fechada tem 7 arquivo\(s\) e a série da ficha, 24')
+Put $ps $plS ($sHead + "**Série:** migração movida, corpo igual — src/versoes/v01..v24.ts (24) · critério: ``npm run test:migracoes```n" + (& $sList 24) + $sTail)
+$r = Invoke-Check 'plan.ps1' @('-Plan', $plS, '-Root', $ps)
+Check 'v3.77.0 regra 41: série com receita, critério e a lista inteira → ok' @{ Code = 0; Out = $r.Out } 0 @('\| série \| ok \| 1 série\(s\) com receita e critério por comando; 24 arquivo\(s\) da série na lista fechada')
+
 # 18b. item 1, plano externo: o plano devolvido acima de 30 KB vai à divisão, não a um pacote de correção.
 $xg = Join-Path $tmp 'externo-grande'; New-Project $xg
 Put $xg '.team-project/architect/breakdown/S1.md' $bdText

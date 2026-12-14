@@ -768,10 +768,18 @@ function Write-SplitAction($t, [string]$Story, $F, $Big) {
     $newIds = @([char[]]'abcdefghijklmnopqrstuvwxyz' | ForEach-Object { "$base$_" } | Where-Object { $taken -notcontains $_ } | Select-Object -First 2)
     $mx = $script:FichaMaxFiles
     if (-not $Big) {
-        Out "PRÓXIMA AÇÃO: dividir a $($t.Id) antes do plano — a ficha prevê $($F.Planned) arquivos (máximo $mx) (Arquiteto, instância curta)"
+        # v3.77.0: o teto conta receitas — a série válida conta 1; a série acima de quality.seriesMax também divide.
+        $units = Get-FichaUnits $F; $vs = @(Get-FichaValidSeries $F); $sx = Get-SeriesMax $Root
+        $bigS = @($vs | Where-Object { $_.N -gt $sx }); $noCrit = @(@($F.Series) | Where-Object { $_ -and -not $_.Criterion })
+        $why = if ($bigS.Count) { "a série '$($bigS[0].Recipe)' tem $($bigS[0].N) arquivos (máximo $sx por série, quality.seriesMax)" }
+               elseif ($vs.Count) { "a ficha prevê $($F.Planned) arquivos, $units contando cada série como 1 (máximo $mx)" }
+               else { "a ficha prevê $($F.Planned) arquivos (máximo $mx)" }
+        $how = if ($bigS.Count) { "Divida a série em duas Tasks, cada uma com a sua **Série:** até $sx arquivos, ou faça dela um **Comandos implicados:** (o script que aplica a receita, rodado uma vez) e deixe na Task a conferência. " } else { '' }
+        $nc = if ($noCrit.Count) { ' A **Série:** sem o critério (critério: `<comando>`) não conta como série (conta arquivo por arquivo): se a mudança é a mesma receita em todos, acrescente o critério que um comando confere, em vez de dividir.' } else { '' }
+        Out "PRÓXIMA AÇÃO: dividir a $($t.Id) antes do plano — $why (Arquiteto, instância curta)"
         Say "$(Get-RunLabel $t.Id) é grande demais para uma entrega só; o arquiteto vai dividi-la em partes menores, sem mudar o que foi combinado."
         Out "  $(Get-AgentLine 'architect')"
-        Out "  prompt: `"A ficha da $($t.Id) em $bdRel prevê $($F.Planned) arquivos; o máximo por Task é $mx. Divida-a em $($newIds -join ', ') (e a letra seguinte, se precisar de mais) no próprio $bdRel, dentro da História ${Story}: uma linha da tabela e uma ficha por Task nova, cada ficha com **Arquivos previstos:** até $mx, a dependência entre elas na coluna Depende de, e retire a ficha da $($t.Id). O escopo da História não muda (R2). Não escreva plano. Volte em até 8 linhas: as Tasks novas, o título, a estimativa de cada uma (somando a da $($t.Id)) e a dependência.`""
+        Out ("  prompt: `"A ficha da $($t.Id) em ${bdRel}: ${why}.$nc $how" + "Divida-a em $($newIds -join ', ') (e a letra seguinte, se precisar de mais) no próprio $bdRel, dentro da História ${Story}: uma linha da tabela e uma ficha por Task nova, cada ficha com **Arquivos previstos:** até $mx (a **Série:** com critério conta 1), a dependência entre elas na coluna Depende de, e retire a ficha da $($t.Id). O escopo da História não muda (R2). Não escreva plano. Volte em até 8 linhas: as Tasks novas, o título, a estimativa de cada uma (somando a da $($t.Id)) e a dependência.`"")
         Out "  depois: a sessão troca a linha da $($t.Id) no Sprint Backlog pelas Tasks novas, transcritas do breakdown (mesma História), e roda run.ps1 next"
         return
     }
@@ -2415,7 +2423,7 @@ try {
         $extF = @($withF | Where-Object { Test-ExternalTask $planner $_.T.Id })
         if ($extF.Count) {
             # v3.60.0: faixa fora do arquivo também volta à correção antes do pacote, como no Arquiteto interno.
-            $xbad = @($extF | Where-Object { ($null -ne $_.F.Planned -and $_.F.Planned -gt $script:FichaMaxFiles) -or @(Get-FichaMissing $Root $_.F).Count -or @(Get-FichaBadRanges $Root $_.F (Get-FichaBase $S $_.T.Id)).Count }) | Select-Object -First 1
+            $xbad = @($extF | Where-Object { (Test-FichaTooBig $Root $_.F) -or @(Get-FichaMissing $Root $_.F).Count -or @(Get-FichaBadRanges $Root $_.F (Get-FichaBase $S $_.T.Id)).Count }) | Select-Object -First 1
             if ($xbad) { $withF = @($xbad) }
             else {
                 $xpack = Update-StoryPack $h.Name @($extF | ForEach-Object { $_.T })
@@ -2434,7 +2442,7 @@ try {
             # grande se divide (o custo do plano cresce mais rápido que ela) e caminho que não existe se corrige numa instância
             # curta (no garden, só o plan.ps1 o via, com o plano já escrito e a conversa em ~280 mil tokens).
             $bdRel = Get-FichaRel $pick.F
-            if ($null -ne $pick.F.Planned -and $pick.F.Planned -gt $script:FichaMaxFiles) { Write-SplitAction $t $h.Name $pick.F $null; exit 0 }
+            if (Test-FichaTooBig $Root $pick.F) { Write-SplitAction $t $h.Name $pick.F $null; exit 0 }
             $miss = Get-FichaMissing $Root $pick.F
             # v3.60.0: faixa de linhas que passa do fim do arquivo também se corrige antes — o trecho copiado sairia vazio.
             $fBase = Get-FichaBase $S $t.Id
@@ -2484,7 +2492,7 @@ try {
             # aqui em cima). Grupo de 1 segue abaixo, igual a antes; guards.json → run.planGroup.max: 1 desliga.
             $pgLim = Get-PlanGroupLimits $Root
             if (-not $childRel -and $pgLim.Max -gt 1 -and $withF.Count -gt 1) {
-                $pgC = @($withF | Where-Object { $_.T.Id -eq $t.Id -or (-not ($null -ne $_.F.Planned -and $_.F.Planned -gt $script:FichaMaxFiles) -and -not (Get-FichaBaseRef $_.F.Body) -and -not @(Get-FichaMissing $Root $_.F).Count) })
+                $pgC = @($withF | Where-Object { $_.T.Id -eq $t.Id -or (-not (Test-FichaTooBig $Root $_.F) -and -not (Get-FichaBaseRef $_.F.Body) -and -not @(Get-FichaMissing $Root $_.F).Count) })
                 $pgPend = @{}
                 foreach ($c in $pgC) { $pgPend[$c.T.Id] = @($c.T.Deps | Where-Object { $d = $_; $dt = @($tasks | Where-Object { $_.Id -eq $d }) | Select-Object -First 1; $dt -and $dt.Mark -ne $E.Done -and -not (Get-PlanFull $dt $S) }) }
                 $pg = $null
