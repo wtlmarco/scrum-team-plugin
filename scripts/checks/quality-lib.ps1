@@ -792,6 +792,15 @@ function Read-QmBaseline([string]$Root) {
     if (Test-Path -LiteralPath $p) { try { return (Read-Text $p | ConvertFrom-Json) } catch { } }
     return $null
 }
+# v3.77.2 (garden S9, T-178: as exceções da DT-009 para regras-colheita.ts foram gravadas pelo -Debt depois da medida, o
+# "at" da régua não mudou e o verify seguinte reaproveitou a medida reprovada): a impressão digital da régua inteira —
+# SHA-256 do baseline.json, '' sem ele. Exceção nova, régua regravada ou calendário mudado: outra impressão, medida nova.
+function Get-QmBaselineStamp([string]$Root) {
+    $p = Get-QmBaselinePath $Root
+    if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return '' }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return (($sha.ComputeHash([System.IO.File]::ReadAllBytes($p)) | ForEach-Object { $_.ToString('x2') }) -join '') } finally { $sha.Dispose() }
+}
 function New-QmBaseline($M, $Old, [string]$Sprint, $EnforceFrom, [string]$By) {
     $an = Get-QmAnalysis $M
     $files = [ordered]@{}
