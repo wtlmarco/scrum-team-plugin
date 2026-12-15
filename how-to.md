@@ -271,7 +271,9 @@ A seguir: Paginar também o "Em Andamento" — parte 1 de 2 (T-070a); depois, Pa
 Quadro:
   🟨 Em construção (1)
     · Vendas: resumo e lista por Período — parte 4 de 4 (T-069b)
-  🟦 Sendo planejadas (9)
+  🟦 Com plano pronto (7)
+    · …
+  🟦 Sendo planejadas (2)
     · …
   ✅ Prontas (12) — as mais recentes:
     · Unidade da Colheita editável em Domínios — parte 1 de 3 (T-089)
@@ -286,13 +288,13 @@ Detalhe técnico (comandos, tempos, registro): /team-status detalhe
 - **Atenção:** aparece quando o sprint está em andamento, mas nada roda para a parte em construção há 20 min ou mais. Retome com `/sm sprint run`.
 - **Em andamento · Parado · A seguir:** o que está em construção ou em teste; o que parou e por quê, em uma frase; as próximas duas partes da fila.
 - **Precisa de você:** o que depende de você agora. Pode ser retomar o sprint pausado, responder a pergunta aberta na conversa do sprint ou uma das decisões da lista de pendências (`.team-project/README.md` §7, sem as já resolvidas).
-- **Quadro:** cada etapa com as suas partes. Etapas: em construção · em teste · paradas · sendo planejadas · na fila · prontas.
+- **Quadro:** cada etapa com as suas partes. Etapas: em construção · em teste · paradas · com plano pronto · sendo planejadas · na fila · prontas. As duas do 🟦 se separam pelo arquivo do plano (v3.77.1): **com plano pronto** já tem o plano em `plan/` e espera a construção; **sendo planejadas** ainda não tem.
 - **Revisão final** (v3.63.0): aparece quando o sprint chega à revisão da qualidade, antes da apresentação — a rodada, se passou, e os pontos abertos com quem os resolve. Exemplo: `Revisão final: rodada 2, reprovada · 2 achado(s) aberto(s) (1 com UX, 1 com desenvolvedor)`. No `kanban.md`, a seção **Validação do sprint** traz cada ponto em uma linha: o que é, a causa (código do app, desenho técnico, teste, tela, regra ou critério, aparelho) e quem resolve. Quando o aparelho de teste falha, a revisão **não** reprova: o time religa o aparelho e retoma os testes de onde pararam; se falhar de novo, a pergunta vem para você.
 
 **`/team-status detalhe`** (ou `/team-status técnico`, `/team-status 5 detalhe`) mostra a visão técnica, a mesma de antes da v3.59.0:
 
 ```text
-Sprint 5 · 16 Tasks · ✅ 1 · 🟪 0 · 🟨 0 · 🟦 13 · ⬜ 2 · 🔴 0
+Sprint 5 · 16 Tasks · ✅ 1 · 🟪 0 · 🟨 0 · 🟦 13 (11 com plano) · ⬜ 2 · 🔴 0
 Restante: 12 de 12,0 (estimativa)
 Run: sprint 5 em andamento desde 2026-11-02 14:31
 Agora: nenhum agente em execução
@@ -311,7 +313,7 @@ Esperando você: 2 decisão(ões) em README §7
   1. [ACME · S4 · ④ APK] Liberar o APK 1.05.30? …
 ```
 
-- **1ª linha:** o placar. ✅ fechada · 🟪 em verificação · 🟨 em construção · 🟦 com plano · ⬜ a fazer · 🔴 bloqueada.
+- **1ª linha:** o placar. ✅ fechada · 🟪 em verificação · 🟨 em construção · 🟦 na etapa de plano (entre parênteses, quantas já têm o plano em `plan/`) · ⬜ a fazer · 🔴 bloqueada.
 - **Restante:** quanto falta do sprint, pela estimativa do burndown.
 - **Run e Agora:** se um `sprint run` está rodando e quais agentes trabalham neste momento, em qual Task, há quanto tempo e o último comando.
 - **Em execução (v3.53.5):** a Task em construção e há quanto tempo, desde o último `start`. Também mostra o último sinal de vida dela, o mais recente entre o agente, a pasta do `verify`, a do `accept` e o relatório. Se a Task espera um comando (`verify`, `accept`, reparo do alvo), aparecem o tempo, a CPU, o processo em que ele espera e o último arquivo gravado. Use isto para ler uma espera longa:

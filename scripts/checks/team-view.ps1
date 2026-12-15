@@ -192,7 +192,7 @@ try {
             $o += ''; $o += 'Quadro:'
             $doneLog = @(Get-PlainDoneLog $S | ForEach-Object { $_.Id })
             foreach ($st in $script:PlainStages) {
-                $l = @($tasks | Where-Object { $(if ($_.Mark) { $_.Mark } else { $todo }) -eq $st.Mark })
+                $l = @($tasks | Where-Object { Test-PlainInStage $st $_ })   # v3.77.1: o 🟦 pelo plano
                 if (-not $l.Count) { continue }
                 if ($st.Mark -eq $E.Done -and $l.Count -gt 3) {
                     $rec = @($doneLog | Where-Object { @($l | ForEach-Object { $_.Id }) -contains $_ } | Select-Object -Unique | Select-Object -Last 3)
@@ -214,7 +214,7 @@ try {
         $o = @()
         $cols = @(@{ mk = $E.Build; t = 'Construção' }, @{ mk = $E.QA; t = 'Verificação' }, @{ mk = $E.Plan; t = 'Plano' }, @{ mk = $red; t = 'Bloqueada' }, @{ mk = $todo; t = 'A fazer' }, @{ mk = $E.Done; t = 'Fechada' })
         $count = { param($mk) @($tasks | Where-Object { $_.Mark -eq $mk }).Count }
-        $o += "$title · $($tasks.Count) Tasks · $($E.Done) $(& $count $E.Done) · $($E.QA) $(& $count $E.QA) · $($E.Build) $(& $count $E.Build) · $($E.Plan) $(& $count $E.Plan) · $todo $(& $count $todo) · $red $(& $count $red)"
+        $o += "$title · $($tasks.Count) Tasks · $($E.Done) $(& $count $E.Done) · $($E.QA) $(& $count $E.QA) · $($E.Build) $(& $count $E.Build) · $($E.Plan) $(& $count $E.Plan)$(& { $pr = @($tasks | Where-Object { $_.Mark -eq $E.Plan -and $_.PlanReady }).Count; if ($pr) { " ($pr com plano)" } }) · $todo $(& $count $todo) · $red $(& $count $red)"
 
         # Estimativa restante: primeira e última linha da Série.
         $chart = Get-RecordPath $S; $chartText = if (Test-Path -LiteralPath $chart) { Read-Text $chart } else { '' }   # v3.60.0: Série e Registro no consumption.md

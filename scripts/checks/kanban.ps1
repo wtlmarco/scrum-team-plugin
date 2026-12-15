@@ -291,7 +291,7 @@ function Format-PlainBoard($Items, [string]$Nl) {
     if (-not @($Items).Count) { return 'Nenhuma parte no quadro ainda.' }
     $o = @()
     foreach ($st in $script:PlainStages) {
-        $l = @($Items | Where-Object { $_.Mark -eq $st.Mark }); if (-not $l.Count) { continue }
+        $l = @($Items | Where-Object { Test-PlainInStage $st $_ }); if (-not $l.Count) { continue }   # v3.77.1: o 🟦 pelo plano
         if ($o.Count) { $o += '' }
         $o += "**$($st.Mark) $($st.Plural) ($($l.Count))**"
         foreach ($it in $l) { $o += "- $($it.Label)" + $(if ($it.Why) { " — $($it.Why)" } else { '' }) + $(if ($it.Eta -and $it.Mark -ne $script:PlainRed) { " · $($it.Eta)" } else { '' }) }
@@ -438,7 +438,7 @@ try {
         $tasks = @(); if ($rawTasks.Count) { $tasks = @($rawTasks | ForEach-Object {
             $mk = if ($_.Mark) { $_.Mark } else { $tdK }
             $why = if ($mk -eq $rdK -and $blkR.ContainsKey($_.Id)) { Get-PlainReason ([string]@($blkR[$_.Id])[-1]) } else { '' }
-            [pscustomobject]@{ Mark = $mk; Label = ((Get-PlainLabel $pn $_.Id) -replace '\|', '/'); Why = $why; Eta = $(if ($mk -ne $E.Done) { Get-EtaText $sc $_.Id $_.Est } else { '' }) } }) }
+            [pscustomobject]@{ Mark = $mk; PlanReady = [bool]$_.PlanReady; Label = ((Get-PlainLabel $pn $_.Id) -replace '\|', '/'); Why = $why; Eta = $(if ($mk -ne $E.Done) { Get-EtaText $sc $_.Id $_.Est } else { '' }) } }) }
         $rounds = @(Get-Rounds $tp ".team-project/sprints/$n/consumption.md")
         # v3.51.4: ler, mudar e regravar sob a trava do kanban.md — a G16 e o mark.ps1 escrevem nele ao mesmo tempo (garden item 23).
         $null = Invoke-WithFileLock $kb {

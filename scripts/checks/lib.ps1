@@ -3016,6 +3016,10 @@ function Get-SprintTasks([string]$S) {
         # o caminho entre crases e, sem ele, o plano único plan/<ID>-*.md no disco. O next pedia de novo ao Arquiteto os seis
         # planos já escritos, porque a sessão não tinha trocado o destino do link.
         if (-not $pp -or $pp -match '^plan/?$') { $pp = Resolve-BoardPlan $S $idm.Value $planCell }
+        # v3.77.1 (garden S9, 14/12): o plano existe no disco (PlanReady) e a coluna Plano já tem o link para ele (PlanLinked). O
+        # quadro dividia o 🟦 só pela marca: 98 planos prontos e 10 nunca escritos apareciam juntos como "Sendo planejadas".
+        $pReady = [bool]($pp -and $pp -notmatch '^plan/?$' -and (Test-Path -LiteralPath (Join-Path $S $pp) -PathType Leaf))
+        $pLinked = [bool]($pReady -and $pm.Success -and $pm.Groups[1].Value -eq $pp)
         $deps = @([regex]::Matches((& $col 'Depende'), $script:TaskIdRe) | ForEach-Object { $_.Value })
         $cenCell = & $col 'Cenários'
         $scn = @(Get-ScenarioIds $cenCell -TargetOnly)
@@ -3039,7 +3043,7 @@ function Get-SprintTasks([string]$S) {
         $em = [regex]::Match((Clean-Cell (& $col 'Est')), '\d+(?:[.,]\d+)?'); $est = if ($em.Success) { [double]($em.Value -replace ',', '.') } else { $null }
         # v3.67.0: a Trilha do quadro (plena · leve · sdd). A Task do SDD (Trilha sdd) não vai ao dev: a consolidação a executa.
         $track = ((Clean-Cell (& $col 'Trilha')) -replace '[*`]', '').Trim().ToLowerInvariant()
-        $tasks += [pscustomobject]@{ Id = $idm.Value; Title = (Clean-Cell (& $col 'Task')); Story = $story; Mark = $mk; Deps = $deps; Plan = $pp; Scenarios = $scn; TestScenarios = $tst; ScenariosFrom = $from; BacklogScenarios = @($bScn + $bTst); ScenariosDiverge = [bool]$div; AcceptWaiver = $waiver; AcceptCommand = $acmd; Verification = $pver; Est = $est; Track = $track }
+        $tasks += [pscustomobject]@{ Id = $idm.Value; Title = (Clean-Cell (& $col 'Task')); Story = $story; Mark = $mk; Deps = $deps; Plan = $pp; PlanReady = $pReady; PlanLinked = $pLinked; Scenarios = $scn; TestScenarios = $tst; ScenariosFrom = $from; BacklogScenarios = @($bScn + $bTst); ScenariosDiverge = [bool]$div; AcceptWaiver = $waiver; AcceptCommand = $acmd; Verification = $pver; Est = $est; Track = $track }
     }
     # v3.67.5 (sprint 8 do garden): dependência de Task dividida — a T-117 saiu do quadro (virou T-117a e T-117b) e quem dependia
     # dela ficava bloqueado para sempre. A dependência que não está no quadro e tem filhas nele (o mesmo ID + uma letra) passa a

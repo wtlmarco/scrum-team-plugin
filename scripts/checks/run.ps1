@@ -2125,6 +2125,17 @@ try {
     $planner = Get-RunPlanner $Root
     $imp = @(Import-PlanReturns $planner)
     if ($imp.Count) { foreach ($l in $imp) { Out $l }; $tasks = @(Get-SprintTasks $S) }
+    # v3.77.1 (garden S9, 14/12): a coluna Plano dizia "a escrever" com o plano gravado (T-179 e mais 97) — o link era a sessão
+    # que punha à mão, e nos planos em grupo ela não punha. O plano que existe em plan/ e não tem link ganha o link aqui, como o
+    # plano externo (Set-BoardPlan). O quadro já achava o plano pelo nome; muda o que se lê na coluna.
+    $unl = @($tasks | Where-Object { $_.PlanReady -and -not $_.PlanLinked })
+    if ($unl.Count) {
+        $lk = @($unl | Where-Object { Set-BoardPlan $_.Id $_.Plan } | ForEach-Object { $_.Id })
+        if ($lk.Count) {
+            Out "  quadro: link do plano gravado na coluna Plano — $(@($lk | Select-Object -First 8) -join ', ')$(if ($lk.Count -gt 8) { " e mais $($lk.Count - 8)" }) (v3.77.1)"
+            $tasks = @(Get-SprintTasks $S)
+        }
+    }
     $xst = Get-PackState
     foreach ($gid in @($xst.gaps.Keys | Where-Object { $xst.gaps[$_].fix })) {
         $gt = @($tasks | Where-Object { $_.Id -eq $gid }) | Select-Object -First 1
