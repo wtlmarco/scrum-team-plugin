@@ -267,7 +267,7 @@ function Get-QmTaskPrior([string]$Root, [string]$TaskId, [string[]]$Files, [stri
 function Invoke-QmTaskMeasure([string]$Root, [string]$Dir, [string[]]$Scope, [string]$Tree, [double]$LimitMin, $EnvExtra, [string]$TaskId = '', [string[]]$Foreign = @()) {
     $ctx = Get-QmContext $Root
     $prod = @(@($Scope) | ForEach-Object { ConvertTo-QmPath $_ } | Where-Object { $_ -and (Test-QmProdCode $Root $_) } | Select-Object -Unique)
-    $res = [ordered]@{ at = (Get-QmNow); tree = $Tree; base = [string](Get-QmProp $ctx.Base 'at'); applies = $false; why = ''; files = @($prod); owned = $null; enforcement = ''; enforcementWhy = ''; rows = @(); violations = @(); unmeasured = @(); warnings = @(); measure = ''; error = '' }
+    $res = [ordered]@{ at = (Get-QmNow); tree = $Tree; base = [string](Get-QmProp $ctx.Base 'at'); baseStamp = (Get-QmBaselineStamp $Root); applies = $false; why = ''; files = @($prod); owned = $null; enforcement = ''; enforcementWhy = ''; rows = @(); violations = @(); unmeasured = @(); warnings = @(); measure = ''; error = '' }
     $own = if ($prod.Count) { Get-QmTaskLines $Root $TaskId $prod $Foreign } else { $null }
     $judge = @($prod)
     if ($own) {

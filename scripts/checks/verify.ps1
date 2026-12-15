@@ -1179,9 +1179,14 @@ try {
             $scopeQ = if ($planFile -and (Test-Path -LiteralPath $planFile -PathType Leaf)) { @(Get-PlanScope (Read-Text $planFile)) } else { @() }
             $prodKey = (@($scopeQ | ForEach-Object { ConvertTo-QmPath $_ } | Where-Object { Test-QmProdCode $Root $_ } | Sort-Object -Unique) -join '|')
             # mesma árvore, mesma régua e a mesma lista de produção do plano: a medida vale. v3.73.0: a medida de antes dela
-            # (sem "owned") julgava o arquivo inteiro — não se reaproveita.
-            if ($qjOld -and [string]$qjOld.tree -eq $tree -and -not $qjOld.error -and [string]$qjOld.base -eq $baseAt -and ((@($qjOld.files) | Sort-Object -Unique) -join '|') -eq $prodKey -and $qjOld.PSObject.Properties['owned']) { $qm = $qjOld; $qmLines += "qualidade: medida de $($qm.at) reaproveitada (mesma árvore)" }
+            # (sem "owned") julgava o arquivo inteiro — não se reaproveita. v3.77.2: "mesma régua" é o baseline.json inteiro
+            # (Get-QmBaselineStamp), não só o "at" — a exceção do -Debt muda a régua sem mudar o "at"; sem a impressão
+            # (medida anterior à v3.77.2), mede de novo.
+            $baseStamp = Get-QmBaselineStamp $Root
+            $sameRuler = $qjOld -and [string]$qjOld.base -eq $baseAt -and $qjOld.PSObject.Properties['baseStamp'] -and [string]$qjOld.baseStamp -eq $baseStamp
+            if ($qjOld -and [string]$qjOld.tree -eq $tree -and -not $qjOld.error -and $sameRuler -and ((@($qjOld.files) | Sort-Object -Unique) -join '|') -eq $prodKey -and $qjOld.PSObject.Properties['owned']) { $qm = $qjOld; $qmLines += "qualidade: medida de $($qm.at) reaproveitada (mesma árvore, mesma régua)" }
             else {
+                if ($qjOld -and [string]$qjOld.tree -eq $tree -and -not $sameRuler) { $qmLines += "qualidade: a régua mudou desde a medida de $($qjOld.at) (exceção ou régua regravada) — medida de novo" }
                 # v3.73.0: só as linhas da Task (git blame) — o alheio que segue igual desde o início dela não é dela.
                 $sQ = if ($planFile) { Split-Path (Split-Path $planFile) } else { '' }
                 $alienQ = if ($sQ -and (Test-Path -LiteralPath (Join-Path $sQ 'handoff'))) { @(Get-ForeignUnchanged $Root $sQ $Task) } else { @() }
