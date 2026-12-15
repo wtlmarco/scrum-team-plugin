@@ -3049,6 +3049,28 @@ Put $ps $plS ($sHead + "**Série:** migração movida, corpo igual — src/verso
 $r = Invoke-Check 'plan.ps1' @('-Plan', $plS, '-Root', $ps)
 Check 'v3.77.0 regra 41: série com receita, critério e a lista inteira → ok' @{ Code = 0; Out = $r.Out } 0 @('\| série \| ok \| 1 série\(s\) com receita e critério por comando; 24 arquivo\(s\) da série na lista fechada')
 
+# 18a4. v3.77.1 (garden S9, 14/12: 108 partes em "Sendo planejadas", 98 com o plano já escrito; a coluna Plano dizia "a escrever"):
+# o 🟦 se divide pelo arquivo do plano no quadro, no Resumo e no /team-status; o next grava o link do plano que existe.
+$pq = Join-Path $tmp 'plano-pronto'; New-Project $pq
+$pqB = Join-Path $pq '.team-project/sprints/1/sprint-backlog.md'
+$pqT = [System.IO.File]::ReadAllText($pqB, $utf8)
+$pqT = $pqT.Replace("| $($e.todo) T-041a | Variante | 1 | dev | T-041 | [``plan/T-041a-x.md``](plan/) |", "| $($e.plan) T-041a | Variante | 1 | dev | T-041 | a escrever (Arquiteto) |")
+$pqT = $pqT.Replace("| nenhum aplicável — refatoração interna | teste |", "| nenhum aplicável — refatoração interna | teste |`n| $($e.plan) T-041b | Outra variante | 1 | dev | T-041a | a escrever (Arquiteto) | [``evidence/T-041b.md``](evidence/) | nenhum aplicável — refatoração interna | teste |")
+Put $pq '.team-project/sprints/1/sprint-backlog.md' $pqT
+Put $pq '.team-project/sprints/1/plan/T-041a-x.md' "# Plano de Implementação — T-041a Variante`n"
+$null = Invoke-Check 'kanban.ps1' @('-Sprint', '1', '-Init', '-Opened', '2026-09-01', '-Root', $pq)
+$r = Invoke-Check 'kanban.ps1' @('-Root', $pq)
+Check 'v3.77.1: o quadro divide o 🟦 pelo arquivo do plano — com plano pronto (T-041a) e sendo planejadas (T-041b)' @{ Code = $r.Code; Out = [System.IO.File]::ReadAllText((Join-Path $pq '.team-project/sprints/1/kanban.md'), $utf8) } 0 @("\*\*$($e.plan) Com plano pronto \(1\)\*\*\r?\n- [^\r\n]*\(T-041a\)", "\*\*$($e.plan) Sendo planejadas \(1\)\*\*\r?\n- [^\r\n]*\(T-041b\)")
+$r = Invoke-Check 'team-view.ps1' @('-View', 'status', '-Root', $pq)
+Check 'v3.77.1: o /team-status também divide o 🟦' $r 0 @("$($e.plan) Com plano pronto \(1\)\r?\n\s+· [^\r\n]*\(T-041a\)", "$($e.plan) Sendo planejadas \(1\)\r?\n\s+· [^\r\n]*\(T-041b\)")
+$r = Invoke-Check 'team-view.ps1' @('-View', 'status', '-Detail', '-Root', $pq)
+Check 'v3.77.1: o /team-status detalhe conta quantas 🟦 têm plano' $r 0 @("$($e.plan) 2 \(1 com plano\)")
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pq)
+$pqRow = @(([System.IO.File]::ReadAllText($pqB, $utf8) -split "`r?`n") | Where-Object { $_ -match 'T-041[ab] \|' }) -join "`n"
+Check 'v3.77.1: o next grava na coluna Plano o link do plano que existe e deixa a Task sem plano como estava' @{ Code = 0; Out = $r.Out + "`n" + $pqRow } 0 @('quadro: link do plano gravado na coluna Plano — T-041a \(v3\.77\.1\)', 'T-041a \| Variante \| 1 \| dev \| T-041 \| \[`plan/T-041a-x\.md`\]\(plan/T-041a-x\.md\) \|', 'T-041b \| Outra variante \| 1 \| dev \| T-041a \| a escrever \(Arquiteto\) \|')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pq)
+Check 'v3.77.1: com o link já na coluna, o next não regrava' @{ Code = 0; Out = $r.Out } 0 @('^(?![\s\S]*link do plano gravado)')
+
 # 18b. item 1, plano externo: o plano devolvido acima de 30 KB vai à divisão, não a um pacote de correção.
 $xg = Join-Path $tmp 'externo-grande'; New-Project $xg
 Put $xg '.team-project/architect/breakdown/S1.md' $bdText

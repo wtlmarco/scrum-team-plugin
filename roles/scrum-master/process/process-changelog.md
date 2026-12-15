@@ -142,6 +142,12 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 **Pendente do stakeholder:** nada.
 
+### Addendum v3.77.1 — o quadro separa o plano pronto do plano por fazer, e o link do plano vai à coluna pelo `next` (SM) — 14/12/2026
+
+**Instrução:** (stakeholder, 14/12/2026) relato do S9 do garden ("108 sendo planejadas, 98 com plano"); depois, "sim" ao conserto proposto.
+**Classificação:** instrumento (`kanban.ps1`, `team-view.ps1`, `plain.ps1`, `lib.ps1`, `run.ps1 next`) · regra (`sprint-run.md`: o 🟦 em duas etapas; o link do plano é do `next`, não da sessão).
+**Por quê:** a marca 🟦 vale do disparo do plano até o dev começar, e o quadro a chamava só de "Sendo planejadas": 98 planos prontos e 10 nunca escritos apareciam juntos. A coluna Plano ficava em "a escrever" porque o link era passo à mão da sessão, que os planos em grupo (v3.76) multiplicaram. A marca não muda, para o Registro de transições e o R24 seguirem iguais.
+
 ---
 
 ## v3.76 — Os planos que leem o mesmo código saem de um Arquiteto só: o grupo cresce até o contexto que ele ocupa, e a falta de ficha deixa de mandar a História inteira (SM + Arquiteto) — 14/12/2026

@@ -37,7 +37,7 @@
 **🔴 Paradas (<k>)**
 - <nome da parte> (T-<nnn>) — <motivo em frase simples>
 
-**🟦 Sendo planejadas (<k>)** · **⬜ Na fila (<k>)** · **✅ Prontas (<k>)** — *(a mesma forma; a ordem é 🟨 · 🟪 Em teste · 🔴 · 🟦 · ⬜ · ✅, e etapa vazia não aparece)*
+**🟦 Com plano pronto (<k>)** · **🟦 Sendo planejadas (<k>)** · **⬜ Na fila (<k>)** · **✅ Prontas (<k>)** — *(a mesma forma; a ordem é 🟨 · 🟪 Em teste · 🔴 · 🟦 com plano · 🟦 sem plano · ⬜ · ✅, e etapa vazia não aparece. v3.77.1: o 🟦 se divide pelo arquivo do plano em `plan/`; a marca é a mesma)*
 *(v3.60.0: cada parte aberta leva ` · falta ~<tempo> · termina por volta de <dd/mm às hh:mm>`, pelo ritmo medido no sprint, na ordem da fila.)*
 
 ## Depois das Tasks

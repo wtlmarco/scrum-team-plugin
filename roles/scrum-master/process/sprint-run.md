@@ -13,7 +13,7 @@ O stakeholder acompanha o sprint por frases simples e diretas, que alguém de ne
 - **A fala da sessão ao fim do turno é essa linha, copiada**, uma por turno e sem acrescentar nada. Não entram `PRÓXIMA AÇÃO`, nome de script, regra (R7, G20), marcador sem palavra, "executor de Task", "GAP", "accept", caminho de arquivo nem contagem de tokens. Turno sem `next` novo (a volta do watcher com `vivo`): nenhuma fala.
 - **Quando o stakeholder pede detalhe** ("por quê?", "o que é a T-081?", "detalhe técnico"), a sessão responde com o técnico, curto, citando o arquivo, e volta às frases simples no turno seguinte. O `/team-status detalhe` mostra o mesmo sem custo.
 - **O formulário** segue o formato do H1 ([`templates/stakeholder-question.md`](../templates/stakeholder-question.md)). Quando o `next` manda levar uma decisão, a linha `PARA O STAKEHOLDER:` vem antes do formulário.
-- **O `kanban.md` e o `/team-status` falam a mesma língua** (`scripts/checks/plain.ps1`, fonte única das frases). O `kanban.md` abre pelo Resumo em palavras simples e o `/team-status` pela visão simples. O registro técnico fica no fim do `kanban.md`, sob **Detalhe técnico**, e no `/team-status detalhe`.
+- **O `kanban.md` e o `/team-status` falam a mesma língua** (`scripts/checks/plain.ps1`, fonte única das frases). O `kanban.md` abre pelo Resumo em palavras simples e o `/team-status` pela visão simples. O registro técnico fica no fim do `kanban.md`, sob **Detalhe técnico**, e no `/team-status detalhe`. O 🟦 aparece em duas etapas pelo arquivo do plano: **Com plano pronto** (o plano está em `plan/`) e **Sendo planejadas** (ainda sem plano). A marca é uma só, e o `next` grava na coluna Plano o link do plano que já existe (v3.77.1).
 
 ## O sprint, em seis etapas
 
