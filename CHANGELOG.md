@@ -13,6 +13,23 @@
 
 ---
 
+## v3.77.1 — 2026-12-14
+**Branch:** `fix/v3.77.1` a partir de `develop` (`9a4f61c`, com a v3.77.0) · **Origem:** relato do garden no S9 (o quadro mostrava 108 partes "Sendo planejadas") · **Processo:** sim (addendum da v3.77, SM) · **Regra nova:** nenhuma
+
+**O problema:** no S9 do garden, o quadro mostrava 108 partes em "Sendo planejadas". Dessas, 98 já tinham o plano em `plan/` e esperavam a fila de um dev só; as 10 sem plano (T-203 a T-212) tinham o planejamento disparado em 13/12 pelo lote que parou no limite de 5 horas. O quadro separava só pela marca 🟦, que vale do disparo do plano até o dev começar. E a coluna Plano dizia "a escrever" com o plano gravado (T-179): o link era a sessão que punha à mão, e nos planos em grupo ela não punha.
+
+**O que entra:**
+- **O 🟦 dividido pelo arquivo do plano** (`lib.ps1` `Get-SprintTasks` ganha `PlanReady` e `PlanLinked`; `plain.ps1` `Test-PlainInStage`): o quadro do `kanban.md`, o "## Resumo" e o `/team-status` mostram **Com plano pronto** e **Sendo planejadas**; o `/team-status detalhe` conta `🟦 N (k com plano)`. A marca não muda: o Registro de transições e o R24 seguem iguais.
+- **O link na coluna Plano pelo `next`** (`run.ps1`, `Set-BoardPlan` do plano externo): o plano que existe em `plan/` e não tem link na coluna ganha o link; a Task sem plano fica como está.
+- Docs: `how-to.md` (`/team-status`), modelo `kanban.md`, `sprint-run.md`.
+
+**Suíte:** quadro, `/team-status` e detalhe com uma Task de plano pronto e uma sem plano; o `next` grava o link só na que tem plano, e não regrava na volta seguinte.
+
+**Como verificar:** `run-all-tests.ps1 -Only 'v3\.77\.1|v3\.53\.2|v3\.59\.0|v3\.67\.5|v3\.53\.4'` → 214 casos · 0 falharam · `-Full` → 1638 casos · 1 falhou (PAR-08, a rolagem da paridade CDP que já oscilou na v3.76.0; rodado de novo: 8 casos · 0 falharam) · C3 ok (R17 bloco v3.77 com 4291 bytes)
+
+**Projeto antigo:** nada a fazer. O próximo `next` grava os links que faltam, e a próxima regravação do quadro já sai dividida.
+
+---
 ## v3.77.0 — 2026-12-14
 **Branch:** `feat/v3.76.0` (a mesma da v3.76.0, a pedido do stakeholder: um PR só) a partir de `develop` (`c150190`) · **Origem:** `melhorias/plano-lote-de-planos.md`, Entrega B (D4 e D5) · **Processo:** sim (v3.77, Arquiteto + Dev) · **Regra nova:** a 41 do plano e a 12 da ficha
 

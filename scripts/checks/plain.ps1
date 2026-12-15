@@ -20,11 +20,21 @@ $script:PlainStages = @(
     @{ Mark = $script:PlainBuild; Plural = 'Em construção'; Singular = 'em construção' },
     @{ Mark = $script:PlainQA; Plural = 'Em teste'; Singular = 'em teste' },
     @{ Mark = $script:PlainRed; Plural = 'Paradas'; Singular = 'parada' },
-    @{ Mark = $script:PlainPlan; Plural = 'Sendo planejadas'; Singular = 'sendo planejada' },
+    @{ Mark = $script:PlainPlan; Ready = $true; Plural = 'Com plano pronto'; Singular = 'com plano pronto, esperando a construção' },
+    @{ Mark = $script:PlainPlan; Ready = $false; Plural = 'Sendo planejadas'; Singular = 'sendo planejada' },
     @{ Mark = $script:PlainTodo; Plural = 'Na fila'; Singular = 'na fila' },
     @{ Mark = $script:PlainDone; Plural = 'Prontas'; Singular = 'pronta' })
-function Get-PlainStage([string]$Mark) {
-    foreach ($s in $script:PlainStages) { if ($Mark -and $Mark.Contains($s.Mark)) { return $s.Singular } }
+# v3.77.1 (garden S9, 14/12: 108 partes em "Sendo planejadas", 98 delas com o plano já escrito): o 🟦 se divide pelo arquivo do
+# plano (PlanReady do Get-SprintTasks) — "Com plano pronto" espera a construção; "Sendo planejadas" ainda não tem plano. A marca
+# não muda (o Registro de transições e o R24 seguem iguais); muda só o que quem acompanha lê.
+function Test-PlainInStage($Stage, $Item) {
+    $mk = if ($Item.Mark) { [string]$Item.Mark } else { $script:PlainTodo }
+    if ($mk -ne $Stage.Mark) { return $false }
+    if (-not $Stage.ContainsKey('Ready')) { return $true }
+    return ([bool]($Item.PSObject.Properties['PlanReady'] -and $Item.PlanReady) -eq $Stage.Ready)
+}
+function Get-PlainStage([string]$Mark, [bool]$Ready = $false) {
+    foreach ($s in $script:PlainStages) { if ($Mark -and $Mark.Contains($s.Mark) -and (-not $s.ContainsKey('Ready') -or $s.Ready -eq $Ready)) { return $s.Singular } }
     return 'na fila'
 }
 
