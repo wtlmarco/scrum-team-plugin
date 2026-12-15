@@ -1,4 +1,4 @@
-﻿# Changelog de Entregas
+# Changelog de Entregas
 
 > Versionamento de **entrega** do plugin, no padrão `vMAJOR.MINOR.PATCH` (`v2.x.y`).
 > **Não confundir** com o [changelog do processo](roles/scrum-master/process/process-changelog.md) (`vX.Y`), que registra a evolução interna das regras de trabalho do time — esse é alimentado pelo `/review`.
@@ -13,6 +13,18 @@
 
 ---
 
+## v3.77.2 — 2026-12-15
+**Branch:** `fix/v3.77.2` a partir de `develop` (`a770ea5`, com a v3.77.1) · **Origem:** relato do garden no S9 (T-178 bloqueada pela Q1 com as exceções da DT-009 já gravadas) · **Processo:** não · **Regra nova:** nenhuma
+
+**O problema:** o verify full da T-178 mediu às 08:56 e reprovou a Q1 em 5 arestas de `regras-colheita.ts`. Às 08:58 o `quality.ps1 -Debt` gravou as 5 exceções da DT-009 na régua. O verify seguinte, com a mesma árvore, reaproveitou a medida reprovada: a reutilização comparava só o `at` da régua, e a exceção muda a régua sem mudar o `at`. O close repetia a violação e mandava o dev corrigir o código; apagar o `quality.json` à mão não era de ninguém.
+
+**O que entra:**
+- **A impressão digital da régua** (`quality-lib.ps1` `Get-QmBaselineStamp`, SHA-256 do `baseline.json`): a medida da Task grava `baseStamp`. O verify full só reaproveita a medida com a mesma árvore **e** a mesma impressão; com a régua mudada, mede de novo e diz por quê. A medida anterior à v3.77.2, sem a impressão, é medida de novo uma vez.
+- **O close pela régua de hoje** (`close.ps1` R7-qualidade): a violação de uma medida feita contra outra régua não manda corrigir o código; manda rodar o verify full de novo (a suíte da mesma árvore é reaproveitada, só a medida é refeita).
+
+**No projeto:** depois de atualizar o plugin, rode o `verify.ps1 -Task <ID> -Mode full` da Task bloqueada (no garden, T-178) e o close. Não apague o `quality.json`.
+
+---
 ## v3.77.1 — 2026-12-14
 **Branch:** `fix/v3.77.1` a partir de `develop` (`9a4f61c`, com a v3.77.0) · **Origem:** relato do garden no S9 (o quadro mostrava 108 partes "Sendo planejadas") · **Processo:** sim (addendum da v3.77, SM) · **Regra nova:** nenhuma
 
