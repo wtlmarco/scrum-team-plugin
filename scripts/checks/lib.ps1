@@ -3204,7 +3204,8 @@ function Get-SeriesPoints([string]$Text) {
     $out = @()
     foreach ($r in $t.Rows) {
         $at = ConvertTo-ScheduleDate (Get-Cell $r $di); $rem = ConvertTo-ScheduleNumber (Get-Cell $r $ri)
-        if ($at -and $null -ne $rem) { $out += [pscustomobject]@{ At = $at; Rem = $rem; Timed = ((Get-Cell $r $di) -match '\d{2}:\d{2}') } }
+        # v3.78.0: a linha com data e sem número no restante ("---", garden S9) conta para o início, não para o restante.
+        if ($at) { $out += [pscustomobject]@{ At = $at; Rem = $rem; Timed = ((Get-Cell $r $di) -match '\d{2}:\d{2}') } }
     }
     return $out
 }
@@ -3216,6 +3217,48 @@ function Get-BuildStarts([string]$Text) {
         if (((Get-Cell $r 1) -split '→')[-1].Trim() -ne $E.Build) { continue }
         $at = ConvertTo-ScheduleDate (Get-Cell $r 2); if ($at) { $h[$ids[0].Value] = $at } } }
     return $h
+}
+# v3.78.0 (pedido do stakeholder, 15/12/2026: "o gráfico do Burndown precisa ser corrigido"): quando cada Task passou a ✅ pela
+# última vez, pelo Registro de transições. $null sem o Registro (sprint anterior a ele): o burndown fica com a Série.
+function Get-DoneDates([string]$Text) {
+    $sec = Get-Section $Text '^##\s+Registro de transi'; if (-not $sec) { return $null }
+    $h = @{}
+    foreach ($t in (Get-Tables $sec)) { foreach ($r in $t.Rows) {
+        $ids = @([regex]::Matches((Get-Cell $r 0), $script:TaskIdRe)); if ($ids.Count -ne 1) { continue }
+        $to = ((Get-Cell $r 1) -split '→')[-1].Trim()
+        $at = ConvertTo-ScheduleDate (Get-Cell $r 2); if (-not $at) { continue }
+        if ($to -eq $E.Done) { $h[$ids[0].Value] = $at } elseif ($h.ContainsKey($ids[0].Value)) { $h.Remove($ids[0].Value) } } }
+    return $h
+}
+# v3.78.0 (garden S9): a Série e o Registro de transições do kanban.md vão ao consumption.md do sprint. Até a v3.77.2 só iam
+# quando o consumption.md não tinha a seção — o modelo dele já nasce com as duas vazias, e então a linha 0 ficava no kanban.md,
+# o mark.ps1 gravava no consumption.md a partir da linha de separação ("---", depois 0 no restante) e o burndown marcava 0 em
+# todos os dias. Agora as linhas do kanban.md que faltam entram no começo da tabela do consumption.md e a seção sai do
+# kanban.md. Só texto, sem gravar: @{ Kanban; Cons; Moved = @(seções levadas) }.
+function Merge-SprintRecord([string]$KanbanText, [string]$ConsText) {
+    $cnl = if ($ConsText.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $moved = @()
+    foreach ($h in @('S[ée]rie', 'Registro de transi')) {
+        $mm = [regex]::Match($KanbanText, '(?ms)^##\s+' + $h + '[^\r\n]*\r?\n.*?(?=^##\s|\z)')
+        if (-not $mm.Success) { continue }
+        $cs = [regex]::Match($ConsText, '(?ms)^##\s+' + $h + '[^\r\n]*\r?\n.*?(?=^##\s|\z)')
+        if (-not $cs.Success) {
+            $ConsText = $ConsText.TrimEnd() + $cnl + $cnl + ($mm.Value.TrimEnd() -replace '\r?\n', $cnl) + $cnl
+        } else {
+            $kRows = @(($mm.Value -split '\r?\n') | Where-Object { $_.TrimStart().StartsWith('|') -and $_ -notmatch '^\s*\|[\s:\-|]+\|\s*$' } | Select-Object -Skip 1)
+            $cLines = @($cs.Value -split '\r?\n')
+            $have = @($cLines | ForEach-Object { $_.Trim() })
+            $add = @($kRows | Where-Object { $have -notcontains $_.Trim() })
+            $sep = -1; for ($i = 0; $i -lt $cLines.Count; $i++) { if ($cLines[$i] -match '^\s*\|[\s:\-|]+\|\s*$') { $sep = $i; break } }
+            if ($add.Count -and $sep -ge 0) {
+                $nb = @($cLines[0..$sep]) + $add + $(if ($sep + 1 -lt $cLines.Count) { @($cLines[($sep + 1)..($cLines.Count - 1)]) } else { @() })
+                $ConsText = $ConsText.Substring(0, $cs.Index) + ($nb -join $cnl) + $ConsText.Substring($cs.Index + $cs.Length)
+            }
+        }
+        $KanbanText = $KanbanText.Remove($mm.Index, $mm.Length)
+        $moved += $(if ($h -like 'S*') { 'Série' } else { 'Registro de transições' })
+    }
+    return [pscustomobject]@{ Kanban = $KanbanText; Cons = $ConsText; Moved = $moved }
 }
 function Get-SprintSchedule([string]$Root, [string]$S, $Now = $null) {
     # TEAM_SCHEDULE_NOW ("aaaa-mm-dd hh:mm"): o "agora" fixo dos testes (run-check-tests.ps1); fora deles, o relógio.
@@ -3240,7 +3283,9 @@ function Get-SprintSchedule([string]$Root, [string]$S, $Now = $null) {
     $open = @($tasks | Where-Object { $_.Mark -ne $E.Done })
     $doneU = [double](@($tasks | Where-Object { $_.Mark -eq $E.Done } | ForEach-Object { & $est $_ }) | Measure-Object -Sum).Sum
     $remU = [double](@($open | ForEach-Object { & $est $_ }) | Measure-Object -Sum).Sum
-    $planned = if ($pts.Count) { $pts[0].Rem } else { $doneU + $remU }
+    # v3.78.0: Série sem a linha de abertura válida (restante 0 ou sem número, garden S9) → o quadro de hoje.
+    $planned = if ($pts.Count -and $pts[0].Rem -gt 0) { $pts[0].Rem } else { $doneU + $remU }
+    $doneAt = Get-DoneDates $recT
     # Prazo
     $rd = Join-Path $Root '.team-project/README.md'; $rt = if (Test-Path -LiteralPath $rd) { Read-Text $rd } else { '' }
     $unit = [string](Get-LabelValue $rt 'Unidade de estimativa')
@@ -3278,7 +3323,10 @@ function Get-SprintSchedule([string]$Root, [string]$S, $Now = $null) {
     $days = @(); $cur = $planned
     for ($d = 0; $d -le $last; $d++) {
         $day = $start.Date.AddDays($d)
-        foreach ($p in $pts) { if ($p.At.Date -le $day) { $cur = $p.Rem } }
+        # v3.78.0: o restante de cada dia pelo Registro — o das partes abertas mais o das prontas depois desse dia, com a
+        # estimativa do quadro. A Série só serve quando não há Registro (o Est. restante dela podia sair 0 ou "---").
+        if ($null -ne $doneAt) { $cur = $remU + [double](@($tasks | Where-Object { $_.Mark -eq $E.Done -and $doneAt.ContainsKey($_.Id) -and $doneAt[$_.Id].Date -gt $day } | ForEach-Object { & $est $_ }) | Measure-Object -Sum).Sum }
+        else { foreach ($p in $pts) { if ($p.At.Date -le $day -and $null -ne $p.Rem) { $cur = $p.Rem } } }
         $ideal = if ($null -ne $endDay -and $endDay -gt 0) { [Math]::Max(0.0, $planned * (1 - $d / $endDay)) } elseif ($null -ne $endDay) { 0.0 } else { $null }
         # Hoje vale o restante do quadro (a Série pode atrasar em relação ao quadro; no garden S6 ela marcava 0 com 2 abertas).
         $days += [pscustomobject]@{ Day = $d; Date = $day; Real = $(if ($d -lt $today) { $cur } elseif ($d -eq $today) { $remU } else { $null }); Ideal = $ideal }

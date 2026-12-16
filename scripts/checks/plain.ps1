@@ -161,16 +161,18 @@ function Get-PlainReason([string]$Why) {
         '(?i)ids? n[ãa]o publicados'                    { return 'o teste no app não enxerga os elementos da tela; precisa de uma decisão' }
         # v3.68.0 (garden S8): "emulador ou Docker" para toda parada de ambiente mandava procurar o que o projeto nem usa — a
         # suíte tinha passado do tempo máximo. Cada causa na sua frase; a genérica fica por último.
-        '(?i)teto(?! de contexto)|tempo esgotado|tempo m[áa]ximo|estour|exit 124|passou de \d+ min' { return 'os testes passaram do tempo máximo configurado no projeto' }
+        # v3.78.0 (garden S9, T-172): "teto" casava dentro de "Arquiteto" — palavra inteira.
+        '(?i)\bteto\b(?! de contexto)|tempo esgotado|tempo m[áa]ximo|estour|exit 124|passou de \d+ min' { return 'os testes passaram do tempo máximo configurado no projeto' }
         '(?i)m[áa]quina ocupada|carga da m[áa]quina|m[áa]quina (est[áa] )?lenta|suspens' { return 'a máquina estava ocupada ou suspensa durante os testes' }
         '(?i)docker'                                    { return 'problema no Docker do ambiente de teste' }
         '(?i)emulador|alvo|aparelho|adb'                { return 'o emulador ou o aparelho de teste caiu' }
         '(?i)ambiente'                                  { return 'problema no ambiente de teste' }
-        '(?i)teto de contexto|G23|grande demais|dividir' { return 'ficou grande demais para uma rodada; vai ser dividida' }
+        '(?i)\bteto de contexto|G23|grande demais|dividir' { return 'ficou grande demais para uma rodada; vai ser dividida' }
         '(?i)capacidade'                                { return 'risco de não caber no sprint' }
         '(?i)depend'                                    { return 'espera outra parte ficar pronta' }
         '(?i)lacuna funcional|produto|requisito'        { return 'dúvida sobre como o produto deve funcionar' }
-        '(?i)risco t[ée]cnico|desenho|arquitet'         { return 'dúvida técnica com o arquiteto' }
+        '(?i)risco t[ée]cnico|d[úu]vida t[ée]cnica|desenho'   # v3.78.0: sem 'arquitet' — "voltou ao Arquiteto" não é dúvida técnica
+                { return 'dúvida técnica com o arquiteto' }
         '(?i)qualidade|vermelho|falh'                   { return 'um teste está falhando' }
         '(?i)comando'                                   { return 'precisa de autorização para um comando de compilação ou teste' }
     }
@@ -195,6 +197,108 @@ function Get-PlainPending([string]$ReadmeText) {
         $items += [pscustomobject]@{ N = $num; Raw = $raw; Text = (Get-PlainClean ($t -replace '^\s*\**\s*\[[^\]]*\]\s*', '')) }
     }
     return @($items | Sort-Object N -Descending)
+}
+# v3.78.0 (pedido do stakeholder, 15/12/2026: "Precisa de você: 15 decisões" com a tabela "Decisões pendentes do stakeholder"
+# vazia): a tabela do Controle passa a sair da mesma lista do Resumo — todas as pendências abertas da §7, de qualquer sprint —
+# para o número e o que está escrito baterem. Uma linha por pendência: o número na §7, a pergunta, onde nasceu e desde quando.
+function Format-PlainPendingTable($Pending, [string]$Nl) {
+    $o = @('### Decisões pendentes do stakeholder',
+        '> Gerada pelo `kanban.ps1` a cada mudança de etapa e a cada rodada, das pendências abertas da lista do README §7 (de qualquer sprint) — não editar à mão. É a mesma conta do "Precisa de você" do Resumo. Para fechar uma, decidida ou que não vale mais: `pending.ps1 resolve -N <n> -Summary "<a decisão>"`.', '')
+    if (-not @($Pending).Count) { return (($o + 'Nenhuma decisão esperando você.' + '') -join $Nl) + $Nl }
+    $o += '| §7 | Decisão pendente | Onde | Desde |', '|---|---|---|---|'
+    foreach ($p in @($Pending)) {
+        $pm = [regex]::Match([string]$p.Raw, '\[[A-Z]{2,8} · ([^\]]+)\]')
+        $where = if ($pm.Success) { ($pm.Groups[1].Value.Trim()) -replace '\|', '/' } else { '—' }
+        $dm = [regex]::Matches([string]$p.Raw, '(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?')
+        $since = if ($dm.Count) { $d = $dm[$dm.Count - 1]; "$($d.Groups[3].Value)/$($d.Groups[2].Value)/$($d.Groups[1].Value)" } else { '—' }
+        $q = (([string]$p.Text -replace '\s+—\s+material:.*$', '') -replace '\s+—\s+\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?\s*$', '') -replace '\[[A-Z]{2,8} · [^\]]+\]\s*', ''
+        $o += "| $($p.N) | $((Get-PlainClean $q 160) -replace '\|', '/') | $where | $since |"
+    }
+    return (($o + '') -join $Nl) + $Nl
+}
+# v3.78.0: a última linha de "Bloqueios e riscos abertos" de cada Task, com quem destrava e desde quando — o "Parado" do Resumo
+# diz o motivo, quem destrava e desde quando. @{ <ID> = @{ Why; Who; Since } }.
+function Get-PlainBlockInfo([string]$SprintDir) {
+    $out = @{}
+    # O kanban.md vence (é onde o mark.ps1 grava desde a v3.51); o sprint-backlog.md só vale para a Task que não está nele.
+    foreach ($f in @('kanban.md', 'burndown.md', 'sprint-backlog.md')) {
+        $fp = Join-Path $SprintDir $f; if (-not (Test-Path -LiteralPath $fp)) { continue }
+        $sec = Get-Section (Read-Text $fp) '^#{2,3}\s+Bloqueios e riscos abertos'; if (-not $sec) { continue }
+        $prev = @($out.Keys)
+        foreach ($t in (Get-Tables $sec)) {
+            $ci = Find-Col $t 'Task'; $ni = Find-Col $t 'Natureza'; $wi = Find-Col $t 'Quem destrava'; $si = Find-Col $t 'Desde'
+            foreach ($r in $t.Rows) {
+                $key = if ($ci -ge 0) { Get-Cell $r $ci } else { '' }
+                $who = if ($wi -ge 0) { Clean-Cell (Get-Cell $r $wi) } else { '' }
+                $cut = [regex]::Match($who, '^(.*?)(?:\s+\(|\s+—|;|$)'); if ($cut.Success -and $cut.Groups[1].Value) { $who = $cut.Groups[1].Value }
+                $since = if ($si -ge 0) { ConvertTo-ScheduleDate (Get-Cell $r $si) } else { $null }
+                $di = Find-Col $t 'Degrau'; $cm = [regex]::Match($(if ($di -ge 0) { Get-Cell $r $di } else { '' }), '(?i)\bcausa\s+([a-z-]+)')
+                foreach ($m in [regex]::Matches($key, $script:TaskIdRe)) { if ($prev -contains $m.Value) { continue }; $out[$m.Value] =[pscustomobject]@{ Why = $(if ($ni -ge 0) { Clean-Cell (Get-Cell $r $ni) } else { '' }); Who = (Get-PlainClean $who 60); Since = $since; Cause = $(if ($cm.Success) { $cm.Groups[1].Value.ToLowerInvariant() } else { '' }) } }
+            }
+        }
+    }
+    return $out
+}
+# O motivo da parada em frase simples: pela causa que o mark.ps1 gravou (v3.68.2, impasse-matrix.md §1c) e, sem ela, pelo texto.
+$script:PlainCauseReason = @{
+    'environment' = 'o ambiente de teste caiu e o reparo não o trouxe de volta'; 'ceiling' = 'os testes passaram do tempo máximo configurado no projeto'
+    'executor' = 'o teste automático no app não consegue tocar ou ler a tela'; 'plugin' = 'falha numa ferramenta do próprio time (script ou permissão)'
+    'design' = 'precisa de uma decisão técnica que o plano não cobre'; 'requirement' = 'precisa de uma decisão sobre como o produto deve funcionar'
+    'outside' = 'depende de algo fora desta parte: outra parte, uma premissa ou uma etapa que o time não fecha sozinho'
+    'repeated' = 'o mesmo bloqueio voltou depois da resposta; o time não o resolve sozinho'
+    'starting-state' = 'o teste no app não encontra a tela por onde começa; precisa de uma decisão'
+    'target-configuration' = 'a configuração do aparelho ou do app de teste precisa de ajuste' }
+function Get-PlainBlockReason($Info) {
+    if (-not $Info) { return 'parada; o motivo técnico está em Controle › Bloqueios' }
+    # A frase própria do motivo (prova no alvo pendente, estado de partida…) vence; sem ela, a da causa; sem causa, o começo do texto.
+    $r = Get-PlainReason $Info.Why
+    $raw = Get-PlainClean (([string]$Info.Why -split '[;:(]')[0]) 60
+    if ($r -ne $raw -and $r -notlike 'parada;*') { return $r }
+    if ($Info.Cause -and $script:PlainCauseReason.ContainsKey($Info.Cause)) { return $script:PlainCauseReason[$Info.Cause] }
+    return $r
+}
+
+# A nota sob "## Resumo" — o kanban.ps1 a escreve e o hook troca só a hora, a cada ação.
+function Get-ResumoNote($When) { return "*(Para quem acompanha, em palavras simples. Atualizado às $($When.ToString('HH:mm')): a linha Agora muda a cada ação do time; o resto, a cada mudança de etapa e a cada rodada. Não editar à mão. Detalhe técnico: ``/team-status detalhe`` e o fim deste arquivo.)*" }
+
+# v3.78.0 (pedido do stakeholder, 15/12/2026: o Resumo e o Agora "melhor explicitados e atualizados"): o marcador de cada parte,
+# lido direto do quadro — o hook não carrega o lib.ps1. @{ <ID> = marcador }.
+function Get-PlainMarks([string]$ProjectDir, [string]$Sprint) {
+    $out = @{}
+    try {
+        $bp = Join-Path $ProjectDir ".team-project/sprints/$Sprint/sprint-backlog.md"
+        if (-not (Test-Path -LiteralPath $bp)) { return $out }
+        $marks = @($script:PlainBuild, $script:PlainQA, $script:PlainRed, $script:PlainPlan, $script:PlainTodo, $script:PlainDone)
+        foreach ($line in ([System.IO.File]::ReadAllText($bp, (New-Object System.Text.UTF8Encoding($false))) -split "`r?`n")) {
+            if (-not $line.TrimStart().StartsWith('|')) { continue }
+            $c0 = (($line.Trim().Trim('|')) -split '\|')[0]
+            if ($c0 -match '~~') { continue }
+            $idm = [regex]::Match($c0, $script:PlainIdRe); if (-not $idm.Success -or $out.ContainsKey($idm.Value)) { continue }
+            foreach ($mk in $marks) { if ($c0.Contains($mk)) { $out[$idm.Value] = $mk; break } }
+        }
+    } catch { }
+    return $out
+}
+# A linha "Agora" do Resumo: quem do time trabalha, em quê, fazendo o quê, desde quando — em frase. $Agents: lista de
+# @{ Role; By; ByStart; Work; Doing; Since; At } (o hook a monta do .active-agents; o coordenador que só espera o filho sai,
+# e o filho diz quem o chamou). Sem ninguém, diz quais partes estão em construção ou em teste à espera da próxima rodada.
+function Format-PlainNowLine([string]$ProjectDir, [string]$Sprint, $Agents) {
+    $names = Get-PlainNames $ProjectDir $Sprint; $marks = Get-PlainMarks $ProjectDir $Sprint
+    $lab = { param($id) Get-PlainLabel $names $id }
+    if (-not @($Agents).Count) {
+        $moving = @($marks.Keys | Where-Object { $marks[$_] -eq $script:PlainBuild -or $marks[$_] -eq $script:PlainQA } | Sort-Object)
+        $s = 'ninguém do time está trabalhando neste momento'
+        if ($moving.Count) { $s += '; ' + (($moving | ForEach-Object { "$(& $lab $_) está $(Get-PlainStage $marks[$_]), à espera da próxima rodada" }) -join '; ') }
+        return "$s."
+    }
+    $parts = @()
+    foreach ($g in @(@($Agents) | Group-Object { [string]$_.Work })) {
+        $who = @($g.Group | ForEach-Object {
+            "o $($_.Role) está $($_.Doing) desde $($_.Since)" + $(if ($_.By) { " (chamado pelo $($_.By)$(if ($_.ByStart) { ", que começou às $($_.ByStart)" }))" } else { '' }) + "; última ação às $($_.At)"
+        }) -join '; '
+        $parts += $(if ($g.Name) { "$(& $lab $g.Name), $(Get-PlainStage $(if ($marks.ContainsKey($g.Name)) { $marks[$g.Name] } else { '' })): $who" } else { "fora das partes do sprint: $who" })
+    }
+    return ($parts -join ' · ') + '.'
 }
 
 # As passagens a ✅ no Registro de transições, na ordem do arquivo (para "a última pronta foi …" e "as mais recentes").
@@ -263,7 +367,9 @@ function Get-PlainDeadlineLine($Sc, $Phases = $null) {
 # O resumo do sprint para quem acompanha (v3.59.0): uma lista de @{ K = rótulo; V = frase }, na ordem de leitura.
 # -Live: estado de agora (run pausado, limite de conta, pergunta aberta) — o /team-status calcula na leitura; o kanban.md
 # é gravado a cada transição e rodada, e o "agora mesmo" fica com o "## Agora" e o /team-status.
-function Get-PlainSummary([string]$Root, [string]$Sprint, [switch]$Live, [switch]$Objective) {
+# v3.78.0 -Board: o Resumo do kanban.md — a última pronta vai no Andamento, sem "Em andamento" (quem trabalha e em quê é a linha
+# "Agora", que o hook grava a cada ação; o kanban.ps1 a mantém), e o Parado diz quem destrava e desde quando.
+function Get-PlainSummary([string]$Root, [string]$Sprint, [switch]$Live, [switch]$Objective, [switch]$Board) {
     $tp = Join-Path $Root '.team-project'; $S = Join-Path $tp "sprints/$Sprint"
     $tasks = @(); if (Test-Path -LiteralPath (Join-Path $S 'sprint-backlog.md')) { $tasks = @(Get-SprintTasks $S) }
     $names = Get-PlainNames $Root $Sprint
@@ -279,14 +385,16 @@ function Get-PlainSummary([string]$Root, [string]$Sprint, [switch]$Live, [switch
     $estT = [double](@($tasks | Where-Object { $null -ne $_.Est } | ForEach-Object { $_.Est }) | Measure-Object -Sum).Sum
     $estD = [double](@($done | Where-Object { $null -ne $_.Est } | ForEach-Object { $_.Est }) | Measure-Object -Sum).Sum
     $pct = if ($estT -gt 0) { " (cerca de $([int][Math]::Round(100 * $estD / $estT))% do trabalho estimado)" } else { '' }
-    $o += @{ K = 'Andamento'; V = "$($done.Count) de $($tasks.Count) partes prontas$pct$(if ($closed) { ' — sprint encerrado' })" }
+    $ldB = if ($Board -and $done.Count) { Get-PlainLastDone $S } else { $null }
+    $o += @{ K = 'Andamento'; V = "$($done.Count) de $($tasks.Count) partes prontas$pct$(if ($closed) { ' — sprint encerrado' })$(if ($ldB) { "; a última pronta foi $(& $lab $ldB.Id) $(Format-PlainWhen $ldB.When)" })" }
     # v3.60.0: o farol do prazo, logo depois do andamento.
     # v3.67.2: as etapas depois das Tasks (revisão final, documentos, apresentação) contam no Prazo, no Em andamento e no A seguir.
     $phases = @(Get-SprintPhases $S); $phOpen = @($phases | Where-Object { $_.State -ne 'done' })
     if (-not $closed -and $tasks.Count) { $dl = Get-PlainDeadlineLine (Get-SprintSchedule $Root $S) $phases; if ($dl) { $o += @{ K = 'Prazo'; V = $dl } } }
     $moving = @($tasks | Where-Object { $_.Mark -eq $script:PlainBuild -or $_.Mark -eq $script:PlainQA })
     $open = @($tasks | Where-Object { $_.Mark -ne $script:PlainDone })
-    if ($moving.Count) { $o += @{ K = 'Em andamento'; V = (($moving | ForEach-Object { "$(& $lab $_.Id) — $(Get-PlainStage $_.Mark)" }) -join '; ') } }
+    if ($Board -and $open.Count) { $o += @{ K = 'Agora'; V = 'ninguém do time está trabalhando neste momento.' } }   # o kanban.ps1 mantém a linha do hook
+    elseif ($moving.Count) { $o += @{ K = 'Em andamento'; V = (($moving | ForEach-Object { "$(& $lab $_.Id) — $(Get-PlainStage $_.Mark)" }) -join '; ') } }
     elseif ($tasks.Count -and -not $open.Count) {
         $phNow = @($phOpen | Where-Object { $_.State -eq 'doing' }) + @($phOpen) | Select-Object -First 1
         $o += @{ K = 'Em andamento'; V = $(if ($closed -or -not $phNow) { 'todas as partes estão prontas.' } else { "todas as partes estão prontas; agora, $($phNow.Name)$(if ($phNow.Detail) { " — $($phNow.Detail)" })." }) }
@@ -296,7 +404,14 @@ function Get-PlainSummary([string]$Root, [string]$Sprint, [switch]$Live, [switch
         $o += @{ K = 'Em andamento'; V = 'nenhuma parte em construção neste momento' + $(if ($ld) { "; a última pronta foi $(& $lab $ld.Id) $(Format-PlainWhen $ld.When)." } else { '.' }) }
     }
     $red = @($tasks | Where-Object { $_.Mark -eq $script:PlainRed })
-    if ($red.Count) {
+    if ($red.Count -and $Board) {
+        $bi = Get-PlainBlockInfo $S
+        $txt = @($red | Select-Object -First 3 | ForEach-Object {
+            $b = if ($bi.ContainsKey($_.Id)) { $bi[$_.Id] } else { $null }
+            "$(& $lab $_.Id) — $(Get-PlainBlockReason $b)" + $(if ($b -and $b.Who) { "; quem destrava: $($b.Who)" } else { '' }) + $(if ($b -and $b.Since) { ", desde $($b.Since.ToString('dd/MM'))" } else { '' }) })
+        $o += @{ K = "Parado ($($red.Count))"; V = ($txt -join ' · ') + $(if ($red.Count -gt 3) { " · e mais $($red.Count - 3) no quadro" } else { '' }) }
+    }
+    elseif ($red.Count) {
         $bl = Get-BlockLines $S
         $txt = @($red | Select-Object -First 3 | ForEach-Object { $why = if ($bl.ContainsKey($_.Id)) { Get-PlainReason ([string]@($bl[$_.Id])[-1]) } else { 'parada; o motivo técnico está no fim do quadro (Bloqueios)' }; "$(& $lab $_.Id) — $why" })
         $o += @{ K = 'Parado'; V = ($txt -join '; ') + $(if ($red.Count -gt 3) { "; e mais $($red.Count - 3)" } else { '' }) }
@@ -310,7 +425,7 @@ function Get-PlainSummary([string]$Root, [string]$Sprint, [switch]$Live, [switch
     if (-not $closed -and (Test-Path -LiteralPath (Join-Path $tp '.ask-route'))) { $need += 'responder a pergunta aberta na conversa do sprint' }
     $rdm = Join-Path $tp 'README.md'
     $pend = @(if (Test-Path -LiteralPath $rdm) { Get-PlainPending (Read-Text $rdm) })   # @() fora: uma pendência só não tem .Count no 5.1
-    if ($pend.Count) { $need += "$($pend.Count) $(if ($pend.Count -eq 1) { 'decisão' } else { 'decisões' }) na lista de pendências (README §7); a mais recente: `"$(Get-PlainClean $pend[0].Text 90)`"" }
+    if ($pend.Count) { $need += "$($pend.Count) $(if ($pend.Count -eq 1) { 'decisão' } else { 'decisões' }) na lista de pendências (README §7$(if ($Board) { ', listadas em Controle › Decisões pendentes do stakeholder' }))$(if ($Board) { ', de qualquer sprint' }); a mais recente: `"$(Get-PlainClean $pend[0].Text 90)`"" }
     $o += @{ K = 'Precisa de você'; V = $(if ($need.Count) { $need -join '; ' } else { 'nada agora.' }) }
     # v3.66.0 (item F): o que o time decidiu sozinho e o que subiu, pelo registro do sprint (team-decisions.jsonl).
     $tdl = Get-TeamDecisionsLine (Join-Path $S 'team-decisions.jsonl')
