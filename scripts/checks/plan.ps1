@@ -30,6 +30,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 . (Join-Path $PSScriptRoot '..\..\hooks\common.ps1')   # v3.48: glob e guards.json, como as guardas leem
+$script:PreToolAsLibrary = $true; . (Join-Path $PSScriptRoot '..\..\hooks\pre-tool.ps1')   # v3.78.1: a leitura da G14 (regra 32)
 . (Join-Path $PSScriptRoot 'quality-lib.ps1')          # v3.69.1: a régua de qualidade no plano (regra 38, §2a, regras 8 e 10)
 . (Join-Path $PSScriptRoot 'quality-phases.ps1')
 

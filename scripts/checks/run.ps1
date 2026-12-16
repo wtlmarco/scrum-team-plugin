@@ -61,6 +61,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 . (Join-Path $PSScriptRoot '..\..\hooks\common.ps1')
+$script:PreToolAsLibrary = $true; . (Join-Path $PSScriptRoot '..\..\hooks\pre-tool.ps1')   # v3.78.1: a leitura da G14 para os comandos do plano
 . (Join-Path $PSScriptRoot 'external-plan.ps1')
 . (Join-Path $PSScriptRoot 'gate.ps1')   # v3.63.0: o passo do portão do QA
 . (Join-Path $PSScriptRoot 'quality-phases.ps1')   # v3.69.1: as medidas no recorte da ficha (o gate.ps1 já carrega o quality-lib.ps1)
@@ -1219,8 +1220,7 @@ try {
         # v3.64.1 (sprint 6 do projeto piloto, 19/11): script do plugin não vai a runCommands — a G14 libera os de
         # ${CLAUDE_PLUGIN_ROOT}/scripts/checks/ pelo caminho, e a entrada ("accept.ps1", ou o caminho do cache com a versão) não
         # destrava nada: a recusa era o caminho errado, e o caminho com a versão quebra no próximo update.
-        $ckNames = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File | ForEach-Object { $_.Name.ToLowerInvariant() })
-        $plug = @($al | Where-Object { $x = $_ -replace '["'']', ''; $leaf = @([regex]::Matches($x, '(?i)[^\s\\/&]+\.ps1') | ForEach-Object { $_.Value.ToLowerInvariant() }); @($leaf | Where-Object { $ckNames -contains $_ }).Count -and ($x -match '(?i)[\\/]plugins[\\/]cache[\\/]|CLAUDE_PLUGIN_ROOT|scripts[\\/]checks' -or $x -match '^(?i)(&\s*)?[\w-]+\.ps1(\s|$)') })
+        $plug = @($al | Where-Object { Test-PluginScriptText $_ })   # v3.78.1: a mesma leitura da conferência do plano (lib.ps1)
         if ($plug.Count) { [Console]::Error.WriteLine("run allow: script do plugin não vai a runCommands — $($plug -join '; '). A G14 já libera `${CLAUDE_PLUGIN_ROOT}/scripts/checks/<script>.ps1 pelo caminho; a recusa era o caminho (sem scripts/checks/, ou fora da pasta do plugin) — a mensagem da G14 traz o certo. Nada gravado."); exit 2 }
         $added = @(Add-RunCommands $Root $al)
         $asked = Get-AskedCommands $S
@@ -1613,11 +1613,14 @@ try {
                     Out "  executor: rode run.ps1 done -Task $($T.Id) -Result ok (fecha pela evidência; o accept não é mais pedido). Não abra formulário."
                     exit 0
                 }
-                Set-AskRoute $Root 'estado-de-partida' $T.Id $stS
-                Add-RunLog $S $n $T.Id "accept parado no estado de partida ($stS) → 🔴 sem reabertura automática; decisão do stakeholder" 'startState no result.json do accept (2 primeiros cenários na mesma tela, nenhum passou)' "accept/$n/$($T.Id)/result.md"
-                Out "run: $($T.Id) — o accept parou no ESTADO DE PARTIDA: $stS. Não é defeito do código nem queda do alvo: o reparo do emulador não muda a tela de partida e o dev não depura. Nenhum papel caro é chamado."
+                # v3.78.1: o cenário é do QA (matriz §1, proof) — ele confere o começo do .scn ANTES do formulário; a rota espera por
+                # ele (waitsFor qa) e o formulário só leva o que é do stakeholder: o estado de partida (baseline) ou a prova por teste.
+                Set-AskRoute $Root 'estado-de-partida' $T.Id $stS -WaitsFor 'qa'
+                Add-RunLog $S $n $T.Id "accept parado no estado de partida ($stS) → 🔴 sem reabertura automática; o QA confere o começo do cenário antes do stakeholder" 'startState no result.json do accept (2 primeiros cenários na mesma tela, nenhum passou)' "accept/$n/$($T.Id)/result.md"
+                $shTxt = if ($shS) { $shS } else { "accept/$n/$($T.Id)/shots/" }
+                Out "run: $($T.Id) — o accept parou no ESTADO DE PARTIDA: $stS. Não é defeito do código nem queda do alvo: o reparo do emulador não muda a tela de partida e o dev não depura."
                 Out "  1. $plugin/mark.ps1 -Task $($T.Id) -To blocked -Reason `"estado de partida — $stS`" -Cause starting-state (sem a etiqueta da prova pendente: o run.ps1 next não a reabre sozinho)"
-                Out "  2. devolva `"$($T.Id) 🔴 bloqueada: estado de partida · a fila segue`". A sessão leva ao stakeholder num formulário (R22), com a captura $(if ($shS) { $shS } else { "de accept/$n/$($T.Id)/shots/" }): declarar o estado de partida (guards.json → targets.android.baseline = o nome de uma massa de targets.android.seeds) ou o QA ajustar o cenário; depois mark.ps1 -Task $($T.Id) -To qa e o accept pelo operator. Decidido 'provar por teste': run.ps1 prove -Task $($T.Id) -By stakeholder -Because `"<motivo>`" (e ofereça gravar a política em guards.json → run.deviceProofFallback = `"teste`")."
+                Out "  2. devolva `"$($T.Id) 🔴 bloqueada: estado de partida · a fila segue`". A sessão dispara o QA (/qa, instância curta) com a captura $shTxt e o .scn da História: o cenário supõe uma tela de partida que o app não mostra? Ajustou o .scn: mark.ps1 -Task $($T.Id) -To qa -Reopen resume e o accept pelo operator — sem formulário. O cenário está certo e falta o app começar naquele estado: $plugin/impasse.ps1 ladder -Summary `"<o que o QA conferiu>`" e só então o formulário (R22): declarar o estado de partida (guards.json → targets.android.baseline = o nome de uma massa de targets.android.seeds) ou provar por teste (run.ps1 prove -Task $($T.Id) -By stakeholder -Because `"<motivo>`", e ofereça gravar a política em guards.json → run.deviceProofFallback = `"teste`")."
                 exit 0
             }
             # v3.63.1 (sprint 6 do projeto piloto, pedido 1): o accept que parou por ambiente com sinal do app (reiniciado, WebView

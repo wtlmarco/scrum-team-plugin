@@ -13,6 +13,28 @@
 
 ---
 
+## v3.78.1 — 2026-12-16
+**Branch:** `fix/v3.78.1` a partir de `develop` (`fd29f14`, com a v3.78.0) · **Origem:** formulários do S9 do garden (T-144) e a pergunta do stakeholder ("se o requisito é qualidade, por que eu libero o comando que a valida?") · **Processo:** addendum v3.78.1 (SM + Arquiteto + QA) · **Regra nova:** nenhuma
+
+**O problema:**
+- A T-144 declarou o `quality.ps1` do plugin no plano. A conferência do plano o deu por faltante e abriu o formulário de comandos. O `run.ps1 allow` recusou gravá-lo, porque a G14 já o libera pelo caminho, e o formulário voltou: "a autorização não ficou registrada". Laço sem saída pelas opções.
+- A conferência tinha um corte próprio dos trechos. `(Get-Content a.json -Raw | ConvertFrom-Json).duplicates` virou `(Get-Content` e `ConvertFrom-Json).duplicates` no `runCommands` (15/12).
+- O estado de partida ia ao stakeholder com uma opção que é do QA (ajustar o cenário).
+- O fechamento do S8 levou ao formulário "27 reparos — não mexer agora (recomendado)".
+
+**O que entra:**
+- **A conferência do plano lê pela G14** (`hooks/pre-tool.ps1`, `lib.ps1` `Get-PlanCommandGaps`):
+  - o `pre-tool.ps1` ganha o modo biblioteca (`$script:PreToolAsLibrary`): o `plan.ps1` e o `run.ps1` o carregam e o despachante não roda; a negação da G5/G8/G9 vira exceção em vez de sair;
+  - `Get-RunListMisses` chama a própria `Test-CommandText` com a lista do projeto e o papel do dev, e devolve os trechos que ela não libera;
+  - script do plugin (nome solto, `${CLAUDE_PLUGIN_ROOT}`, cache ou a pasta do plugin) nunca falta: `Test-PluginScriptText`, a mesma leitura que o `run.ps1 allow` passa a usar.
+- **Estado de partida pelo QA** (`run.ps1 done -Result env`): a rota grava `waitsFor qa`; o QA ajusta o `.scn` (accept de novo, sem formulário) ou conclui pelo `impasse.ps1 ladder`, e só então o formulário com o estado de partida ou a prova por teste.
+- **Configuração para acompanhar** (`knowledge.ps1`): a contagem de reparos e os comandos que ficam em `runCommands` saem das propostas do formulário e vão a uma seção própria do `lessons.md`.
+- Matriz de impasses §1d, `workflow-sprint.md`, modelos `retrospective.md` e `implementation-plan.md`, `COVERAGE.md` (G14).
+
+**No garden:** com a v3.78.1, o `run.ps1 next` segue a T-144 sem formulário. O `runCommands` tem `(Get-Content` e `ConvertFrom-Json).duplicates`, sobras sem efeito.
+
+---
+
 ## v3.78.0 — 2026-12-15
 **Branch:** `feat/v3.78.0` a partir de `develop` (`bbc3022`, com a v3.77.2) · **Origem:** pedido do stakeholder sobre o kanban do S9 do garden ("preciso conseguir ler o avanço do sprint") · **Processo:** sim (v3.78, SM) · **Regra nova:** nenhuma
 

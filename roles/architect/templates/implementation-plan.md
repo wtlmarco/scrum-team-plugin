@@ -129,6 +129,8 @@ Salvo em `.team-project/sprints/<n>/plan/<T-ID>-<slug>.md` (sem sprint corrente,
 - `<comando de build, teste, lint ou leitura>` · <para que a construção ou a verificação o roda>
 - nenhum além da lista base
 
+*(v3.78.1)* Script do plugin (`quality.ps1`, `verify.ps1`, `accept.ps1`…) não precisa estar aqui: a G14 o libera pelo caminho `${CLAUDE_PLUGIN_ROOT}/scripts/checks/<script>.ps1`, e ele nunca vai ao formulário.
+
 ## 8. Critérios de aceite técnicos
 - [ ] <checklist binário, verificável>
 

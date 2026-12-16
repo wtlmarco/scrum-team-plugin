@@ -251,6 +251,9 @@ if ($localN -gt 10) { $teto += "$localN entradas locais de stack sem promoção 
 
 # Configuração do projeto que o sprint pediu: o que mudou no uso, como propostas para o formulário único do fechamento (R25).
 $cfgP = @()
+# v3.78.1 (garden S8: "27 reparos — rever targets.android.repair… não mexer agora (recomendado)" virou formulário): o que não
+# traz mudança a decidir — a contagem de reparos, os comandos já liberados que ficam — vai à retrospectiva, sem formulário.
+$cfgObs = @()
 $stk = Get-Stacks $Root
 if (-not $stk.Declared) { $cfgP += "declarar ""stacks"" no guards.json: $(if ($stk.Stacks.Count) { ($stk.Stacks | ForEach-Object { '"' + $_ + '"' }) -join ', ' } else { '(nenhuma inferida — dizer qual)' }) (hoje o cartão segue a inferência)" }
 $rlP = Join-Path $S 'run-log.md'
@@ -262,10 +265,10 @@ if (Test-Path -LiteralPath $rlP) {
     $cacheRe = '(?i)[\\/]plugins[\\/]cache[\\/]|[\\/]\d+\.\d+\.\d+[\\/][\w-]+\.ps1'
     $libOld = @($lib | Where-Object { $_ -match $cacheRe } | Select-Object -Unique)
     $lib = @($lib | Where-Object { $_ -notmatch $cacheRe } | Select-Object -Unique)
-    if ($lib.Count) { $cfgP += "comandos liberados no run e já gravados em runCommands: $($lib -join '; ') — manter (nada a fazer) ou tirar algum" }
+    if ($lib.Count) { $cfgObs += "comandos liberados no run e já gravados em runCommands: $($lib -join '; ') — ficam; tirar algum é pedido do stakeholder" }
     foreach ($o in $libOld) { $vm1 = [regex]::Match($o, '[\\/](\d+\.\d+\.\d+)[\\/]'); $cfgP += "runCommands com o caminho de uma versão do plugin$(if ($vm1.Success) { " ($($vm1.Groups[1].Value))" }): $o — tirar: o run chama os scripts do plugin pela versão instalada, e este caminho envelhece no próximo update" }
     $rep = @([regex]::Matches($rl, '(?mi)^\|[^\n]*\b(reparo|repair|target\.ps1 -Repair)\b[^\n]*$')).Count
-    if ($rep) { $cfgP += "$rep linha(s) de reparo do alvo no run-log — rever targets.<alvo>.repair, maxUptimeHours ou freshStart" }
+    if ($rep) { $cfgObs += "$rep linha(s) de reparo do alvo no run-log — sem mudança proposta; o diagnóstico do ambiente (operator) é que propõe a chave (targets.<alvo>.repair, maxUptimeHours ou freshStart)" }
 }
 # v3.65.14 (F · garden S6: 12 linhas com o mesmo "rever a chave … (ex.: seedTimeoutSec, timeoutMinutes)", até para a Q9 e o
 # executor, e repetindo as ocorrências de plugin): só o GAP de ambiente que não é ocorrência de plugin e cita uma chave de
@@ -286,6 +289,7 @@ $md += & $sec 'Ocorrências de plugin (iii) — para o formulário único do fec
 $md += & $sec 'Repetições com registro' $reps
 $md += & $sec 'Achados de processo' @(@($finds) + @($warns))
 $md += & $sec 'Propostas de configuração — para o mesmo formulário (R25); o SM só grava o que o stakeholder aprovar' $cfgP
+$md += & $sec 'Configuração para acompanhar — sem formulário (a retrospectiva cita; nada muda sem pedido)' $cfgObs
 $md += & $sec 'Teto' $(if ($teto.Count) { @($teto | ForEach-Object { "$_ → consolidação como primeiro item do próximo /sm sprint prepare (Arquiteto, uma instância)" }) } else { @("knowledge.md com $([math]::Round($kBytes / 1024, 1)) KB; $localN entrada(s) locais de stack — dentro do teto") })
 
 if ($Apply) {

@@ -19,7 +19,9 @@
 # "allow" (G14) sai em JSON com exit 0. Nenhuma guarda pergunta.
 # Qualquer exceção → exit 1 (erro não bloqueante — falha aberta, D5). Cobertura e limites: hooks/COVERAGE.md.
 
-$ErrorActionPreference = 'Stop'
+# v3.78.1: modo biblioteca — quem carrega com $script:PreToolAsLibrary = $true (plan.ps1, run.ps1) recebe as funções da G14
+# para conferir o comando do plano pela MESMA leitura (Get-RunListMisses); o despachante, no fim, não roda.
+if (-not $script:PreToolAsLibrary) { $ErrorActionPreference = 'Stop' }
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 . (Join-Path $PSScriptRoot 'common.ps1')
 
@@ -27,6 +29,7 @@ $sw = [System.Diagnostics.Stopwatch]::StartNew()
 # motivo no stderr — o Claude Code mostrava toda recusa como "hook error", sem o motivo, e parecia defeito do plugin (no
 # garden, 8 recusas da G3 num só fechamento). O motivo segue chegando ao modelo em permissionDecisionReason.
 function Deny([string]$Guard, [string]$Target, [string]$Reason) {
+    if ($script:PreToolAsLibrary) { throw "G14-LIB-DENY [$Guard] $Target" }   # v3.78.1: na biblioteca, a negação não encerra quem chamou
     Write-GuardLog $script:projectDir $Guard $script:hookInput $Target "deny: $Reason"
     $out = @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = "[$Guard] $Reason" } } | ConvertTo-Json -Depth 4 -Compress
     [Console]::Out.Write($out)
@@ -1064,6 +1067,36 @@ function Test-G14([object]$ToolInput) {
     if ($why -eq $rulerWhy) { Deny 'G14' $short "comando com $why ($short)." }
     Deny 'G14' $short "comando $why ($short). Durante o run, o harness não pode parar para perguntar ao stakeholder: rode comandos simples, um por chamada, da lista (hooks/COVERAGE.md G14 + guards.json → runCommands). Comando de build/teste/lint do projeto que escapou da declaração do plano ('### Comandos da Task') e falta na lista: devolva à sessão a linha '<ID> 🔺 comando: <prefixo do comando>' — a sessão abre o mesmo formulário único do run.ps1 next (v3.55.0) e, liberado, o run.ps1 allow grava o prefixo em runCommands; dev → termine o turno com essa linha, sem 🔺 GAP de desenho. Instalação, rede, push ou destrutivo não entram no run: bloqueio da Task (degrau 1)."
 }
+
+# v3.78.1: a conferência do plano (regra 32, Get-PlanCommandGaps da lib.ps1) lê o comando por ESTA função — a mesma
+# Test-CommandText da G14, no projeto e no papel do dev. Devolve os trechos que a lista não libera (vazio = a G14 o deixa
+# passar). Antes a conferência tinha um corte próprio dos trechos e levava ao stakeholder o que a G14 já libera (garden S9:
+# o quality.ps1 do plugin na T-144, com o "run.ps1 allow" recusando gravá-lo — laço de formulários; o "(Get-Content … |
+# ConvertFrom-Json).duplicates" da T-187 gravado como "(Get-Content" e "ConvertFrom-Json).duplicates" no runCommands).
+# Cada trecho recusado entra como liberado na volta seguinte, até a G14 passar o comando todo ou repetir o mesmo trecho.
+function Get-RunListMisses([string]$ProjectDir, [string]$Cmd, [string]$Role = 'developer') {
+    $keep = @{ dir = $script:projectDir; role = $script:role; allowed = $script:g14Allowed }
+    $cfg = Get-GuardConfig $ProjectDir   # local: os ajudantes da G14 o leem pela cadeia de chamadas
+    $miss = @(); $extra = @()
+    try {
+        $script:projectDir = $ProjectDir; $script:role = $Role
+        for ($i = 0; $i -lt 12; $i++) {
+            $script:g14Allowed = @($script:runBase) + @($cfg.runCommands) + @(Get-RepairCommands $ProjectDir) + $extra
+            $script:badSeg = ''; $script:badSegInner = ''
+            $ok = $false; $b = ''
+            try { $ok = Test-CommandText $Cmd 0; $b = if ($script:badSegInner) { [string]$script:badSegInner } else { [string]$script:badSeg } }
+            catch { $b = $Cmd }   # escrita que a G5/G8/G9 negariam: o comando inteiro fica de fora
+            if ($ok) { break }
+            $b = ($b.Trim() -replace '\s+', ' ')
+            if (-not $b) { $b = $Cmd.Trim() }
+            if ($miss -contains $b) { break }
+            $miss += $b; $extra += $b
+        }
+    } finally { $script:projectDir = $keep.dir; $script:role = $keep.role; $script:g14Allowed = $keep.allowed }
+    return $miss
+}
+
+if ($script:PreToolAsLibrary) { return }   # v3.78.1: carregado como biblioteca — só as funções
 
 try {
     $script:hookInput = Read-HookInput

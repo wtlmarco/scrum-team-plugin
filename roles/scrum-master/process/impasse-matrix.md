@@ -29,7 +29,7 @@
 | `stalled` | `stakeholder` | `afterLadder` | `none` | sim | `travamento` | a mesma etapa travou de novo |
 | `no-progress` | `stakeholder` | `afterLadder` | `none` | sim | `sem-avanco` | o portão não avança |
 | `target-flapping` | `stakeholder` | `afterLadder` | `none` | sim | `vaivem-alvo` | o aparelho cai e volta sem parar (a massa que falhou com o alvo de pé não é vaivém: §6, FERRAMENTA DO PROJETO) |
-| `starting-state` | `stakeholder` | `direct` | `none` | sim | `estado-de-partida` | a prova no aparelho não tem como começar e não há política |
+| `starting-state` | `stakeholder` | `direct` | `none` | sim | `estado-de-partida` | a prova no aparelho não tem como começar e não há política; antes, o QA confere o começo do cenário (v3.78.1) |
 | `target-configuration` | `stakeholder` | `direct` | `none` | sim | `configuracao-do-alvo` | APK sem depuração, `cdp.pageUrl` que não casa |
 | `commands` | `stakeholder` | `direct` | `none` | sim | `comandos` | comando do plano que a G14 não libera (formulário único) |
 | `technical` | `architect` | `never` | `none` | não | — | biblioteca da stack, padrão de projeto, estimativa, plugin oficial da plataforma; vira `strategic` só se mudar stack, provedor, custo ou licença |
@@ -141,6 +141,11 @@ Os contadores de cada caso que contam "rodou e falhou de novo" ficam quando o re
 
 **Continuam diretos** (decisão do stakeholder, 06/12/2026): `configuration`, `target-configuration`, `starting-state` (a política do `guards.json`), `commands` (o que a G14 não libera), `external-action`, `plugin-update` e os de produto e aprovação.
 
+**Direto só com a pergunta que é dele (v3.78.1).** Tipo direto aberto por script só sai quando sobra uma decisão que nenhum papel toma — a porta é a mesma; o que muda é quem classifica:
+- `commands`: o que falta se lê pela **mesma** G14 (`Get-RunListMisses`, o `pre-tool.ps1` em modo biblioteca), não por uma leitura própria; o script do plugin nunca falta. Antes, o `quality.ps1` do plugin virou formulário, o `run.ps1 allow` recusou gravá-lo e o formulário voltou (garden S9, T-144).
+- `starting-state`: a rota espera o QA (`waitsFor qa`), dono do cenário. O QA ajusta o `.scn` sem formulário, ou conclui que o cenário está certo (`impasse.ps1 ladder`), e o formulário leva só o estado de partida ou a prova por teste.
+- Proposta de configuração do fechamento sem mudança a decidir (comandos que ficam, contagem de reparos) não entra no formulário: vai a **Configuração para acompanhar** no `lessons.md`.
+
 ## 2. Declarar o impasse — `impasse.ps1`
 
 ```
@@ -207,7 +212,7 @@ Os casos medidos nos projetos piloto, que até a v3.65 viviam na tabela "a decis
 | `routine` | estado de um processo, de um arquivo, de um log | quem pergunta | ler; nunca pedir ao stakeholder que rode um comando de leitura |
 | `target-configuration` | o `accept` sai com exit 4 e `configuration` no `result.json` (APK sem depuração da WebView, Node < 22, várias páginas sem `cdp.pageUrl`, `cdp.pageUrl` que não casa nenhuma página carregada, app híbrido com `uiautomator`) | **o stakeholder**, dono do `guards.json` e do build — não é GAP, nem ambiente da Task, nem decisão do Arquiteto | formulário com a mensagem do `accept` e o que corrigir; sem reparo, sem dev, sem política de `deviceProofFallback` (não se aplica) |
 | `technical` | FERRAMENTA DO PROJETO: a massa de dados (`seed`, `baseline`) ou o script de captura falhou com o alvo de pé — porta presa ou fixa, arquivo que falta, erro do script (v3.67.10) | Arquiteto | o `accept` grava `tooling` no `result.json`, e o `run.ps1 done -Result env` manda ao `/arc question`, que decide a correção no plano, e depois ao dev, sem reparo do alvo e sem contar queda. O diagnóstico das quedas repetidas tem o veredito `FERRAMENTA`, e o vaivém com a massa falhando e o alvo de pé sai de 🔴 pelo replan do roteiro. No garden (S8, T-119), o `capturar.mjs` com a porta 9222 fixa foi lido como ambiente: o reparo reiniciou um emulador sadio e o stakeholder recebeu "deixar bloqueado?" |
-| `starting-state` | a prova no aparelho não roda (estado de partida; serviço fora do ar) | a política do projeto (`guards.json` → `run.deviceProofFallback`) ou, sem ela, o stakeholder **uma vez** | com a política, o `run.ps1 done` aplica a prova por teste sozinho; sem ela, no formulário ofereça gravar a política, e a resposta se aplica com `run.ps1 prove -Task <T-ID>` — nunca editando plano ou quadro à mão |
+| `starting-state` | a prova no aparelho não roda (estado de partida; serviço fora do ar) | a política do projeto (`guards.json` → `run.deviceProofFallback`) ou, sem ela, o QA (o começo do cenário) e então o stakeholder **uma vez** | com a política, o `run.ps1 done` aplica a prova por teste sozinho; sem ela, o QA confere o `.scn` (ajustou: accept de novo, sem formulário) e, com o `impasse.ps1 ladder`, no formulário ofereça gravar a política, e a resposta se aplica com `run.ps1 prove -Task <T-ID>` — nunca editando plano ou quadro à mão |
 | `routine` | a decisão já tomada não chegou ao plano ou ao quadro; "posso tirar de 🔴?" | o roteiro | prova por teste com `run.ps1 prove -Task <T-ID>`; a Task sai de 🔴 por `mark.ps1 -Task <ID> -To build -Reopen resume` (o reparo foi fora do repositório) ou `-Reopen replan -Decision "<a resposta>"` (a decisão muda o que o plano manda); nunca perguntar de novo o que já foi respondido |
 | `technical` | plano acima de 30 KB numa Task em construção | Arquiteto | substitui o texto que a decisão derrubou, sem dividir a Task ([`sprint-run.md`](../process/sprint-run.md) §Plano acima de 30 KB); o `run.ps1 start` dá o prompt dele — nunca "encurtar ou dividir?" ao stakeholder |
 | `routine` | arquivo alterado por outra Task trava o fechamento | o roteiro | o que já estava alterado quando a Task começou não é dela (`handoff/<T-ID>-alheios.json`); o close o ignora, siga |
