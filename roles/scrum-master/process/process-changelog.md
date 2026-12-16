@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.75`](process-changelog-archive.md) | A Task dividida herda o plano: o run grava o plano filho pelos passos da Base e o Arquiteto só o ajusta (SM + Arquiteto) — 13/12/2026 |
 | [`v3.74`](process-changelog-archive.md) |  — A régua decidida no plano: a função que já existia não vira nova, o arquivo perto do limite tem saída prevista e o plano leve também responde à régua (Arquiteto + Dev) — 13/12/2026 |
 | [`v3.73`](process-changelog-archive.md) |  — O bloqueio que volta depois da resposta do dono sobe, e a régua julga só as linhas da Task (SM + Arquiteto) — 12/12/2026 |
 | [`v3.72`](process-changelog-archive.md) | O padrão de API: a borda HTTP tem régua própria, o erro tem um formato só e o plano declara o contrato que a Task muda (Arquiteto + QA) — 11/12/2026 |
@@ -116,6 +117,33 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 ---
 
+## v3.78 — O quadro para quem acompanha: o Agora dentro do Resumo, o burndown pelo Registro e as decisões pendentes pela mesma lista do aviso (SM) — 15/12/2026
+
+**Instrução:** (stakeholder, 15/12/2026) "Preciso conseguir ler o avanço do sprint, e agora está bem confuso": remover do `kanban.md` a Série e o Registro de transições; corrigir o gráfico do Burndown e remover a tabela abaixo dele; o Resumo e o Agora "melhor explicitados e atualizados para de maneira simples indicar o que está sendo trabalhado"; e o "Precisa de você: 15 decisões" com a seção "Decisões pendentes do stakeholder" vazia. No formulário: "Todas, com a tabela" e "Resumo com o agora".
+**Classificação:** instrumento (`kanban.ps1`; `lib.ps1` `Merge-SprintRecord`, `Get-DoneDates`, `Get-SprintSchedule`; `mark.ps1`; `plain.ps1` `Format-PlainNowLine`, `Format-PlainPendingTable`, `Get-PlainBlockInfo`, `Get-PlainBlockReason`; `hooks/common.ps1` `Write-NowSection`) · regra (modelo `kanban.md`; `sprint-backlog.md`). Papéis movidos: 1 (SM: não escreve mais a tabela "Decisões pendentes do stakeholder"; a pendência sobe pela §7, com `pending.ps1 add`).
+
+| Onde | O que muda |
+|---|---|
+| `kanban.md` · Resumo | A seção "## Agora" vira a linha **Agora**, em frase: a parte, a etapa, quem trabalha, fazendo o quê, desde quando e quem chamou. O hook a regrava a cada ação, com a hora do Resumo. A última parte pronta vai no Andamento. O **Parado** diz o motivo pela causa do bloqueio, quem destrava e desde quando. |
+| `kanban.md` · Burndown | Só o gráfico. O restante de cada dia vem do Registro de transições: a parte sai do restante no dia em que fica ✅. A tabela por dia sai. |
+| `kanban.md` · Série e Registro | Vão sempre ao `consumption.md` do sprint, também quando ele já tem as duas seções vazias do modelo. O `mark.ps1` faz o mesmo antes de gravar a transição. |
+| `kanban.md` · Controle | "Decisões pendentes do stakeholder" é gerada das pendências abertas do README §7, de qualquer sprint, a mesma conta do "Precisa de você". |
+
+**Por quê:** no S9 do garden, o burndown marcava 0 em todos os dias e saltava para 101,25 hoje. O modelo do `consumption.md` traz a Série vazia, então a linha 0 ficava no quadro e o `mark.ps1` gravava a partir da linha de separação da tabela. O Resumo (18:50) e o Agora (19:08) diziam horas diferentes, e o motivo da T-172 parada saía "os testes passaram do tempo máximo": "teto" casava dentro de "Arquiteto". O aviso pedia 15 decisões que a tabela não mostrava.
+
+**Quem passa a ser cobrado de forma diferente:** o SM não preenche mais a tabela de decisões pendentes. A pendência decidida ou superada sai da §7 com `pending.ps1 resolve`, senão continua contando.
+
+**Conflitos:** a v3.60 (Série e Registro no consumo) segue, agora sem exceção. A v3.57.1 (o Agora por ação, com horários fixos) segue, dentro do Resumo. A R24 não muda: o Registro continua sendo a fonte das transições.
+
+**Como saberemos que funcionou (no próximo sprint do garden):** o kanban não tem mais Série nem Registro depois da primeira rodada; o burndown cai no dia em que cada parte fica pronta; a linha Agora e a hora do Resumo mudam a cada ação; o número do "Precisa de você" é o número de linhas da tabela.
+
+**Projeto antigo:** nada a fazer. A próxima rodada regrava o quadro. As pendências antigas da §7 aparecem na tabela até serem resolvidas.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.78\.0|v3\.54\.2|v3\.59\.0|v3\.57\.1|v3\.63\.0 I|v3\.60\.0'` → 292 casos · 1 falhou (a paridade da v3.62.0, intermitente: sozinha, 8 casos · 0 falharam) · `-Full` → 1647 casos · 0 falharam · FIM exit=0 · C3 ok
+
+**Pendente do stakeholder:** nada.
+
+---
 ## v3.77 — A mesma mudança em vários arquivos é uma Task só: a série conta uma receita no teto de 6, com critério que um comando confere (Arquiteto + Dev) — 14/12/2026
 
 **Instrução:** (stakeholder, 14/12/2026) "imagine uma refatoração que impacta diversos arquivos sendo a mesma tarefa valeria muito a pena ser executada de uma vez"; "aprovo D1 a D6 pela recomendação"; depois, "Assim q terminar pode iniciar os demais e entregue tudo nessa mesma branch como commits diferentes". Plano em `melhorias/plano-lote-de-planos.md`, Entrega B.
@@ -175,35 +203,5 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 **Projeto antigo:** nada a fazer. Para voltar ao plano por Task: `guards.json` → `"run": { "planGroup": { "max": 1 } }`.
 
 **Evidência (R19):** `run-all-tests.ps1 -Suites check -Only 'v3\.76\.0|v3\.75\.0|v3\.53|v3\.67\.11|v3\.60\.0'` → 295 casos · 0 falharam · `-Full` → 1625 casos · 1 falharam (PAR-08 da paridade CDP, intermitente: de novo, 8 casos · 0 falharam) · C3 ok (R17 bloco v3.76 com 4275 bytes, 3 entradas vivas)
-
-**Pendente do stakeholder:** nada.
-
----
-
-## v3.75 — A Task dividida herda o plano: o run grava o plano filho pelos passos da Base e o Arquiteto só o ajusta (SM + Arquiteto) — 13/12/2026
-
-**Instrução:** (stakeholder, 13/12/2026) "aprovo D1 a D7 pela recomendação"; "comece a entrega B da divisão". Plano em `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega B (D-1 e D-2; minor pela D5).
-**Classificação:** instrumento (`lib.ps1` `Get-FichaBaseRef` e `New-ChildPlan`; `run.ps1 next` e `Write-SplitAction`; `plan.ps1` regra 40) · regra (modelo `implementation-plan.md` regra 40; `external-plan.md` linha `[marcas]`; `agents/architect.md`; `sprint-run.md` §Plano acima de 30 KB). Papéis movidos: 2 (SM: o passo da divisão no run; Arquiteto: o plano filho se ajusta, não se escreve).
-
-| Onde | O que muda |
-|---|---|
-| `Write-SplitAction` (D-1) | O prompt da divisão pede em cada ficha nova `**Base:** \`<plano pai>\` — passos 1, 2, 3, 5` (ou `blocos 1-2`): números e faixas da §4 que ela herda, na forma que o script lê. |
-| `run.ps1 next` · `Get-FichaBaseRef` (D-1) | Lê a **Base:** da ficha antes do plano. Forma que não se lê, plano pai que não existe ou passo que a §4 do pai não tem → o Arquiteto, numa instância curta, corrige a linha da ficha antes do plano. |
-| `run.ps1 next` · `New-ChildPlan` (D-2) | Grava `plan/<ID>-<slug>.md` a partir do pai: título da Task nova, as seções do pai inteiras e, na §4, só os passos (ou blocos) da **Base:**, renumerados, cada um com "(passo N do plano pai)". Marcas `<<ajustar` no cabeçalho, na §1, na §2a, nas Premissas e na §6. O filho já gravado não se regrava. O neto sai do filho pela mesma lógica. |
-| prompt do plano filho (D-2) | "Ajuste o Plano de Implementação … em `<caminho>`": em cada marca, tire o que é só da outra Task e apague a marca; não reescreva o que segue valendo; rode `plan.ps1`. |
-| `plan.ps1` regra 40 | Plano com `<<ajustar` ou `<<preencher` reprova (linha `marcas`) e lista as linhas. |
-| `guards.json` → `run.splitPlanCopy` | `false` volta ao plano escrito do zero, com o pai como referência (o de antes). Padrão: ligado. |
-
-**Por quê:** no S9 do garden, o plano de cada Task nascida da divisão custou em média US$ 0,96 ao Arquiteto, que relia o plano pai e reescrevia decisões já tomadas; a divisão só muda o recorte. Copiar o trecho é trabalho de script, e o Arquiteto fica só com o julgamento do que é da outra Task.
-
-**Quem passa a ser cobrado de forma diferente:** o Arquiteto que divide escreve a **Base:** na forma que o script lê. O Arquiteto da Task nova ajusta o plano filho em vez de escrever um plano novo, e não o devolve com marca.
-
-**Conflitos:** a precedência do plano acima de 30 KB (v3.65) segue: só a divisão antes da construção gera filho; o plano emendado depois da construção continua sendo substituído no lugar. O pacote externo (v3.53.4) não muda: a Task do piloto segue pelo pacote, com o pai em `files/`.
-
-**Como saberemos que funcionou (no próximo sprint do garden, por Task nascida da divisão):** custo do Arquiteto no plano filho de US$ 0,96 para ≤ 0,40 em média; os GAPs de design dessas Tasks não sobem; os planos reprovados pela regra 40 são contados (marca esquecida).
-
-**Projeto antigo:** nada a fazer. A ficha antiga com **Base:** em texto livre volta uma vez ao Arquiteto para a forma nova, antes do plano; `run.splitPlanCopy: false` evita isso.
-
-**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.75\.0|v3\.53\.6 item 1|v3\.57\.7|v3\.53\.4' -Suites check` → 130 casos · 0 falharam · `-Full` → 1616 casos · 0 falharam · FIM exit=0 (C3 ok: R17 bloco v3.75 com 3725 bytes, 3 entradas vivas)
 
 **Pendente do stakeholder:** nada.

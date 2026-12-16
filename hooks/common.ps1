@@ -564,35 +564,49 @@ function Write-NowSection([string]$ProjectDir, $List) {
         $kb = Join-Path $ProjectDir ".team-project/sprints/$n/kanban.md"
         if (-not (Test-Path -LiteralPath $kb) -or (Test-Path -LiteralPath (Join-Path $ProjectDir ".team-project/sprints/$n/retrospective.md"))) { return }
         $now = Get-Date
-        $rows = @('## Agora', "*(Quem do time está trabalhando neste momento. Atualizado às $($now.ToString('HH:mm')), a cada ação — os horários são fixos: compare com o relógio. Detalhe técnico: ``/team-status detalhe``.)*", '')
-        if (-not @($List).Count) { $rows += 'Ninguém do time está trabalhando neste momento.' }
-        else {
-            $titles = Get-PlainNames $ProjectDir $n   # v3.59.0: o nome de negócio da parte, com o código no fim
-            $rows += '| Quem | Em quê | O que está fazendo | Última ação às | Começou às |'; $rows += '|---|---|---|---|---|'
-            foreach ($a in @($List)) {
-                $at = try { ([datetime]::Parse([string]$(if ($a.at) { $a.at } else { $a.desde }))).ToString('HH:mm') } catch { '?' }
-                $since = try { ([datetime]::Parse([string]$a.desde)).ToString('HH:mm') } catch { '?' }
-                $doing = (Get-PlainAction ([string]$a.last)) -replace '\|', '/'
-                if (Test-AgentStale $a @($List) 20 $ProjectDir) { $doing = "sem sinal desde $at — provavelmente encerrado" }   # v3.63.0
-                # v3.52.2 (note.md itens 2 e 4): todo agente é assíncrono; o filho mostra quem o chamou.
-                $by = ''
-                if ($a.PSObject.Properties['parent'] -and [string]$a.parent) { $pa = @(@($List) | Where-Object { [string]$_.agent_id -eq [string]$a.parent } | Select-Object -First 1); if ($pa.Count) { $by = ' (chamado pelo ' + (Get-PlainRole ([string]$pa[0].type)) + ')' } }
-                $wk = [string]$a.work
-                $task = if ($wk) { (Get-PlainLabel $titles $wk) -replace '\|', '/' } else { '—' }
-                $rows += "| $(Get-PlainRole ([string]$a.type))$by | $task | $doing | $at | $since |"
+        # v3.78.0 (pedido do stakeholder, 15/12/2026: o Resumo e o Agora "melhor explicitados e atualizados"): a tabela "## Agora"
+        # vira a linha "Agora" do Resumo, em frase — a parte, a etapa, quem trabalha, fazendo o quê e desde quando —, e a hora
+        # da nota do Resumo acompanha. O coordenador que só espera quem ele chamou sai; o chamado diz por quem.
+        $L = @($List)
+        $ag = @()
+        foreach ($a in $L) {
+            $id = [string]$a.agent_id
+            if ($id -and @($L | Where-Object { $_.PSObject.Properties['parent'] -and [string]$_.parent -eq $id }).Count) { continue }
+            $at = try { ([datetime]::Parse([string]$(if ($a.at) { $a.at } else { $a.desde }))).ToString('HH:mm') } catch { '?' }
+            $since = try { ([datetime]::Parse([string]$a.desde)).ToString('HH:mm') } catch { '?' }
+            $doing = Get-PlainAction ([string]$a.last)
+            if (Test-AgentStale $a $L 20 $ProjectDir) { $doing = "sem sinal desde $at — provavelmente encerrado" }   # v3.63.0
+            $by = ''; $byStart = ''
+            if ($a.PSObject.Properties['parent'] -and [string]$a.parent) {
+                $pa = @($L | Where-Object { [string]$_.agent_id -eq [string]$a.parent } | Select-Object -First 1)
+                if ($pa.Count) { $by = Get-PlainRole ([string]$pa[0].type); $byStart = try { ([datetime]::Parse([string]$pa[0].desde)).ToString('HH:mm') } catch { '' } }
             }
+            $ag += [pscustomobject]@{ Role = (Get-PlainRole ([string]$a.type)); By = $by; ByStart = $byStart; Work = [string]$a.work; Doing = $doing; Since = $since; At = $at }
         }
-        $block = ($rows -join "`n") + "`n`n"
+        $line = ('- **Agora:** ' + (Format-PlainNowLine $ProjectDir $n $ag)) -replace '\r?\n', ' '
         $u8 = New-Object System.Text.UTF8Encoding($false)
         $lp = "$kb.lock"; $fs = $null
         for ($i = 0; $i -lt 20 -and $null -eq $fs; $i++) { try { $fs = [System.IO.File]::Open($lp, 'OpenOrCreate', 'ReadWrite', 'None') } catch { Start-Sleep -Milliseconds 100 } }
         try {
             $text = [System.IO.File]::ReadAllText($kb, $u8)
-            $sec = [regex]::Match($text, '(?ms)^##\s+Agora\s*\r?\n.*?(?=^##\s|\z)')
-            if ($sec.Success) { $text = $text.Substring(0, $sec.Index) + $block + $text.Substring($sec.Index + $sec.Length) }
-            else {
+            $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+            $text = [regex]::Replace($text, '(?ms)^##\s+Agora\s*\r?\n.*?(?=^##\s|\z)', '')   # o "## Agora" de antes da v3.78.0
+            $sec = [regex]::Match($text, '(?ms)^##\s+Resumo\s*\r?\n.*?(?=^##\s|\z)')
+            if ($sec.Success) {
+                $body = $sec.Value
+                $body = [regex]::Replace($body, '(?m)^\*\(Para quem acompanha[^\r\n]*$', (Get-ResumoNote $now).Replace('$', '$$'))
+                if ($body -match '(?m)^- \*\*Agora:\*\*') { $body = [regex]::Replace($body, '(?m)^- \*\*Agora:\*\*[^\r\n]*', $line.Replace('$', '$$')) }
+                else {
+                    # depois do Prazo (ou do Andamento, ou do Objetivo); sem nenhum, no fim da lista
+                    $after = $null; foreach ($k in 'Prazo', 'Andamento', 'Objetivo') { $mm = [regex]::Match($body, '(?m)^- \*\*' + $k + ':\*\*[^\r\n]*'); if ($mm.Success) { $after = $mm; break } }
+                    if ($after) { $body = $body.Substring(0, $after.Index + $after.Length) + $nl + $line + $body.Substring($after.Index + $after.Length) }
+                    else { $body = $body.TrimEnd() + $nl + $line + $nl + $nl }
+                }
+                $text = $text.Substring(0, $sec.Index) + $body + $text.Substring($sec.Index + $sec.Length)
+            } else {
+                $block = "## Resumo$nl$(Get-ResumoNote $now)$nl$nl$line$nl$nl"
                 $at2 = [regex]::Match($text, '(?m)^##\s+Kanban\s*$')
-                if ($at2.Success) { $text = $text.Substring(0, $at2.Index) + $block + $text.Substring($at2.Index) } else { $text = $text.TrimEnd() + "`n`n" + $block }
+                if ($at2.Success) { $text = $text.Substring(0, $at2.Index) + $block + $text.Substring($at2.Index) } else { $text = $text.TrimEnd() + $nl + $nl + $block }
             }
             [System.IO.File]::WriteAllText($kb, $text, $u8)
         } finally { if ($fs) { $fs.Dispose(); Remove-Item -LiteralPath $lp -Force -ErrorAction SilentlyContinue } }

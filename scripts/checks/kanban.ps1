@@ -244,7 +244,7 @@ function Set-Section([string]$Text, [string]$Heading, [string]$New, [string]$Bef
 # a leitura em qualquer lugar e a versão acessível. Duas linhas: o real em azul (#2a78d6, a 1ª cor da paleta validada) e o
 # ideal em cinza neutro (referência, não categoria); o xychart não tem legenda — ela vai em texto acima. Sem prazo, só o real.
 function Format-Burndown($Sc, [string]$Nl, [string]$S = '') {
-    $o = @('## Burndown', '*(Quanto falta do trabalho estimado, dia a dia, contra o ritmo ideal até o prazo. Regravado a cada mudança de etapa e a cada rodada do time — não editar à mão. A Série, ponto a ponto, fica no `consumption.md`.)*', '')
+    $o = @('## Burndown', '*(Quanto falta do trabalho estimado no fim de cada dia (hoje, agora) — cai quando uma parte fica pronta —, contra o ritmo ideal até o prazo. Regravado a cada mudança de etapa e a cada rodada do time — não editar à mão.)*', '')
     if (-not $Sc) { return (($o + 'Sem dados ainda: a Série do sprint não tem a linha de abertura.' + '') -join $Nl) + $Nl }
     $pt = [Globalization.CultureInfo]::GetCultureInfo('pt-BR'); $inv = [Globalization.CultureInfo]::InvariantCulture
     $n = { param($x) ([double]$x).ToString('0.##', $pt) }
@@ -266,12 +266,8 @@ function Format-Burndown($Sc, [string]$Nl, [string]$S = '') {
     $o += "    y-axis `"Restante`" 0 --> $max"
     if ($hasIdeal) { $o += '    line [' + (($days | ForEach-Object { ([Math]::Round([double]$_.Ideal, 2)).ToString('0.##', $inv) }) -join ', ') + ']' }
     $o += '    line [' + (($real | ForEach-Object { ([Math]::Round([double]$_.Real, 2)).ToString('0.##', $inv) }) -join ', ') + ']'
-    $o += '```', ''
-    $o += '| Dia | Data | Restante (fim do dia; hoje, agora) | Ideal | |', '|---:|---|---:|---:|---|'
-    foreach ($d in $days) {
-        $bar = if ($null -ne $d.Real) { '█' * [int][Math]::Round(20 * [double]$d.Real / $max) } else { '' }
-        $o += "| $($d.Day) | $($d.Date.ToString('dd/MM')) | $(if ($null -ne $d.Real) { & $n $d.Real } else { '—' }) | $(if ($null -ne $d.Ideal) { & $n $d.Ideal } else { '—' }) | $bar |"
-    }
+    # v3.78.0 (pedido do stakeholder, 15/12/2026): sem a tabela por dia embaixo do gráfico — o gráfico e o Ritmo bastam.
+    $o += '```'
     return (($o + '') -join $Nl) + $Nl
 }
 # O que vai ao lado de cada parte aberta no quadro: quanto falta e quando termina, na ordem da fila.
@@ -347,12 +343,12 @@ function Format-OpeningRecord($Tasks, [string]$OpenDate, [string]$Nl) {
 function New-SprintKanbanText([string]$N, $Tasks, [string]$OpenDate, [string]$Nl) {
     $total = [double](@($Tasks | Where-Object { $null -ne $_.Est } | ForEach-Object { $_.Est }) | Measure-Object -Sum).Sum
     $l = @("# Kanban — Sprint $N", '',
-        "> **DOCUMENTO VIVO durante o sprint** → **fechado** no ``/sm sprint close`` · **Dono:** SM · gerado pelo ``kanban.ps1 -Sprint $N -Init`` no passo 11 da Planning (v3.66.0). O Resumo, o Kanban, o Burndown, as Decisões do time e as Rodadas são regravados pelo script; o Controle (Entradas, Bloqueios, Decisões pendentes) é do SM, à mão.", '',
+        "> **DOCUMENTO VIVO durante o sprint** → **fechado** no ``/sm sprint close`` · **Dono:** SM · gerado pelo ``kanban.ps1 -Sprint $N -Init`` no passo 11 da Planning (v3.66.0). O Resumo, o Kanban, o Burndown, as Decisões pendentes e as do time e as Rodadas são regravados pelo script; no Controle, as Entradas e os Bloqueios são do SM, à mão. A Série e o Registro de transições ficam no ``consumption.md`` do sprint.", '',
         '## Kanban', '', '## Controle', '',
         '### Entradas fora da Planning', '', '> O Sprint Backlog **não cresce** durante o sprint (R4). A única exceção é o GAP que bloqueia uma História já no sprint. Toda entrada declara **o que saiu para caber** — ou a **Decisão do stakeholder** com data e onde ela está.', '',
         '| Task | História | Por que entrou fora da Planning | O que saiu para caber | Data | Decisão do stakeholder |', '|---|---|---|---|---|---|', '',
         '### Bloqueios e riscos abertos', '', '| # | Task / História | Natureza | Degrau | Quem destrava | Desde |', '|---|---|---|---|---|---|', '',
-        '### Decisões pendentes do stakeholder', '', '| # | Decisão pendente | Por que o degrau 1 não fechou (ou "estratégica — direto") | Task(s) que destrava | Desde |', '|---|---|---|---|---|', '',
+        '### Decisões pendentes do stakeholder', '', 'Nenhuma decisão esperando você.', '',
         '### Decisões do time', '', '',
         '## Fechamento *(preenchido só no `/sm sprint close`)*', '- **Estimativa restante final:** —', '- **Objetivo do sprint atingido?** — ver a Sprint Review', '',
         '## Linha de base', '', '| | |', '|---|---|', "| **Sprint** | $N |", "| **Janela** | $OpenDate → sem data fixa |", "| **Estimativa total planejada** | $($total.ToString('0.##', $pt)) — soma das $(@($Tasks).Count) Tasks na abertura |", '')
@@ -429,15 +425,24 @@ try {
         # última linha dela em Bloqueios), para quem olha o quadro saber por quê sem descer à tabela.
         # v3.59.0: cada parte com o nome de negócio (Get-PlainNames) e o código no fim; a 🔴, com o motivo em frase simples.
         $tdK = [char]::ConvertFromUtf32(0x2B1C); $rdK = [char]::ConvertFromUtf32(0x1F534)
-        $blkR = Get-BlockLines $S
+        $blkR = Get-PlainBlockInfo $S   # v3.78.0: o motivo pela causa gravada, como no Resumo
         $pn = Get-PlainNames $Root $n
         # v3.60.0: o prazo, a previsão de cada parte e os pontos do burndown (lib.ps1, Get-SprintSchedule).
+        # v3.78.0: a Série e o Registro vão ao consumption.md antes da conta do prazo — sem isso, a previsão do quadro saía da
+        # Série de antes da fusão (sem a linha 0) e a do Resumo, da de depois.
+        if ((Test-Path -LiteralPath $consS) -and ((Read-Text $kb) -match '(?m)^##\s+(S[ée]rie|Registro de transi)')) {
+            $null = Invoke-WithFileLock $kb {
+                $cFs0 = Enter-FileLock $consS
+                try { $mg0 = Merge-SprintRecord (Read-Text $kb) (Read-Text $consS); [System.IO.File]::WriteAllText($consS, $mg0.Cons, $utf8); [System.IO.File]::WriteAllText($kb, $mg0.Kanban, $utf8) }
+                finally { Exit-FileLock $cFs0 $consS }
+            }
+        }
         $sc = $null; try { $sc = Get-SprintSchedule $Root $S } catch { }
         $rawTasks = @(); if (Test-Path -LiteralPath (Join-Path $S 'sprint-backlog.md')) { $rawTasks = @(Get-SprintTasks $S) }
         $remap = Get-RoundRemap $rawTasks   # v3.67.6
         $tasks = @(); if ($rawTasks.Count) { $tasks = @($rawTasks | ForEach-Object {
             $mk = if ($_.Mark) { $_.Mark } else { $tdK }
-            $why = if ($mk -eq $rdK -and $blkR.ContainsKey($_.Id)) { Get-PlainReason ([string]@($blkR[$_.Id])[-1]) } else { '' }
+            $why = if ($mk -eq $rdK -and $blkR.ContainsKey($_.Id)) { Get-PlainBlockReason $blkR[$_.Id] } else { '' }
             [pscustomobject]@{ Mark = $mk; PlanReady = [bool]$_.PlanReady; Label = ((Get-PlainLabel $pn $_.Id) -replace '\|', '/'); Why = $why; Eta = $(if ($mk -ne $E.Done) { Get-EtaText $sc $_.Id $_.Est } else { '' }) } }) }
         $rounds = @(Get-Rounds $tp ".team-project/sprints/$n/consumption.md")
         # v3.51.4: ler, mudar e regravar sob a trava do kanban.md — a G16 e o mark.ps1 escrevem nele ao mesmo tempo (garden item 23).
@@ -452,12 +457,9 @@ try {
                 $cFs = Enter-FileLock $consS
                 try {
                     $ct = Read-Text $consS; $cnl = if ($ct.Contains("`r`n")) { "`r`n" } else { "`n" }
-                    foreach ($h in @('S[ée]rie', 'Registro de transi')) {
-                        $mm = [regex]::Match($text, '(?ms)^##\s+' + $h + '[^\r\n]*\r?\n.*?(?=^##\s|\z)')
-                        if (-not $mm.Success -or $ct -match ('(?m)^##\s+' + $h)) { continue }
-                        $ct = $ct.TrimEnd() + $cnl + $cnl + ($mm.Value.TrimEnd() -replace '\r?\n', $cnl) + $cnl
-                        $text = $text.Remove($mm.Index, $mm.Length)
-                    }
+                    # v3.78.0: também quando o consumption.md já tem a seção (o modelo a traz vazia) — as linhas que faltam
+                    # entram nele e a seção sai do kanban.md (Merge-SprintRecord, lib.ps1).
+                    $mg = Merge-SprintRecord $text $ct; $text = $mg.Kanban; $ct = $mg.Cons
                     if ($ct -match '(?m)^##\s+Registro de transi') { $recText = $ct }
                     $ct = Set-Section $ct 'Rodada a rodada' (Format-RoundList $rounds $cnl) ''
                     $cw = Format-CommandWait $tp $n $cnl '##'
@@ -472,10 +474,22 @@ try {
                 $gsec = Format-GateSection $S $n $nl; if ($gsec) { $text = Set-Section $text 'Validação do sprint' $gsec 'Controle' }   # v3.63.0
             }
             $text = Set-Section $text 'Rodadas' ((Format-Rounds $rounds $nl (Get-MarkHistory $recText) -NoList:$hasCons -Remap $remap) + $(if (-not $hasCons) { Format-CommandWait $tp $n $nl } else { '' })) 'Linha de base'
-            # v3.59.0: o "## Resumo" em palavras simples, no topo (antes do "## Agora"), e o registro técnico no fim.
-            $sum = @(Get-PlainSummary $Root $n -Objective | ForEach-Object { "- **$($_.K):** $($_.V)" })
-            $res = "## Resumo$nl*(Para quem acompanha, em palavras simples. Gerado às $((Get-Date).ToString('HH:mm')) a cada mudança de etapa e a cada rodada do time — não editar à mão. Agora mesmo: ``/team-status``; detalhe técnico: ``/team-status detalhe`` e o fim deste arquivo.)*$nl$nl" + ($sum -join $nl) + "$nl$nl"
-            $text = Set-Section $text 'Resumo' $res $(if ($text -match '(?m)^##\s+Agora\s*$') { 'Agora' } else { 'Kanban' })
+            # v3.59.0: o "## Resumo" em palavras simples, no topo, e o registro técnico no fim.
+            # v3.78.0 (pedido do stakeholder, 15/12/2026): o "## Agora" entra no Resumo, como a linha "Agora", que o hook regrava a
+            # cada ação do time (hooks/common.ps1, Write-NowSection); aqui ela é mantida como está. A seção "## Agora" sai.
+            $nowOld = [regex]::Match($text, '(?m)^- \*\*Agora:\*\*[^\r\n]*')
+            $sum = @(Get-PlainSummary $Root $n -Objective -Board | ForEach-Object { if ($_.K -eq 'Agora' -and $nowOld.Success) { $nowOld.Value } else { "- **$($_.K):** $($_.V)" } })
+            $res = "## Resumo$nl$(Get-ResumoNote (Get-Date))$nl$nl" + ($sum -join $nl) + "$nl$nl"
+            $text = [regex]::Replace($text, '(?ms)^##\s+Agora\s*\r?\n.*?(?=^##\s|\z)', '')
+            $text = $text.Replace('O Resumo, o Kanban, o Burndown, as Decisões do time e as Rodadas são regravados pelo script; o Controle (Entradas, Bloqueios, Decisões pendentes) é do SM, à mão.', 'O Resumo, o Kanban, o Burndown, as Decisões pendentes e as do time e as Rodadas são regravados pelo script; no Controle, as Entradas e os Bloqueios são do SM, à mão. A Série e o Registro de transições ficam no `consumption.md` do sprint.')
+            $text = Set-Section $text 'Resumo' $res 'Kanban'
+            # v3.78.0: "Decisões pendentes do stakeholder" (Controle) sai da mesma lista do "Precisa de você" — README §7.
+            $rdmK = Join-Path $tp 'README.md'
+            $pendK = @(if (Test-Path -LiteralPath $rdmK) { Get-PlainPending (Read-Text $rdmK) })
+            $pTab = Format-PlainPendingTable $pendK $nl
+            $pSec = [regex]::Match($text, '(?ms)^###\s+Decis[õo]es pendentes do stakeholder[^\r\n]*\r?\n.*?(?=^#{2,3}\s|\z)')
+            if ($pSec.Success) { $text = $text.Substring(0, $pSec.Index) + $pTab + $text.Substring($pSec.Index + $pSec.Length) }
+            else { $at = [regex]::Match($text, '(?m)^###\s+Decis[õo]es do time'); if ($at.Success) { $text = $text.Substring(0, $at.Index) + $pTab + $text.Substring($at.Index) } }
             # v3.66.0 (item F): "Decisões do time" no Controle, do registro do sprint (impasse.ps1).
             $tdP = Join-Path $S 'team-decisions.jsonl'
             if ((Test-Path -LiteralPath $tdP) -or $text -match '(?m)^###\s+Decis[õo]es do time') { $text = Update-TeamDecisionsInText $text $tdP (Get-ImpasseMatrix $Root) $nl }

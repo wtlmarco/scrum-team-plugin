@@ -1,8 +1,9 @@
 # Template — Kanban do Sprint (Kanban · Burndown · Controle)
 
 > **Dono:** SM · Vive em `.team-project/sprints/<n>/kanban.md` (sprint aberto antes da v3.51 continua com `burndown.md`, e os scripts leem os dois).
-> **Um arquivo para acompanhar o sprint** (pedido do stakeholder, 2026-10-21), **na ordem de quem acompanha** (v3.59.0, pedido do stakeholder em 14/11/2026: "frases simples e diretas, que alguém de negócio entenda; o técnico, só quando pedir"): primeiro o **Resumo** em palavras simples, **quem trabalha agora**, **onde cada parte está** (o Kanban, com o nome de negócio de cada parte e, nas abertas, quanto falta e quando termina), o **Burndown** (farol do prazo, ritmo medido e o gráfico) e **o controle** — o que entrou fora da Planning, o que está bloqueado e o que espera o stakeholder; depois, sob **Detalhe técnico**, a linha de base e as Rodadas por tarefa e por papel. O `sprint-backlog.md` fica só com as Histórias e as Tasks.
-> **v3.60.0 (pedido do stakeholder, 15/11/2026):** a **Série**, o **Registro de transições**, a **Rodada a rodada** e a **Espera de comando** moram no [`consumption.md`](consumption.md) do sprint. A Série e o Registro nascem aqui na Planning (linha 0) e o `kanban.ps1` os leva para lá na primeira regravação do `sprint run`; os scripts os acham onde estiverem (`Get-RecordPath`).
+> **Um arquivo para acompanhar o sprint** (pedido do stakeholder, 2026-10-21), **na ordem de quem acompanha** (v3.59.0, pedido do stakeholder em 14/11/2026: "frases simples e diretas, que alguém de negócio entenda; o técnico, só quando pedir"): primeiro o **Resumo** em palavras simples, com **quem trabalha agora** (a linha Agora), **onde cada parte está** (o Kanban, com o nome de negócio de cada parte e, nas abertas, quanto falta e quando termina), o **Burndown** (farol do prazo, ritmo medido e o gráfico) e **o controle** — o que entrou fora da Planning, o que está bloqueado e o que espera o stakeholder; depois, sob **Detalhe técnico**, a linha de base e as Rodadas por tarefa e por papel. O `sprint-backlog.md` fica só com as Histórias e as Tasks.
+> **v3.60.0 (pedido do stakeholder, 15/11/2026):** a **Série**, o **Registro de transições**, a **Rodada a rodada** e a **Espera de comando** moram no [`consumption.md`](consumption.md) do sprint. A Série e o Registro nascem aqui na Planning (linha 0) e o `kanban.ps1` os leva para lá na primeira regravação do `sprint run`; os scripts os acham onde estiverem (`Get-RecordPath`). **v3.78.0 (pedido do stakeholder, 15/12/2026):** levados sempre, também quando o `consumption.md` já tem as duas seções vazias do modelo — as linhas que faltam entram no começo da tabela de lá e a seção sai daqui; o `mark.ps1` faz o mesmo antes de gravar a transição.
+> **v3.78.0 — para ler o andamento:** o **Agora** é uma linha do Resumo, em frase, regravada pelo hook a cada ação do time (a seção "## Agora" saiu); o **Burndown** é só o gráfico, com o restante de cada dia contado pelo Registro de transições (a parte sai do restante no dia em que fica ✅); a tabela **Decisões pendentes do stakeholder** é gerada da lista do README §7, a mesma do "Precisa de você".
 > Nasce no `/sm sprint plan` (linha de abertura, dia 0 — **a data da aprovação do pacote de abertura**, não a do fechamento da Planning · R25), ganha **uma linha na Série e uma no Registro a cada transição de marcador** — no `sprint run`, gravadas pelo `mark.ps1` e pelo `close.ps1 -Apply` no momento da passagem ([`sprint-run.md`](../process/sprint-run.md) §Marcador); fora dele, no `/sm board` e no `/sm close <T-ID>` (R24) —, e **fecha** — sem mais edição — no `/sm sprint close`.
 > **Só Markdown:** não há página HTML. `scripts/checks/kanban.ps1` regrava o `## Resumo`, o `## Kanban` e a `## Rodadas` **a cada transição** (`mark.ps1`, `close.ps1`) **e ao fim de cada rodada de agente** (hook G16, que confirma o estado e soma o custo), e põe as seções na ordem acima (v3.59.0: só move seções inteiras; os scripts acham cada uma pelo título). É script: **não custa token**. O nome de cada parte vem de `scripts/checks/plain.ps1` — a coluna **Para o stakeholder** do Sprint Backlog ou, sem ela, o título da História com "parte k de m".
 > **v3.66.0:** o quadro da abertura sai do `kanban.ps1 -Sprint <n> -Init -Opened <aaaa-mm-dd>` no passo 11 da Planning, com a linha 0 da Série, o Registro, o Controle e a subseção **Decisões do time** — não se escreve à mão (no sprint 7 do projeto piloto, o quadro feito à mão saiu sem Série e parou o executor). Com o `kanban.md` já lá e sem Série, o mesmo comando só a acrescenta. A subseção **Decisões do time** (no Controle) é gerada do registro da trilha (`team-decisions.jsonl`, [`impasse-matrix.md`](../process/impasse-matrix.md)) a cada impasse aberto ou fechado.
@@ -12,21 +13,15 @@
 # Kanban — Sprint <n>
 
 ## Resumo
-*(Para quem acompanha, em palavras simples. Gerado às <hh:mm> a cada mudança de etapa e a cada rodada do time — não editar à mão. Agora mesmo: `/team-status`; detalhe técnico: `/team-status detalhe` e o fim deste arquivo.)*
+*(Para quem acompanha, em palavras simples. Atualizado às <hh:mm>: a linha Agora muda a cada ação do time; o resto, a cada mudança de etapa e a cada rodada. Não editar à mão. Detalhe técnico: `/team-status detalhe` e o fim deste arquivo.)*
 
 - **Objetivo:** <o objetivo do sprint, do Sprint Backlog>
-- **Andamento:** <k> de <n> partes prontas (cerca de <p>% do trabalho estimado)
-- **Em andamento:** <nome da parte> (T-<nnn>) — <em construção | em teste> · ou: nenhuma parte em construção neste momento; a última pronta foi <nome> (T-<nnn>) às <hh:mm>.
-- **Parado:** <nome> (T-<nnn>) — <motivo em frase simples> *(só se houver parte 🔴)*
-- **Precisa de você:** <responder a pergunta aberta na conversa do sprint · <k> decisões na lista de pendências (README §7); a mais recente: "…" · nada agora.>
+- **Andamento:** <k> de <n> partes prontas (cerca de <p>% do trabalho estimado); a última pronta foi <nome> (T-<nnn>) às <hh:mm>
+- **Prazo:** <o farol, como no Burndown>
+- **Agora:** <nome da parte> (T-<nnn>), <em construção | em teste | sendo planejada>: o <Desenvolvedor · Arquiteto · Qualidade (QA) · Operador de testes · …> está <rodando os testes do que mudou · conferindo tudo: compilação, testes e cobertura · alterando o arquivo <x> · trabalhando · …> desde <hh:mm> (chamado pelo <Coordenador da tarefa>, que começou às <hh:mm>); última ação às <hh:mm>. · ou: ninguém do time está trabalhando neste momento; <nome> (T-<nnn>) está em construção, à espera da próxima rodada. *(Regravada pelo hook a cada ação, v3.78.0; o coordenador que só espera quem ele chamou não aparece sozinho.)*
+- **Parado (<k>):** <nome> (T-<nnn>) — <motivo em frase simples, pela causa do bloqueio>; quem destrava: <papel>, desde <dd/mm> *(só se houver parte 🔴)*
+- **Precisa de você:** <responder a pergunta aberta na conversa do sprint · <k> decisões na lista de pendências (README §7, listadas em Controle › Decisões pendentes do stakeholder), de qualquer sprint; a mais recente: "…" · nada agora.>
 - **A seguir:** <nome> (T-<nnn>); depois, <nome> (T-<nnn>)
-
-## Agora
-*(Quem do time está trabalhando neste momento. Atualizado às <hh:mm>, a cada ação — os horários são fixos: compare com o relógio. Detalhe técnico: `/team-status detalhe`.)* — uma linha por membro do time em ação (o coordenador da tarefa e quem ele chamou), em linguagem de funcionalidade (v3.57.1; nomes de negócio na v3.59.0).
-
-| Quem | Em quê | O que está fazendo | Última ação às | Começou às |
-|---|---|---|---|---|
-| <Desenvolvedor · Coordenador da tarefa · Arquiteto · Qualidade (QA) · Operador de testes · Vigia (só acompanha a espera)> *(chamado pelo <papel>, se aninhado)* | <nome da parte> (T-<nnn>) | <rodando os testes do que mudou · conferindo tudo: compilação, testes e cobertura · gerando o aplicativo para o celular · testando no app rodando · alterando o arquivo <x> · …> | <hh:mm> | <hh:mm> |
 
 ## Kanban
 *(Onde está cada parte do sprint. Regravado a cada mudança de etapa e a cada rodada do time — não editar à mão.)*
@@ -57,10 +52,7 @@
 
 **Legenda:** linha azul = restante real · linha cinza = ritmo ideal até o prazo.
 
-<bloco mermaid xychart-beta: x = dias, y = restante; a linha ideal (cinza) do planejado a zero no prazo; a real (azul) até hoje>
-
-| Dia | Data | Restante (fim do dia; hoje, agora) | Ideal | |
-|---:|---|---:|---:|---|
+<bloco mermaid xychart-beta: x = dias, y = restante; a linha ideal (cinza) do planejado a zero no prazo; a real (azul) até hoje — o restante de cada dia pelo Registro de transições (v3.78.0: sem a tabela por dia embaixo)>
 
 ## Controle
 
@@ -81,10 +73,10 @@
 
 ### Decisões pendentes do stakeholder
 
-> Chega aqui **só o que o degrau 1 não fechou** (PO + Arquiteto), mais a **decisão estratégica**, que vai direto. Cada linha sobe na forma de **R22** e do **H1** ([`stakeholder-question.md`](stakeholder-question.md)): o problema simples, um exemplo, as opções e a via de pedir mais contexto.
+> Gerada pelo `kanban.ps1` (v3.78.0) a cada mudança de etapa e a cada rodada, das pendências abertas da lista do README §7 (de qualquer sprint) — não editar à mão. É a mesma conta do "Precisa de você" do Resumo. Sobe à lista **só o que o degrau 1 não fechou** (PO + Arquiteto), mais a **decisão estratégica**, pelo `pending.ps1 add`, na forma de **R22** e do **H1** ([`stakeholder-question.md`](stakeholder-question.md)); decidida ou superada, sai com `pending.ps1 resolve -N <n> -Summary "<a decisão>"`.
 
-| # | Decisão pendente | Por que o degrau 1 não fechou (ou "estratégica — direto") | Task(s) que destrava | Desde |
-|---|---|---|---|---|
+| §7 | Decisão pendente | Onde | Desde |
+|---|---|---|---|
 
 ### Decisões do time
 > Gerada pelo `kanban.ps1` a partir do registro da trilha (`team-decisions.jsonl`) a cada impasse aberto ou fechado — não editar à mão. O que o time resolveu sem você, o que subiu a você e por quê; qualquer linha pode ser revertida (a reversão volta como "contradiz uma decisão aceita").
@@ -139,8 +131,8 @@
 - **Uma transição = uma linha no Registro + uma linha na Série, no mesmo arquivo e no mesmo momento.** O **Evento** da Série cita a Task e a passagem (`T-041 🟦 → 🟨`). Sprint sem eventos num dia não gera linha vazia — o burndown é por evento.
 - **Est. restante só cai quando uma Task fecha (✅).** Passar a 🟦/🟨/🟪 não reduz o restante — muda a composição das colunas de estado.
 - **O dia 0 é a aprovação do pacote, não o fim da Planning** (R25 · [`../process/workflow-sprint.md` §5f](../process/workflow-sprint.md)).
-- **O Resumo, o Kanban e as Rodadas são gerados** — editar à mão é perder a edição na próxima rodada ou transição. O controle (Entradas, Bloqueios, Decisões) é do SM, escrito à mão. **Natureza do bloqueio em frase que o stakeholder entenda** (v3.59.0): o Resumo e o quadro traduzem as naturezas conhecidas (dependência, ambiente, estado de partida, prova no alvo pendente, capacidade, lacuna funcional, risco técnico) e, fora delas, mostram o começo da célula — escreva-o sem caminho de arquivo nem nome de regra.
-- **Linguagem de quem acompanha** (v3.59.0): o Resumo, o Agora e o Kanban não usam sigla, nome de regra nem caminho de arquivo; o código da parte (`T-081`) vai no fim, entre parênteses, para quem quiser pedir o detalhe. O detalhe técnico fica sob **Detalhe técnico** e no `/team-status detalhe`.
+- **O Resumo, o Kanban, o Burndown, as Decisões (pendentes e do time) e as Rodadas são gerados** — editar à mão é perder a edição na próxima rodada ou transição. As Entradas e os Bloqueios do Controle são do SM, escritos à mão. **Natureza do bloqueio em frase que o stakeholder entenda** (v3.59.0): o Resumo e o quadro traduzem as naturezas conhecidas (dependência, ambiente, estado de partida, prova no alvo pendente, capacidade, lacuna funcional, risco técnico) e, fora delas, mostram o começo da célula — escreva-o sem caminho de arquivo nem nome de regra.
+- **Linguagem de quem acompanha** (v3.59.0): o Resumo (com a linha Agora) e o Kanban não usam sigla, nome de regra nem caminho de arquivo; o código da parte (`T-081`) vai no fim, entre parênteses, para quem quiser pedir o detalhe. O detalhe técnico fica sob **Detalhe técnico** e no `/team-status detalhe`.
 - **Fechado no `/sm sprint close`.** A última linha da Série é a foto final; nenhuma edição depois.
 - **Conferido no `close`.** O `close.ps1 -Post` (C1) exige a linha → ✅ no Registro, as passagens da Task e, na Série, uma linha para cada transição dela. Sprint aberto antes da v3.44.1, com o Registro no Sprint Backlog, é lido de lá; antes da v3.51, do `kanban.md`.
 

@@ -9,6 +9,36 @@ Entradas anteriores, **íntegras e inalteradas**. Arquivar é relocar para tirar
 ---
 
 
+## v3.75 — A Task dividida herda o plano: o run grava o plano filho pelos passos da Base e o Arquiteto só o ajusta (SM + Arquiteto) — 13/12/2026
+
+**Instrução:** (stakeholder, 13/12/2026) "aprovo D1 a D7 pela recomendação"; "comece a entrega B da divisão". Plano em `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega B (D-1 e D-2; minor pela D5).
+**Classificação:** instrumento (`lib.ps1` `Get-FichaBaseRef` e `New-ChildPlan`; `run.ps1 next` e `Write-SplitAction`; `plan.ps1` regra 40) · regra (modelo `implementation-plan.md` regra 40; `external-plan.md` linha `[marcas]`; `agents/architect.md`; `sprint-run.md` §Plano acima de 30 KB). Papéis movidos: 2 (SM: o passo da divisão no run; Arquiteto: o plano filho se ajusta, não se escreve).
+
+| Onde | O que muda |
+|---|---|
+| `Write-SplitAction` (D-1) | O prompt da divisão pede em cada ficha nova `**Base:** \`<plano pai>\` — passos 1, 2, 3, 5` (ou `blocos 1-2`): números e faixas da §4 que ela herda, na forma que o script lê. |
+| `run.ps1 next` · `Get-FichaBaseRef` (D-1) | Lê a **Base:** da ficha antes do plano. Forma que não se lê, plano pai que não existe ou passo que a §4 do pai não tem → o Arquiteto, numa instância curta, corrige a linha da ficha antes do plano. |
+| `run.ps1 next` · `New-ChildPlan` (D-2) | Grava `plan/<ID>-<slug>.md` a partir do pai: título da Task nova, as seções do pai inteiras e, na §4, só os passos (ou blocos) da **Base:**, renumerados, cada um com "(passo N do plano pai)". Marcas `<<ajustar` no cabeçalho, na §1, na §2a, nas Premissas e na §6. O filho já gravado não se regrava. O neto sai do filho pela mesma lógica. |
+| prompt do plano filho (D-2) | "Ajuste o Plano de Implementação … em `<caminho>`": em cada marca, tire o que é só da outra Task e apague a marca; não reescreva o que segue valendo; rode `plan.ps1`. |
+| `plan.ps1` regra 40 | Plano com `<<ajustar` ou `<<preencher` reprova (linha `marcas`) e lista as linhas. |
+| `guards.json` → `run.splitPlanCopy` | `false` volta ao plano escrito do zero, com o pai como referência (o de antes). Padrão: ligado. |
+
+**Por quê:** no S9 do garden, o plano de cada Task nascida da divisão custou em média US$ 0,96 ao Arquiteto, que relia o plano pai e reescrevia decisões já tomadas; a divisão só muda o recorte. Copiar o trecho é trabalho de script, e o Arquiteto fica só com o julgamento do que é da outra Task.
+
+**Quem passa a ser cobrado de forma diferente:** o Arquiteto que divide escreve a **Base:** na forma que o script lê. O Arquiteto da Task nova ajusta o plano filho em vez de escrever um plano novo, e não o devolve com marca.
+
+**Conflitos:** a precedência do plano acima de 30 KB (v3.65) segue: só a divisão antes da construção gera filho; o plano emendado depois da construção continua sendo substituído no lugar. O pacote externo (v3.53.4) não muda: a Task do piloto segue pelo pacote, com o pai em `files/`.
+
+**Como saberemos que funcionou (no próximo sprint do garden, por Task nascida da divisão):** custo do Arquiteto no plano filho de US$ 0,96 para ≤ 0,40 em média; os GAPs de design dessas Tasks não sobem; os planos reprovados pela regra 40 são contados (marca esquecida).
+
+**Projeto antigo:** nada a fazer. A ficha antiga com **Base:** em texto livre volta uma vez ao Arquiteto para a forma nova, antes do plano; `run.splitPlanCopy: false` evita isso.
+
+**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.75\.0|v3\.53\.6 item 1|v3\.57\.7|v3\.53\.4' -Suites check` → 130 casos · 0 falharam · `-Full` → 1616 casos · 0 falharam · FIM exit=0 (C3 ok: R17 bloco v3.75 com 3725 bytes, 3 entradas vivas)
+
+**Pendente do stakeholder:** nada.
+
+---
+
 ## v3.74 — A régua decidida no plano: a função que já existia não vira nova, o arquivo perto do limite tem saída prevista e o plano leve também responde à régua (Arquiteto + Dev) — 13/12/2026
 
 **Instrução:** (stakeholder, 13/12/2026) depois da análise do Arquiteto no sprint 9 do garden: "sim, escreva o plano da régua no plano e da divisão"; "aprovo D1 a D7 pela recomendação"; "comece a entrega A da régua no plano". Plano em `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega A (R1 a R4; a R5 não entra, D2).

@@ -126,6 +126,16 @@ try {
     # G16 regravava o arquivo no meio e a linha da Série desta transição sumia.
     $null = Invoke-WithFileLock $chartPath {
     $recFs = if ($bdPath -ne $chartPath) { Enter-FileLock $bdPath } else { $null }   # v3.60.0: o consumption.ps1 também o regrava
+    # v3.78.0 (garden S9): a Série e o Registro que ainda estão no kanban.md vão ao consumption.md antes da linha nova — com a
+    # Série do consumption.md vazia (o modelo a traz assim), a linha copiava a de separação e o restante saía "---", depois 0.
+    if ($recFs -and (Test-Path -LiteralPath $chartPath)) {
+        $kT0 = Read-Text $chartPath
+        if ($kT0 -match '(?m)^##\s+(S[ée]rie|Registro de transi)') {
+            $mg0 = Merge-SprintRecord $kT0 (Read-Text $bdPath)
+            $u80 = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllText($bdPath, $mg0.Cons, $u80); [System.IO.File]::WriteAllText($chartPath, $mg0.Kanban, $u80)
+        }
+    }
     # 1 · marcador no quadro (só a 1ª célula da linha da Task)
     $board = Read-Text $boardPath; $nl = if ($board.Contains("`r`n")) { "`r`n" } else { "`n" }
     $bl = ConvertTo-Lines $board
