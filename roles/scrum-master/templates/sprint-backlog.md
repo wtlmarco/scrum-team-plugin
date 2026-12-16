@@ -100,7 +100,7 @@ Legenda de estado: ⬜ a fazer · 🟦 plano · 🟨 construção · 🟪 QA · 
 - **Uma migration por Task.** Tasks que compartilham a mesma migration viram uma Task só.
 - **No fechamento do sprint**, Task não concluída volta ao Product Backlog **junto com a História** — não fica pendurada no quadro do sprint seguinte (R5 · §5e).
 - **Toda mudança de marcador aqui ganha linha no Registro de transições e na Série de [`kanban.md`](kanban.md)** (até a v3.50, `burndown.md`), na mesma pasta (R24) — o Registro vive lá, não neste quadro (v3.44.1). Rodada de `/sm board` sem mudança de marcador não escreve linha nenhuma; "sem transição" não é evento.
-- **🔴 não para a fila do sprint.** A Task bloqueada ganha a linha de transição no `kanban.md` e entra em "Bloqueios e riscos abertos" (no `kanban.md`, §Controle) **com o degrau nomeado**; a fila segue nas Tasks cujas dependências estão satisfeitas. Só o que o degrau 1 (PO + Arquiteto) não fechar sobe a "Decisões pendentes do stakeholder" (R25).
+- **🔴 não para a fila do sprint.** A Task bloqueada ganha a linha de transição no `kanban.md` e entra em "Bloqueios e riscos abertos" (no `kanban.md`, §Controle) **com o degrau nomeado**; a fila segue nas Tasks cujas dependências estão satisfeitas. Só o que o degrau 1 (PO + Arquiteto) não fechar sobe a "Decisões pendentes do stakeholder" (R25) — pela lista do README §7 (`pending.ps1 add`), de onde o `kanban.ps1` gera a tabela (v3.78.0).
 
 ### Exemplo
 

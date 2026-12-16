@@ -13,6 +13,39 @@
 
 ---
 
+## v3.78.0 — 2026-12-15
+**Branch:** `feat/v3.78.0` a partir de `develop` (`bbc3022`, com a v3.77.2) · **Origem:** pedido do stakeholder sobre o kanban do S9 do garden ("preciso conseguir ler o avanço do sprint") · **Processo:** sim (v3.78, SM) · **Regra nova:** nenhuma
+
+**O problema:** no `kanban.md` do S9 do garden:
+- a Série e o Registro de transições continuavam no quadro, parados na Planning;
+- o Burndown marcava 0 de restante em todos os dias e saltava para 101,25 no dia de hoje;
+- o Resumo (18:50) e o Agora (19:08) tinham horas diferentes, e o motivo da T-172 parada estava errado;
+- o "Precisa de você: 15 decisões" convivia com a tabela "Decisões pendentes do stakeholder" vazia.
+
+A causa dos dois primeiros é a mesma: o modelo do `consumption.md` já traz as duas seções vazias. Com isso, o `kanban.ps1` não levava a linha 0 para lá, e o `mark.ps1` gravava a partir da linha de separação da tabela: o restante saía "---", depois 0. O motivo errado vinha de "teto", que casava dentro de "Arquiteto".
+
+**O que entra:**
+- **A Série e o Registro saem do quadro** (`lib.ps1` `Merge-SprintRecord`, `kanban.ps1`, `mark.ps1`). As linhas do `kanban.md` que faltam no `consumption.md` entram no começo da tabela de lá, e a seção sai do quadro, mesmo quando o `consumption.md` já tem a seção.
+- **Burndown pelo Registro** (`lib.ps1` `Get-SprintSchedule`, `Get-DoneDates`):
+  - o restante de cada dia é o das partes abertas mais o das prontas depois desse dia, com a estimativa do quadro;
+  - a Série só serve quando não há Registro;
+  - a tabela por dia embaixo do gráfico sai.
+- **O Agora dentro do Resumo** (`hooks/common.ps1` `Write-NowSection`, `plain.ps1` `Format-PlainNowLine`):
+  - a seção "## Agora" vira a linha **Agora** do Resumo, em frase: a parte, a etapa, quem trabalha, fazendo o quê, desde quando e quem chamou;
+  - o hook regrava essa linha e a hora do Resumo a cada ação; o `kanban.ps1` a mantém;
+  - a última parte pronta vai no Andamento.
+- **Parado com quem destrava** (`plain.ps1` `Get-PlainBlockInfo`, `Get-PlainBlockReason`):
+  - o motivo vem da causa que o `mark.ps1` grava no bloqueio, e da frase só quando não há causa;
+  - a linha diz quem destrava e desde quando;
+  - "teto" só como palavra inteira, e "arquitet" não conta mais como dúvida técnica.
+- **Decisões pendentes geradas** (`plain.ps1` `Format-PlainPendingTable`, `kanban.ps1`):
+  - a tabela do Controle sai da mesma lista do "Precisa de você": todas as pendências abertas do README §7, de qualquer sprint, com o número, onde nasceu e desde quando;
+  - o SM não a escreve mais à mão.
+
+**No projeto:** depois de atualizar o plugin, a próxima rodada regrava o quadro: a Série e o Registro saem, o Burndown se corrige e a tabela de pendências se enche. Com a linha 0 da Série no lugar, o prazo pela estimativa volta a valer: no garden, "🔵 Adiantado", com prazo em 01/04. Pendência antiga que não vale mais sai com `pending.ps1 resolve -N <n> -Summary "<a decisão>"`.
+
+---
+
 ## v3.77.2 — 2026-12-15
 **Branch:** `fix/v3.77.2` a partir de `develop` (`a770ea5`, com a v3.77.1) · **Origem:** relato do garden no S9 (T-178 bloqueada pela Q1 com as exceções da DT-009 já gravadas) · **Processo:** não · **Regra nova:** nenhuma
 
