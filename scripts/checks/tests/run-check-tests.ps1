@@ -3196,6 +3196,9 @@ Check 'v3.53.6 item 9b: done -Result env com o accept parado por ambiente → se
 Put $p '.team-project/accept/1/T-041/result.json' '{ "environment": "ESTADO DE PARTIDA: …", "startState": "br.x/.IntroActivity · textos: Bem-vindo(a) à Horta", "results": [ { "id": "SC-117", "status": "FALHOU", "shot": ".team-project/accept/1/T-041/shots/SC-117-falha.png" } ] }'
 $r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'env', '-Root', $p)
 Check 'v3.54.2: done -Result env com startState → sem reparo, bloqueio "estado de partida" (sem a etiqueta), formulário com baseline' $r 0 @('ESTADO DE PARTIDA: br\.x/\.IntroActivity', 'mark\.ps1 -Task T-041 -To blocked -Reason "estado de partida — br\.x/\.IntroActivity', 'T-041 🔴 bloqueada: estado de partida', 'targets\.android\.baseline', 'SC-117-falha\.png', '^(?![\s\S]*-Repair)', '^(?![\s\S]*prova no alvo pendente)')
+# v3.78.1: o cenário é do QA — a rota espera por ele (waitsFor qa); o formulário só depois do impasse.ps1 ladder
+$arR81 = [System.IO.File]::ReadAllText((Join-Path $p '.team-project/.ask-route'), $utf8)
+Check 'v3.78.1: estado de partida → o QA confere o começo do .scn antes do formulário (rota em espera do QA; ajustou o .scn, sem formulário)' @{ Code = 0; Out = "$($r.Out)`n#AR#$arR81" } 0 @('A sessão dispara o QA \(/qa', 'Ajustou o \.scn: mark\.ps1 -Task T-041 -To qa -Reopen resume', 'impasse\.ps1 ladder -Summary', '#AR#.*"rota":"estado-de-partida".*"ready":false.*"waitsFor":"qa"')
 $r = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'estado de partida — br.x/.IntroActivity', '-Root', $p)
 Check 'v3.54.2: bloqueio por estado de partida vai ao stakeholder e não diz que o next reabre' @{ Code = $r.Code; Out = [System.IO.File]::ReadAllText((Join-Path $p '.team-project/sprints/1/sprint-backlog.md'), $utf8) } 0 @('T-041 \| estado de partida — br\.x/\.IntroActivity \| escalado ao stakeholder.*reabre com mark\.ps1 -To qa')
 # v3.64.1 (sprint 6 do projeto piloto, Q-S6e): só a etiqueta da prova no alvo pendente leva a promessa de reabrir pelo next.
@@ -3554,6 +3557,15 @@ Check 'v3.55.0 F1: comando ausente de runCommands é listado como faltante (o pr
 & $planCmd "- nenhum além da lista base`n"
 $r = Invoke-Check 'plan.ps1' @('-Plan', $pl, '-Root', $p)
 Check 'v3.55.0 F1: "nenhum além da lista base" passa' $r 0 @('\| comandos \| ok.*nenhum além da lista base')
+# v3.78.1 (garden S9, T-144 e T-187): a conferência lê pela MESMA G14 — o script do plugin (nome solto ou caminho) e a leitura
+# entre parênteses com propriedade não faltam; o comando novo do projeto, no mesmo plano, continua faltando.
+& $planCmd ("- ``quality.ps1 -Id T-144 -Measure`` · a medida`n- ``powershell -NoProfile -File `"`${CLAUDE_PLUGIN_ROOT}/scripts/checks/verify.ps1`" -Task T-041 -Mode full`` · prova`n" +
+    "- ``(Get-Content a.json -Raw | ConvertFrom-Json).duplicates`` · leitura`n- ``(Get-Content x.ts | Where-Object { `$_.Trim() -ne '' }).Count`` · linhas`n- ``npx jscpd src/app`` · detector novo`n")
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl, '-Root', $p)
+Check 'v3.78.1 F1: script do plugin e leitura entre parênteses passam pela leitura da G14; só o comando novo falta' $r 0 @('\| comandos \| ok.*faltam em guards\.json → runCommands: npx jscpd — o run\.ps1 pede', '^(?![\s\S]*faltam[^\n]*(quality\.ps1|verify\.ps1|Get-Content|ConvertFrom-Json|Where-Object))')
+& $planCmd "- ``quality.ps1 -Id T-144 -Measure`` · a medida`n- ``(Get-Content a.json -Raw | ConvertFrom-Json).duplicates`` · leitura`n"
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl, '-Root', $p)
+Check 'v3.78.1 F1: plano só com script do plugin e leitura não tem o que liberar' $r 0 @('\| comandos \| ok.*todos os comandos da Task já estão na lista base ou em runCommands')
 & $planCmd "- ``npm install left-pad`` · dependência`n"
 $r = Invoke-Check 'plan.ps1' @('-Plan', $pl, '-Root', $p)
 Check 'v3.55.0 F1: comando de instalação reprova o plano (bloqueio da Task, degrau 1)' $r 1 @('\| comandos \| falhou.*npm install left-pad \(instalação\).*degrau 1')
@@ -3734,6 +3746,10 @@ Check 'v3.55.0 F2: comando negado volta ao Arquiteto — o start não dispara o 
 [System.IO.File]::WriteAllText($plF, $planBase.TrimEnd() + "`n`n### Comandos da Task`n- ``docker compose run --rm app npm test`` · testes em container`n- ``git status`` · estado`n", $utf8)
 $r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
 Check 'v3.55.0 F2: com o comando liberado e o negado fora do plano, o start segue sem nova parada' $r 0 @('dispatch: developer · T-041', 'prompt do dev')
+# v3.78.1 (garden S9, T-144: formulário, allow recusado, formulário de novo): o script do plugin no plano não abre a parada.
+[System.IO.File]::WriteAllText($plF, $planBase.TrimEnd() + "`n`n### Comandos da Task`n- ``quality.ps1 -Id T-041 -Measure`` · a medida`n- ``(Get-Content q.json -Raw | ConvertFrom-Json).duplicates`` · leitura`n", $utf8)
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
+Check 'v3.78.1 F2: plano com script do plugin e leitura entre parênteses — o start segue sem a parada única' $r 0 @('dispatch: developer · T-041', '^(?![\s\S]*PARADA ÚNICA)')
 
 # v3.54.1 (carta do sprint 5 do garden, item 1): serial de rede — o pré-voo religa (adb connect) antes de reprovar e separa
 # porta recusada, aparelho offline e tempo ligado; o reparo religa em laço em vez do wait-for-device (adb falso).
@@ -6425,7 +6441,15 @@ Put $pB14k '.team-project/architect/decisions/S1.md' ("# Decisões do sprint 1`n
 $r = Invoke-Check 'knowledge.ps1' @('-Sprint', '1', '-Apply', '-Root', $pB14k)
 $lsF14 = [System.IO.File]::ReadAllText((Join-Path $pB14k '.team-project/sprints/1/lessons.md'), $utf8)
 $cfgF14 = [regex]::Match($lsF14, '(?s)## Propostas de configuração.*?(?=\n## |\z)').Value
-Check 'v3.65.14 F: propostas de configuração — só o GAP de ambiente que cita a chave (com ela), sem repetir a ocorrência de plugin; o caminho de versão do plugin em runCommands vira proposta de tirar' @{ Code = 0; Out = $cfgF14 } 0 @('runCommands: npm run alvo:capturar — manter', 'runCommands com o caminho de uma versão do plugin \(3\.64\.0\)', 'D-2 do S1 \(T-041\): Prazo da massa — rever no guards\.json: `targets\.android\.seedTimeoutSec`', '^(?![\s\S]*D-1 do S1)', '^(?![\s\S]*D-3 do S1)', '^(?![\s\S]*ex\.: seedTimeoutSec, timeoutMinutes)')
+$obsF14 = [regex]::Match($lsF14, '(?s)## Configuração para acompanhar.*?(?=\n## |\z)').Value
+Check 'v3.78.1: o comando já liberado que fica vai a "para acompanhar", sem formulário; não é proposta' @{ Code = 0; Out = "$obsF14`n#P#$cfgF14" } 0 @('runCommands: npm run alvo:capturar — ficam', '#P#(?![\s\S]*npm run alvo:capturar)')
+Check 'v3.65.14 F: propostas de configuração — só o GAP de ambiente que cita a chave (com ela), sem repetir a ocorrência de plugin; o caminho de versão do plugin em runCommands vira proposta de tirar' @{ Code = 0; Out = $cfgF14 } 0 @('runCommands com o caminho de uma versão do plugin \(3\.64\.0\)', 'D-2 do S1 \(T-041\): Prazo da massa — rever no guards\.json: `targets\.android\.seedTimeoutSec`', '^(?![\s\S]*D-1 do S1)', '^(?![\s\S]*D-3 do S1)', '^(?![\s\S]*ex\.: seedTimeoutSec, timeoutMinutes)')
+# v3.78.1 (garden S8: "27 reparos… não mexer agora (recomendado)" virou formulário): a contagem de reparos vai a "para acompanhar"
+Put $pB14k '.team-project/sprints/1/run-log.md' "| quando | item | decisão | porquê | evidência |`n|---|---|---|---|---|`n| 2026-11-20 10:00 | T-041 | reparo do alvo: target.ps1 -Repair | x | y |`n| 2026-11-20 11:00 | T-041 | reparo do alvo: target.ps1 -Repair | x | y |`n"
+$r = Invoke-Check 'knowledge.ps1' @('-Sprint', '1', '-Apply', '-Root', $pB14k)
+$lsR81 = [System.IO.File]::ReadAllText((Join-Path $pB14k '.team-project/sprints/1/lessons.md'), $utf8)
+$obsR81 = [regex]::Match($lsR81, '(?s)## Configuração para acompanhar.*?(?=\n## |\z)').Value; $cfgR81 = [regex]::Match($lsR81, '(?s)## Propostas de configuração.*?(?=\n## |\z)').Value
+Check 'v3.78.1: a contagem de reparos do alvo vai a "para acompanhar", sem formulário; não é proposta' @{ Code = 0; Out = "$obsR81`n#P#$cfgR81" } 0 @('2 linha\(s\) de reparo do alvo no run-log — sem mudança proposta', '#P#(?![\s\S]*linha\(s\) de reparo)')
 
 # ---- v3.65.14 (J): o git do sprint e do fix ----
 $pJ14 = Join-Path $tmp 'v36514-git'; New-Project $pJ14

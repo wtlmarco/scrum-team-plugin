@@ -124,7 +124,7 @@ if ($Action -eq 'close') {
 }
 
 # ---------- ladder (v3.68.2, §1d) ----------
-# A rota que o run.ps1 ou o gate.ps1 gravou em espera (waitsFor ladder · po) só vira formulário com a conclusão do degrau 1.
+# A rota que o run.ps1 ou o gate.ps1 gravou em espera (waitsFor ladder · po · qa) só vira formulário com a conclusão do degrau 1.
 # F11 (garden S8, T-104): a causa do time (tipo never) não sobe pela conclusão "decisão do stakeholder" — só como um tipo que
 # sobe (accepted-risk, scope…), com o que muda para o usuário.
 if ($Action -eq 'ladder') {

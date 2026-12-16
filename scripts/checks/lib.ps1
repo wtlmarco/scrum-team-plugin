@@ -3522,17 +3522,36 @@ function Get-PlanCommandGaps([string]$Root, [string]$PlanText) {
     $list = Get-PlanCommandList $PlanText
     if ($null -eq $list) { return $r }
     $r.Has = $true; $r.None = $list.None
-    $allowed = @($script:runBase) + @((Get-GuardConfig $Root).runCommands) + @(Get-RepairCommands $Root)
+    # v3.78.1: o que falta se lê pela MESMA G14 (Get-RunListMisses, hooks/pre-tool.ps1 em modo biblioteca — quem chama o
+    # carrega), não por um corte próprio: o que ela libera na construção não vai ao stakeholder antes. O script do plugin nunca
+    # falta — a G14 o libera pelo caminho, e o "run.ps1 allow" recusa gravá-lo (garden S9, T-144: dois formulários em laço).
+    if (-not (Get-Command Get-RunListMisses -ErrorAction SilentlyContinue)) { throw 'Get-PlanCommandGaps: carregue o hooks/pre-tool.ps1 com $script:PreToolAsLibrary = $true (a leitura da G14)' }
+    $pRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent)
     foreach ($c in $list.Commands) {
-        foreach ($seg in (Split-CommandSegments $c)) {
-            $why = Get-ForbiddenCommandReason $seg
-            if ($why) { $r.Forbidden += "$c ($why)"; break }
-            $low = (($seg.ToLowerInvariant() -replace '^(npm|npx)\s+--prefix(?:\s+|=)\S+\s+', '$1 ') -replace '^git\s+(-C\s+\S+\s+|--no-pager\s+)+', 'git ')
-            $hit = @($allowed | Where-Object { Test-CommandPrefix $low $low $_ }).Count
-            if (-not $hit) { $sg = Get-CommandPrefixSuggestion $seg; if ($r.Missing -notcontains $sg) { $r.Missing += $sg } }
+        $why = ''; foreach ($seg in (Split-CommandSegments $c)) { $why = Get-ForbiddenCommandReason $seg; if ($why) { break } }
+        if ($why) { $r.Forbidden += "$c ($why)"; continue }
+        # o plano escreve o script do plugin pela variável (${CLAUDE_PLUGIN_ROOT}) ou pelo nome: a G14 resolve a pasta do plugin
+        $cx = [regex]::Replace($c, '(?i)\$\{?(env:)?CLAUDE_PLUGIN_ROOT\}?', { param($x) $pRoot.TrimEnd('\', '/') })
+        foreach ($b in @(Get-RunListMisses $Root $cx)) {
+            if (Test-PluginScriptText $b) { continue }
+            $sg = Get-CommandPrefixSuggestion $b; if ($r.Missing -notcontains $sg) { $r.Missing += $sg }
         }
     }
     return $r
+}
+# v3.78.1: o trecho chama um script das conferências do plugin (scripts/checks/<nome>.ps1) — pelo nome solto, pelo caminho da
+# pasta do plugin, pelo cache de plugins ou por "powershell -File" com um deles. A mesma leitura do "run.ps1 allow" (v3.64.1).
+function Test-PluginScriptText([string]$Seg) {
+    $x = $Seg -replace '["'']', ''
+    $ck = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'scripts/checks'
+    $ckN = ([System.IO.Path]::GetFullPath($ck) -replace '\\', '/').TrimEnd('/') + '/'
+    foreach ($pm in @([regex]::Matches($x, '(?i)(\S*?)([\w-]+\.ps1)(?=\s|$)'))) {
+        if (-not (Test-Path -LiteralPath (Join-Path $ck $pm.Groups[2].Value) -PathType Leaf)) { continue }
+        $full = $pm.Value -replace '^&', ''
+        if (-not ($pm.Groups[1].Value -replace '^&', '') -or $full -match '(?i)[\\/]plugins[\\/]cache[\\/]|CLAUDE_PLUGIN_ROOT') { return $true }   # nome solto, variável ou cache
+        try { if (([System.IO.Path]::GetFullPath($full) -replace '\\', '/').StartsWith($ckN, [System.StringComparison]::OrdinalIgnoreCase)) { return $true } } catch { }
+    }
+    return $false
 }
 
 # Escopo do plano: **Arquivos tocados:**; no mini-plano do fix (v3.51.2), os caminhos de "- produção:" e "- teste:" de

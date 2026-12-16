@@ -61,7 +61,7 @@ Roda **depois da Sprint Review**, com o resultado dela à vista, e encerra o spr
 - **Promoções feitas:** <D-<k> → K-<n> · D-<k> → <STACK>-L<n> | nenhuma>.
 - **Repetições com registro:** <n> — <qual registro existia e por que não chegou à Task (o Vale para não casava, ou chegou e não foi seguido) · a ação: alargar o Vale para, citar na ficha | nenhuma>. Alvo: zero.
 - **Ocorrências de plugin (iii):** <n> — entraram no formulário único investigar × ignorar (Review, ou este `close` com a Review adiada).
-- **Propostas de configuração e a decisão:** <proposta → aprovada e gravada · recusada | nenhuma>. Vão no **mesmo** formulário do fechamento (R25); o SM só grava o aprovado.
+- **Propostas de configuração e a decisão:** <proposta → aprovada e gravada · recusada | nenhuma>. Vão no **mesmo** formulário do fechamento (R25); o SM só grava o aprovado. A **Configuração para acompanhar** do `lessons.md` (comandos que ficam, reparos do alvo) é citada aqui, sem formulário.
 - **Teto:** `knowledge.md` com <n> KB · <n> entradas locais de stack · <dentro do teto | consolidação aberta em `architect/consolidation.md` — primeiro item do próximo `prepare`>.
 
 ### Consumo real do sprint (tokens e duração)

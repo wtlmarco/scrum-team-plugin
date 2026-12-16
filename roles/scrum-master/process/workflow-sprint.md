@@ -95,7 +95,7 @@ Roda **depois** da Review, com o resultado dela à vista. Usa o [modelo de retro
 - **repetição com registro:** GAP de `Origem: conhecimento` cuja decisão cita uma K, D ou armadilha que já existia — o registro existia e não chegou à Task (ou chegou e não foi seguido). É achado contra a ficha e o cartão, e é o indicador que pega um novo "160 px";
 - **decisão sem Lição** ou com valor fora da lista, no sprint de classificação obrigatória: achado de processo (exit 1);
 - **teto:** `knowledge.md` acima de 15 KB, ou mais de 10 entradas locais de stack sem promoção — o script grava `architect/consolidation.md`, e a consolidação é o **primeiro item do próximo `prepare`** (Arquiteto, uma instância, que termina com `knowledge.ps1 -Consolidated`, e é o script que apaga o arquivo, sem perguntar ao stakeholder — v3.66.0);
-- **configuração do projeto que o sprint pediu:** comandos liberados no run (já em `runCommands`), reparos do alvo, GAPs de ambiente e `stacks` não declarada — **propostas** para o formulário único do fechamento (R25). O stakeholder aprova; o SM grava só o aprovado.
+- **configuração do projeto que o sprint pediu:** os GAPs de ambiente que citam a chave, o caminho de versão do plugin em `runCommands` e `stacks` não declarada são **propostas** para o formulário único do fechamento (R25). O stakeholder aprova; o SM grava só o aprovado. O que não traz mudança a decidir não entra no formulário (v3.78.1): os comandos liberados que ficam em `runCommands` e a contagem de reparos do alvo vão à seção **Configuração para acompanhar**, que a retrospectiva cita.
 
 ### Como o SM verifica que o sprint aconteceu como escrito
 
