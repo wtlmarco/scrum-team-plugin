@@ -9,6 +9,36 @@ Entradas anteriores, **íntegras e inalteradas**. Arquivar é relocar para tirar
 ---
 
 
+## v3.76 — Os planos que leem o mesmo código saem de um Arquiteto só: o grupo cresce até o contexto que ele ocupa, e a falta de ficha deixa de mandar a História inteira (SM + Arquiteto) — 14/12/2026
+
+**Instrução:** (stakeholder, 14/12/2026) "Não seria possível uma organização das fichas encontrando todas as que são semelhantes e assim o teto fica variável pelo contexto da tarefa"; depois, "aprovo D1 a D6 pela recomendação, comece pela entrega A". Plano em `melhorias/plano-lote-de-planos.md`, Entrega A.
+**Classificação:** instrumento (`lib.ps1` `Get-Ficha` em `S<n>-*.md`, `Get-FichaReadSet`, `Get-PlanGroup`, `Get-PlanGroupLimits`; `run.ps1 next` `Write-PlanGroupAction` e o fallback sem ficha; `plan.ps1` regra 28 aponta o arquivo da ficha) · regra (modelo `implementation-plan.md` regras 25 e 28; `breakdown.md`; `agents/architect.md`; `roles/architect/README.md`; `sprint-run.md` passo 1; `how-to.md`). Papéis movidos: 2 (SM: o preparo pede o plano por grupo; Arquiteto: escreve vários planos numa instância, um arquivo por Task).
+
+| Onde | O que muda |
+|---|---|
+| `Get-FichaReadSet` | A leitura de cada ficha vira blocos de 20 linhas: faixas do **Código a ler**, seções das **Fontes**, Fontes nomeadas sem caminho e as decisões comuns da seção. |
+| `Get-PlanGroup` | Duas fichas se ligam pela parte comum (Dice ≥ 0,3); bloco lido por mais da metade das fichas não liga (com 8 ou mais). O grupo parte da Task pronta e cresce pela maior sobreposição enquanto o contexto estimado (80 mil + 72 tokens por linha única + 4 mil por plano, calibrado em 35 planos do S8–S9) couber em `run.planGroup.context` (150 mil) e em `run.planGroup.max` (20). A dependência sem plano entra só depois da dela e vem antes. |
+| `run.ps1 next` · `Write-PlanGroupAction` | Com 2 ou mais no grupo: grava `handoff/<semente>-grupo.md` (leitura comum uma vez, uma seção por Task, decisões, conhecimento, trechos de todas, guia) e pede "Escreva os Planos de Implementação de …, um arquivo por Task". Fora do grupo: **Base:**, acima de 6 arquivos previstos, caminho ou faixa a corrigir. |
+| fallback sem ficha | Pede o primeiro grupo pelo mesmo teto (2 Tasks por padrão), e o `next` seguinte o resto, sem repedir as fichas. Acaba a instância com a História inteira. |
+| `Get-Ficha` | Lê o `S<n>.md` e depois os `S<n>-<tema>.md`. |
+| `guards.json` → `run.planGroup` | `context` e `max`; `max: 1` volta ao plano por Task. |
+
+**Por quê:** no S9 do garden, o plano por Task relia o mesmo código a cada instância (~84 mil tokens, US$ 1,02 por plano), e as 104 Tasks do `S9-debitos.md` caíram no fallback sem teto porque o `Get-Ficha` não lia aquele arquivo: uma instância fez ~62 planos por US$ 20 e parou no limite de 5 horas. Juntar o que lê o mesmo código paga a leitura uma vez; o teto pelo contexto impede a instância que cresce sem fim. Simulado nas fichas do S9: 110 pedidos viram 57 grupos.
+
+**Quem passa a ser cobrado de forma diferente:** o Arquiteto do grupo escreve cada plano pela ficha da Task, com o seu `**Li além da ficha:**`: a leitura é comum, as decisões não. O Arquiteto da quebra aponta faixas e seções na ficha, não o arquivo inteiro sem necessidade, porque é por elas que o grupo se forma.
+
+**Conflitos:** a v3.53 (plano por Task com ficha) e a v3.67.11 (ficha antes do plano) seguem: o grupo de 1 é o pedido de antes, e a ficha que falta ainda vem antes. A v3.75 (plano filho) não muda: Task com **Base:** fica fora do grupo. As 24 migrações partidas em 5 Tasks pelo limite de 6 arquivos são da Entrega B (v3.77, **Série:**).
+
+**Como saberemos que funcionou (no próximo sprint do garden):** custo do Arquiteto por plano de US$ 1,02 para ≤ 0,60 em média; nenhuma instância de plano acima do teto de contexto nem parada pelo limite de 5 horas; o `**Li além da ficha:**` dos planos do grupo não cresce em relação ao plano sozinho.
+
+**Projeto antigo:** nada a fazer. Para voltar ao plano por Task: `guards.json` → `"run": { "planGroup": { "max": 1 } }`.
+
+**Evidência (R19):** `run-all-tests.ps1 -Suites check -Only 'v3\.76\.0|v3\.75\.0|v3\.53|v3\.67\.11|v3\.60\.0'` → 295 casos · 0 falharam · `-Full` → 1625 casos · 1 falharam (PAR-08 da paridade CDP, intermitente: de novo, 8 casos · 0 falharam) · C3 ok (R17 bloco v3.76 com 4275 bytes, 3 entradas vivas)
+
+**Pendente do stakeholder:** nada.
+
+---
+
 ## v3.75 — A Task dividida herda o plano: o run grava o plano filho pelos passos da Base e o Arquiteto só o ajusta (SM + Arquiteto) — 13/12/2026
 
 **Instrução:** (stakeholder, 13/12/2026) "aprovo D1 a D7 pela recomendação"; "comece a entrega B da divisão". Plano em `melhorias/plano-regua-no-plano-e-divisao.md`, Entrega B (D-1 e D-2; minor pela D5).
