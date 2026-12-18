@@ -13,6 +13,28 @@
 
 ---
 
+## v3.79.0 — 2026-12-18
+**Branch:** `feat/v3.79.0` a partir de `develop` (`82ee7e1`, com a v3.78.1) · **Origem:** o bloqueio da T-147 no S9 do garden e a pergunta do stakeholder ("não existe um protocolo de entrada e saída para cada um?") · **Processo:** v3.79 (SM + Arquiteto + Dev) · **Plano:** `melhorias/plano-v3.79-codigo-da-task-no-commit-dela.md` (D1–D7 de 18/12) · **Regra nova:** nenhuma (a regra 15 do plano ganha a linha **Movimento:**)
+
+**O problema:**
+- A T-142a e a T-142b fecharam ✅ pelo ramo "o -Apply gravou, o -Post não confirmou (R24)", que não fazia commit. O código delas ficou no disco.
+- O start atribuía o pendente a qualquer Task aberta com o arquivo na lista, também à 🟦 que nunca começou: a T-207, a T-187 e a T-204 receberam commits "checkpoint" com o código da T-142a e da T-146.
+- A T-146 moveu dezenas de telas com um script; o plano listava 3 arquivos e o commit dela levou 2.
+- A D-18 mandava `git checkout --` para devolver o trabalho alheio. A G14 nega, e a T-147 parou duas vezes.
+- O executor rodou `done -Result ok` sem ler o GAP do dev; o operator mediu 32 min de suíte numa árvore intocada.
+
+**O que entra (quatro contratos):**
+- **Saída da Task** (`run.ps1 done`, `Save-TaskCommit`, `Save-CloseCommit`): o commit vem logo depois do ✅ gravado pelo `-Apply`, nos dois ramos. Uma regra só para checkpoint, fechamento e complemento (`Get-TaskCommitFiles`, `Invoke-ScopedCommit`): a área do plano e, na Task em construção, tudo o que ela mudou desde o retrato do início (D1). Commit que falha → `handoff/<ID>-uncommitted.json` e o `next` tenta de novo; na 2ª falha, o SM.
+- **Entrada da Task** (`run.ps1 start`, `Resolve-PendingOwners`): só Task que já começou é dona. Pendente na área de Task aberta e começada → checkpoint dela; de Task fechada → `<ID> (complemento)`; sem dono ou com dois na área da Task → `handoff/<ID>-sobra.json`, o dev não começa e o executor devolve `⏸ sobra na área → SM`. O `next` leva ao SM, que grava o dono por `run.ps1 leftover -Task <ID> -Owner <T-ID | chore>`; se seguir, 🔴 causa `outside` (degrau 1, depois o stakeholder — D3). O retrato `alheios.json` ganha `first` e `left` e se refaz na volta.
+- **Saída do Arquiteto** (`plan.ps1` regra 32, `Get-DecisionCommandGaps`): a decisão do GAP no plano e a `## D-<k>` que vale para a Task passam pela leitura de destrutivo, instalação, rede e push; `git restore` (fora do `--staged`) e `git stash` entram como destrutivo. O `start` recusa e manda ao Arquiteto.
+- **Entrada do done** (`Get-OpenGap`): vale a seção mais recente do relatório; `-Result ok` com 🔺 GAP aberto ali segue como GAP, e a causa se lê na mesma seção (D4).
+- **Movimento** (D2): a linha **Movimento:** (`<origem>/` → `<destino>/`) no plano — as duas pastas são área da Task na G9, no commit e no R4; o `plan.ps1` confere o formato (linha `movimento`).
+- **Régua:** as linhas da Task vêm só dos commits com o id dela feitos depois do primeiro start (`Get-QmTaskLines`, `Get-QmTaskPrior`, `verify.ps1`).
+- Modelo `implementation-plan.md` (regra 15), `agents/task-runner.md`, `COVERAGE.md` (G9).
+
+**No garden:** os restos da T-142a e da T-142b já foram para `8aaf552` e `d5e2ebc` (D6). A D-18 do `decisions/S9.md` manda `git checkout --`: o `plan.ps1` da T-147 reprova até o Arquiteto reescrevê-la.
+
+---
 ## v3.78.1 — 2026-12-16
 **Branch:** `fix/v3.78.1` a partir de `develop` (`fd29f14`, com a v3.78.0) · **Origem:** formulários do S9 do garden (T-144) e a pergunta do stakeholder ("se o requisito é qualidade, por que eu libero o comando que a valida?") · **Processo:** addendum v3.78.1 (SM + Arquiteto + QA) · **Regra nova:** nenhuma
 

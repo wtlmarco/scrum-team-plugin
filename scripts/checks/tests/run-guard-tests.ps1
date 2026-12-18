@@ -204,7 +204,15 @@ $cases = @(
        Payload = @{ tool_name = 'Write'; agent_type = 'team:developer'; tool_input = @{ file_path = (Join-Path $proj 'src/a.cs'); content = 'x' } } },
     @{ Name = 'G9 dev fora do plano'; Script = 'pre-tool.ps1'; Expect = 2
        Payload = @{ tool_name = 'Edit'; agent_type = 'team:developer'; tool_input = @{ file_path = (Join-Path $proj 'src/b.cs'); old_string = 'a'; new_string = 'b' } } },
-    # v3.56.0 H3 (sprint 5 do garden #26, #58): saída de build ignorada pelo git não é produto — a G9 libera e registra.
+    # v3.79.0 (D2, garden S9: a T-146 moveu telas por script com 3 arquivos na lista): **Movimento:** faz das duas pastas área da Task.
+    @{ Name = 'G9 (v3.79.0) **Movimento:** arquivo sob a pasta de destino: liberado'; Script = 'pre-tool.ps1'; Expect = 0
+       Setup = { Set-Content -LiteralPath (Join-Path $proj '.team-project/sprints/1/plan/T-001-x.md') "# Plano — T-001`n**História:** H-001`n**Movimento:** ``src/old/`` → ``src/new/```n**Arquivos tocados:** ``src/a.cs``,`n``tests/ATests.cs```n`n## 1. Objetivo`n" -Encoding UTF8 }
+       Payload = @{ tool_name = 'Write'; agent_type = 'team:developer'; tool_input = @{ file_path = (Join-Path $proj 'src/new/telas/x.page.ts'); content = 'x' } } },
+    @{ Name = 'G9 (v3.79.0) **Movimento:** arquivo sob a pasta de origem: liberado'; Script = 'pre-tool.ps1'; Expect = 0
+       Payload = @{ tool_name = 'Edit'; agent_type = 'team:developer'; tool_input = @{ file_path = (Join-Path $proj 'src/old/y.ts'); old_string = 'a'; new_string = 'b' } } },
+    @{ Name = 'G9 (v3.79.0) **Movimento:** pasta vizinha com o mesmo começo (src/newer/) continua negada'; Script = 'pre-tool.ps1'; Expect = 2; ExpectErr = 'G9'
+       Payload = @{ tool_name = 'Write'; agent_type = 'team:developer'; tool_input = @{ file_path = (Join-Path $proj 'src/newer/z.ts'); content = 'x' } }
+       Check = { Set-Content -LiteralPath (Join-Path $proj '.team-project/sprints/1/plan/T-001-x.md') "# Plano — T-001`n**História:** H-001`n**Arquivos tocados:** ``src/a.cs``,`n``tests/ATests.cs```n`n## 1. Objetivo`n" -Encoding UTF8; $true } },    # v3.56.0 H3 (sprint 5 do garden #26, #58): saída de build ignorada pelo git não é produto — a G9 libera e registra.
     @{ Name = 'G9 (v3.56.0) saída ignorada pelo git (dist/) fora do plano: liberada e registrada'; Script = 'pre-tool.ps1'; Expect = 0
        Setup = { Set-Content -LiteralPath (Join-Path $proj '.gitignore') "/dist`n" -Encoding ASCII; New-Item -ItemType Directory -Force (Join-Path $proj 'dist') | Out-Null; Remove-Item -LiteralPath (Join-Path $proj '.team-project/guards.log') -Force -ErrorAction SilentlyContinue }
        Payload = @{ tool_name = 'Write'; agent_type = 'team:developer'; tool_input = @{ file_path = (Join-Path $proj 'dist/x.apk'); content = 'x' } }

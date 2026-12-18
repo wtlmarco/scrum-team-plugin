@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.76`](process-changelog-archive.md) | Os planos que leem o mesmo código saem de um Arquiteto só: o grupo cresce até o contexto que ele ocupa, e a falta de ficha deixa de mandar a História inteira (SM + Arquiteto) — 14/12/2026 |
 | [`v3.75`](process-changelog-archive.md) | A Task dividida herda o plano: o run grava o plano filho pelos passos da Base e o Arquiteto só o ajusta (SM + Arquiteto) — 13/12/2026 |
 | [`v3.74`](process-changelog-archive.md) |  — A régua decidida no plano: a função que já existia não vira nova, o arquivo perto do limite tem saída prevista e o plano leve também responde à régua (Arquiteto + Dev) — 13/12/2026 |
 | [`v3.73`](process-changelog-archive.md) |  — O bloqueio que volta depois da resposta do dono sobe, e a régua julga só as linhas da Task (SM + Arquiteto) — 12/12/2026 |
@@ -117,6 +118,35 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 ---
 
+## v3.79 — O código da Task no commit dela: cada papel entra e sai por um contrato que o script confere, e o trabalho alheio nunca se descarta (SM + Arquiteto + Dev) — 18/12/2026
+
+**Instrução:** (stakeholder, 18/12/2026) sobre o bloqueio da T-147 no garden: "quero uma versão de correção, mas antes quero uma análise profunda para um caminho sem puxadinho"; "Não existe um protocolo de entrada e saída para cada um com regras explícitas que deveriam impedir isso?". No formulário: D1 o commit leva tudo o que a Task mudou; D2 linha **Movimento:**; D3 "Ele deve perguntar seguindo a escada de responsabilidade até chegar a mim se necessário"; D4 vale o relatório do dev; D5 uma versão só; D7 o plano por contratos. Plano em `melhorias/plano-v3.79-codigo-da-task-no-commit-dela.md`.
+**Classificação:** instrumento (`run.ps1` `done`, `start`, `next` e a ação `leftover`; `lib.ps1` `Get-TaskArea`, `Get-TaskCommitFiles`, `Invoke-ScopedCommit`, `Resolve-PendingOwners`, `Get-OpenGap`, `Get-DecisionCommandGaps`; `plan.ps1` regras 15 e 32; `close.ps1` R4; `hooks/pre-tool.ps1` G9; `quality-phases.ps1`) · regra (modelo `implementation-plan.md` regra 15; `agents/task-runner.md`). Papéis movidos: 1 (SM: decide o dono da sobra na área de uma Task, pelo `run.ps1 leftover`).
+
+| Contrato | O que o script confere |
+|---|---|
+| 1 · saída da Task | O ✅ gravado pelo `close.ps1 -Apply` leva o commit logo em seguida, também quando o `-Post` não confirma. O commit leva a área do plano e, na Task em construção, tudo o que ela mudou desde o início (o retrato `alheios.json` separa o que já estava lá). Commit que falha fica em `handoff/<ID>-uncommitted.json` e o `next` tenta de novo antes de qualquer outra Task. Checkpoint, fechamento e complemento seguem uma regra só. |
+| 2 · entrada da Task | Ao entrar na construção, o pendente vai ao dono: a Task aberta **que já começou** → checkpoint dela; a fechada → `<ID> (complemento)`. Task em 🟦 nunca começada não é dona de nada. Sem dono, ou com dois, na área da Task: o dev não começa, o `next` leva ao SM; se seguir, 🔴 com causa `outside` (degrau 1, depois o stakeholder). Fora da área: aviso. |
+| 3 · saída do Arquiteto | A decisão que o dev segue (bloco `**Decisão do GAP …:**` do plano e a `## D-<k>` que vale para a Task) passa pela mesma leitura de destrutivo, instalação, rede e push da lista de comandos; `git restore` e `git stash` entram como destrutivo. O `plan.ps1` reprova e o `start` recusa. |
+| 4 · entrada do done | Vale a seção mais recente do relatório do dev: `-Result ok` com 🔺 GAP aberto ali segue como GAP. |
+| régua | As linhas da Task vêm só dos commits com o id dela feitos depois do primeiro start. |
+
+**Por quê:** no S9 do garden, a T-142a e a T-142b fecharam ✅ pelo ramo do R24 sem commit; o código delas acabou nos commits "checkpoint" da T-207, da T-187 e da T-204, que nem tinham começado. A T-146 moveu dezenas de telas por script e o commit dela levou 2 arquivos. A D-18 mandava `git checkout --` para devolver o trabalho alheio, a G14 negava e a T-147 parou; o executor rodou `done -Result ok` sem ler o GAP do dev e o operator mediu 32 min de suíte numa árvore intocada.
+
+**Quem passa a ser cobrado de forma diferente:** o SM decide o dono da sobra (`run.ps1 leftover -Task <ID> -Owner <T-ID | chore> -By sm`), sem apagar nem desfazer nada. O Arquiteto declara `**Movimento:**` e não escreve decisão que descarte trabalho.
+
+**Conflitos:** a v3.64.0 (checkpoint de outra Task aberta no start) segue, só para Task que já começou. A v3.73.0 (régua pelo git blame) segue, com a data do início. A matriz de impasses não muda: a sobra sobe pela causa `outside`.
+
+**Como saberemos que funcionou (no próximo sprint do garden):** nenhuma Task ✅ sem commit com o id dela; nenhum commit "checkpoint" de Task em 🟦; nenhuma decisão com `git checkout --`; nenhum done `ok` medido com 🔺 GAP aberto.
+
+**Projeto antigo:** a sobra que já está no disco aparece no próximo start de cada Task. A D-18 do garden precisa ser reescrita (o `plan.ps1` da T-147 reprova até lá).
+
+**Evidência (R19):** o `plan.ps1` novo no plano da T-147 do garden → `comandos | falhou` pela decisão do GAP (`git checkout --`) e pela D-18 (`git checkout -- <arq>`); `run-all-tests.ps1 -Only 'v3\.79\.0|v3\.65\.0 A2-06'` → 82 casos · 0 falharam · `-Full` → 1669 casos · 0 falharam · FIM exit=0 · C3 ok
+
+**Pendente do stakeholder:** nada.
+
+---
+
 ## v3.78 — O quadro para quem acompanha: o Agora dentro do Resumo, o burndown pelo Registro e as decisões pendentes pela mesma lista do aviso (SM) — 15/12/2026
 
 **Instrução:** (stakeholder, 15/12/2026) "Preciso conseguir ler o avanço do sprint, e agora está bem confuso": remover do `kanban.md` a Série e o Registro de transições; corrigir o gráfico do Burndown e remover a tabela abaixo dele; o Resumo e o Agora "melhor explicitados e atualizados para de maneira simples indicar o que está sendo trabalhado"; e o "Precisa de você: 15 decisões" com a seção "Decisões pendentes do stakeholder" vazia. No formulário: "Todas, com a tabela" e "Resumo com o agora".
@@ -200,33 +230,3 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 **Instrução:** (stakeholder, 14/12/2026) relato do S9 do garden ("108 sendo planejadas, 98 com plano"); depois, "sim" ao conserto proposto.
 **Classificação:** instrumento (`kanban.ps1`, `team-view.ps1`, `plain.ps1`, `lib.ps1`, `run.ps1 next`) · regra (`sprint-run.md`: o 🟦 em duas etapas; o link do plano é do `next`, não da sessão).
 **Por quê:** a marca 🟦 vale do disparo do plano até o dev começar, e o quadro a chamava só de "Sendo planejadas": 98 planos prontos e 10 nunca escritos apareciam juntos. A coluna Plano ficava em "a escrever" porque o link era passo à mão da sessão, que os planos em grupo (v3.76) multiplicaram. A marca não muda, para o Registro de transições e o R24 seguirem iguais.
-
----
-
-## v3.76 — Os planos que leem o mesmo código saem de um Arquiteto só: o grupo cresce até o contexto que ele ocupa, e a falta de ficha deixa de mandar a História inteira (SM + Arquiteto) — 14/12/2026
-
-**Instrução:** (stakeholder, 14/12/2026) "Não seria possível uma organização das fichas encontrando todas as que são semelhantes e assim o teto fica variável pelo contexto da tarefa"; depois, "aprovo D1 a D6 pela recomendação, comece pela entrega A". Plano em `melhorias/plano-lote-de-planos.md`, Entrega A.
-**Classificação:** instrumento (`lib.ps1` `Get-Ficha` em `S<n>-*.md`, `Get-FichaReadSet`, `Get-PlanGroup`, `Get-PlanGroupLimits`; `run.ps1 next` `Write-PlanGroupAction` e o fallback sem ficha; `plan.ps1` regra 28 aponta o arquivo da ficha) · regra (modelo `implementation-plan.md` regras 25 e 28; `breakdown.md`; `agents/architect.md`; `roles/architect/README.md`; `sprint-run.md` passo 1; `how-to.md`). Papéis movidos: 2 (SM: o preparo pede o plano por grupo; Arquiteto: escreve vários planos numa instância, um arquivo por Task).
-
-| Onde | O que muda |
-|---|---|
-| `Get-FichaReadSet` | A leitura de cada ficha vira blocos de 20 linhas: faixas do **Código a ler**, seções das **Fontes**, Fontes nomeadas sem caminho e as decisões comuns da seção. |
-| `Get-PlanGroup` | Duas fichas se ligam pela parte comum (Dice ≥ 0,3); bloco lido por mais da metade das fichas não liga (com 8 ou mais). O grupo parte da Task pronta e cresce pela maior sobreposição enquanto o contexto estimado (80 mil + 72 tokens por linha única + 4 mil por plano, calibrado em 35 planos do S8–S9) couber em `run.planGroup.context` (150 mil) e em `run.planGroup.max` (20). A dependência sem plano entra só depois da dela e vem antes. |
-| `run.ps1 next` · `Write-PlanGroupAction` | Com 2 ou mais no grupo: grava `handoff/<semente>-grupo.md` (leitura comum uma vez, uma seção por Task, decisões, conhecimento, trechos de todas, guia) e pede "Escreva os Planos de Implementação de …, um arquivo por Task". Fora do grupo: **Base:**, acima de 6 arquivos previstos, caminho ou faixa a corrigir. |
-| fallback sem ficha | Pede o primeiro grupo pelo mesmo teto (2 Tasks por padrão), e o `next` seguinte o resto, sem repedir as fichas. Acaba a instância com a História inteira. |
-| `Get-Ficha` | Lê o `S<n>.md` e depois os `S<n>-<tema>.md`. |
-| `guards.json` → `run.planGroup` | `context` e `max`; `max: 1` volta ao plano por Task. |
-
-**Por quê:** no S9 do garden, o plano por Task relia o mesmo código a cada instância (~84 mil tokens, US$ 1,02 por plano), e as 104 Tasks do `S9-debitos.md` caíram no fallback sem teto porque o `Get-Ficha` não lia aquele arquivo: uma instância fez ~62 planos por US$ 20 e parou no limite de 5 horas. Juntar o que lê o mesmo código paga a leitura uma vez; o teto pelo contexto impede a instância que cresce sem fim. Simulado nas fichas do S9: 110 pedidos viram 57 grupos.
-
-**Quem passa a ser cobrado de forma diferente:** o Arquiteto do grupo escreve cada plano pela ficha da Task, com o seu `**Li além da ficha:**`: a leitura é comum, as decisões não. O Arquiteto da quebra aponta faixas e seções na ficha, não o arquivo inteiro sem necessidade, porque é por elas que o grupo se forma.
-
-**Conflitos:** a v3.53 (plano por Task com ficha) e a v3.67.11 (ficha antes do plano) seguem: o grupo de 1 é o pedido de antes, e a ficha que falta ainda vem antes. A v3.75 (plano filho) não muda: Task com **Base:** fica fora do grupo. As 24 migrações partidas em 5 Tasks pelo limite de 6 arquivos são da Entrega B (v3.77, **Série:**).
-
-**Como saberemos que funcionou (no próximo sprint do garden):** custo do Arquiteto por plano de US$ 1,02 para ≤ 0,60 em média; nenhuma instância de plano acima do teto de contexto nem parada pelo limite de 5 horas; o `**Li além da ficha:**` dos planos do grupo não cresce em relação ao plano sozinho.
-
-**Projeto antigo:** nada a fazer. Para voltar ao plano por Task: `guards.json` → `"run": { "planGroup": { "max": 1 } }`.
-
-**Evidência (R19):** `run-all-tests.ps1 -Suites check -Only 'v3\.76\.0|v3\.75\.0|v3\.53|v3\.67\.11|v3\.60\.0'` → 295 casos · 0 falharam · `-Full` → 1625 casos · 1 falharam (PAR-08 da paridade CDP, intermitente: de novo, 8 casos · 0 falharam) · C3 ok (R17 bloco v3.76 com 4275 bytes, 3 entradas vivas)
-
-**Pendente do stakeholder:** nada.

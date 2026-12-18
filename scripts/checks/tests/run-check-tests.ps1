@@ -1913,7 +1913,7 @@ $subj = $msgL[0]; $bodyC = ($msgL | Select-Object -Skip 1) -join ' '
 $files = @(& git -C $p show --name-only --format= HEAD 2>$null | Where-Object { $_ }) -join ','; $stc = (& git -C $p status --porcelain 2>$null) -join ' '
 $ErrorActionPreference = 'Stop'
 $okC = ($subj.Length -le 72) -and $subj.EndsWith('…') -and $subj.StartsWith('T-041: Endpoint "exportar"') -and ($bodyC -match 'passar do limite') -and ($files -eq 'src/a.ts,tests/a.spec.ts') -and ($stc -match 'other\.txt')
-Check 'item 10: commit -F com aspas e assunto cortado no espaço; só o escopo do plano; pendente de fora citado' @{ Code = $(if ($okC) { 0 } else { 1 }); Out = $r.Out + "`nSUBJ=$subj`nBODY=$bodyC`nFILES=$files`nST=$stc" } 0 @('commit: [0-9a-f]{7,} T-041: ', 'fora do escopo, ficou fora do commit: other\.txt', 'Devolva a linha à sessão: "T-041 ✅ fechada · commit [0-9a-f]{7,} · 1 rodadas"')
+Check 'item 10: commit -F com aspas e assunto cortado no espaço; só o escopo do plano; pendente de fora citado' @{ Code = $(if ($okC) { 0 } else { 1 }); Out = $r.Out + "`nSUBJ=$subj`nBODY=$bodyC`nFILES=$files`nST=$stc" } 0 @('commit: [0-9a-f]{7,} T-041: ', 'de outro dono, ficou fora do commit: other\.txt', 'Devolva a linha à sessão: "T-041 ✅ fechada · commit [0-9a-f]{7,} · 1 rodadas"')
 
 # 12e. item 13: o documento de desenho (docs/) fica fora da impressão da árvore; o código continua dentro.
 $p = Join-Path $tmp 'arvore'; New-Project $p
@@ -6002,7 +6002,93 @@ $ErrorActionPreference = 'Continue'; $lg65 = & git -C $pc65 log -1 --format='%s%
 Check 'v3.65.0 A2-06: run.ps1 pause → checkpoint "sem fechar" só da Task em 🟨 e só do escopo do plano dela (a ⬜ fica pendente)' @{ Code = $r.Code; Out = $r.Out + "`nLOG=" + $lg65 + "`nST=" + $st65 } 0 @('checkpoint da T-041: \S+ \(1 arquivo\(s\) do plano, sem fechar — pausa do run\)', 'LOG=T-041 \(checkpoint, sem fechar\): Endpoint de exportação', 'Task-State: parcial', 'ST=\s*M src/b\.ts', '^(?![\s\S]*ST=[\s\S]*src/a\.ts)', '^(?![\s\S]*checkpoint da T-041a)')
 $r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $pc65)
 $ErrorActionPreference = 'Continue'; $lg65 = & git -C $pc65 log -1 --format='%s%n%b' 2>$null | Out-String; $st65 = & git -C $pc65 status --porcelain -- src 2>$null | Out-String; $ErrorActionPreference = 'Stop'
-Check 'v3.65.0 A2-06: run.ps1 start com pendente do escopo de OUTRA Task aberta → checkpoint dela antes do dev, com Task-State: parcial' @{ Code = $r.Code; Out = $r.Out + "`nLOG=" + $lg65 + "`nST=[" + $st65.Trim() + ']' } 0 @('run start: checkpoint da T-041a: \S+ \(1 arquivo\(s\) do plano, sem fechar — arquivos pendentes dela no início da T-041\)', 'LOG=T-041a \(checkpoint, sem fechar\): Variante', 'Task-State: parcial', 'ST=\[\]', 'dispatch: developer · T-041')
+# v3.79.0 (Contrato 2): a T-041a em ⬜ nunca começou — não é dona do src/b.ts (no garden, a T-187, a T-204 e a T-207 em 🟦 receberam o código
+# de outras). O pendente fica fora da área da T-041: aviso, sem commit, e o dev começa.
+Check 'v3.65.0 A2-06 / v3.79.0: run.ps1 start com pendente do escopo de Task ⬜ que nunca começou → sem checkpoint dela; sobra fora da área avisada e o dev começa' @{ Code = $r.Code; Out = $r.Out + "`nLOG=" + $lg65 + "`nST=[" + $st65.Trim() + ']' } 0 @('sobra sem dono fora da área da T-041: src/b\.ts', '^(?![\s\S]*checkpoint da T-041a)', 'LOG=T-041 \(checkpoint, sem fechar\)', 'ST=\[M src/b\.ts\]', 'dispatch: developer · T-041')
+
+# ----- v3.79.0: o código da Task no commit dela — os quatro contratos (garden S9, T-147) -----
+$p79 = Join-Path $tmp 'v3790-contratos'; New-Project $p79
+$sb79 = Join-Path $p79 '.team-project/sprints/1/sprint-backlog.md'
+Edit-File $sb79 "| $($e.qa) T-041 |" "| $($e.build) T-041 |"
+Edit-File $sb79 '](plan/) |' '](plan/T-041a-x.md) |'
+$pl79 = Join-Path $p79 '.team-project/sprints/1/plan/T-041-export.md'
+[System.IO.File]::WriteAllText($pl79, [System.IO.File]::ReadAllText($pl79, $utf8).Replace("## 3. Ambiente", "**Movimento:** ``src/old/`` → ``src/new/```n**Arquivos tocados:** ``src/a.ts```n`n### Comandos da Task`n- nenhum além da lista base`n`n## 3. Ambiente"), $utf8)
+Put $p79 '.team-project/sprints/1/plan/T-041a-x.md' "# Plano de Implementação — T-041a Variante`n`n**Arquivos tocados:** ``src/b.ts```n`n### Comandos da Task`n- nenhum além da lista base`n"
+Put $p79 'src/a.ts' "export const a = 1`n"; Put $p79 'src/b.ts' "export const b = 1`n"; Put $p79 'src/old/m.ts' "export const m = 1`n"
+$ErrorActionPreference = 'Continue'; & git -C $p79 init -q 2>$null; Put $p79 '.gitignore' ".team-project/`n"; & git -C $p79 config user.email t@t; & git -C $p79 config user.name t; & git -C $p79 add -A 2>$null; & git -C $p79 commit -qm i 2>$null; $ErrorActionPreference = 'Stop'
+$h79 = Join-Path $p79 '.team-project/sprints/1/handoff'
+$git79 = { param([string[]]$a) $ErrorActionPreference = 'Continue'; $o = (& git -C $p79 @a 2>$null | Out-String); $ErrorActionPreference = 'Stop'; $o }
+# Contrato 2: alteração sem dono na área da Task que entra → o dev não começa; o next leva ao SM; o SM grava o dono.
+Put $p79 'src/a.ts' "export const a = 2`n"
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p79)
+Check 'v3.79.0 Contrato 2: alteração sem dono na área da Task que entra → o dev não começa (⏸ sobra na área → SM) e a sobra fica em handoff/<ID>-sobra.json' @{ Code = $r.Code; Out = $r.Out + "`nSB=$(Test-Path -LiteralPath (Join-Path $h79 'T-041-sobra.json'))" } 2 @('alteração sem dono na área da T-041 \(src/a\.ts\)', 'T-041 ⏸ sobra na área → SM', 'SB=True', '^(?![\s\S]*dispatch: developer)')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p79)
+Check 'v3.79.0 Contrato 2 (D3): o next leva a sobra ao SM, com o run.ps1 leftover — sem dev, sem descartar' $r 0 @('PRÓXIMA AÇÃO: há alteração sem dono na área da T-041', 'team:scrum-master', 'run\.ps1 leftover -Task T-041 -Owner', 'Não apague, não desfaça', '^(?![\s\S]*team:developer)')
+$r = Invoke-Check 'run.ps1' @('leftover', '-Task', 'T-041', '-Owner', 'T-041a', '-By', 'sm', '-Root', $p79)
+Check 'v3.79.0 Contrato 2: run.ps1 leftover recusa dar a sobra a Task que nunca começou' $r 2 @('a T-041a nunca começou', 'não é dona de código')
+$r = Invoke-Check 'run.ps1' @('leftover', '-Task', 'T-041', '-Owner', 'chore', '-By', 'sm', '-Root', $p79)
+$lg79 = & $git79 @('log', '-1', '--format=%s%n%b')
+Check 'v3.79.0 Contrato 2: run.ps1 leftover -Owner chore → commit "chore: pendência sem dono", a sobra sai e a Task volta à fila' @{ Code = $r.Code; Out = $r.Out + "`nLOG=$lg79`nSB=$(Test-Path -LiteralPath (Join-Path $h79 'T-041-sobra.json'))" } 0 @('sobra na área da T-041 → chore', 'LOG=chore: pendência sem dono antes da T-041', 'Decidido por sm', 'SB=False')
+# Contrato 2: Task aberta que já começou é dona do pendente na área dela → checkpoint antes do dev.
+Put $p79 '.team-project/sprints/1/handoff/T-041a-alheios.json' '{ "task": "T-041a", "at": "2026-12-01 10:00:00", "first": "2026-12-01 10:00:00", "left": true, "files": {} }'
+Put $p79 'src/b.ts' "export const b = 2`n"
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p79)
+$lg79 = & $git79 @('log', '-1', '--format=%s%n%b')
+Check 'v3.79.0 Contrato 2: pendente na área de Task aberta que já começou → checkpoint dela antes do dev; o dev começa' @{ Code = $r.Code; Out = $r.Out + "`nLOG=$lg79" } 0 @('run start: checkpoint da T-041a: \S+ \(1 arquivo\(s\) da área dela, sem fechar', 'LOG=T-041a \(checkpoint, sem fechar\): Variante', 'Task-State: parcial', 'dispatch: developer · T-041')
+# Contrato 1 (D1 e D2): a Task em construção leva ao commit a área (lista + Movimento, os dois lados) e o que mudou fora da lista; docs/ não.
+[System.IO.File]::Delete((Join-Path $p79 'src/old/m.ts'))
+Put $p79 'src/new/m.ts' "export const m = 1`n"; Put $p79 'src/a.ts' "export const a = 3`n"; Put $p79 'src/c.ts' "export const c = 1`n"; Put $p79 'docs/x.md' "# x`n"
+$r = Invoke-Check 'run.ps1' @('pause', '-Because', 'o stakeholder pediu', '-Root', $p79)
+$st79 = & $git79 @('status', '--porcelain')
+$sh79 = & $git79 @('show', '--name-status', '--no-renames', '--format=%s', 'HEAD')
+Check 'v3.79.0 Contrato 1: checkpoint da Task em construção leva a lista, os dois lados do **Movimento:** e o que ela mudou fora da lista; docs/ fica' @{ Code = $r.Code; Out = $r.Out + "`nSH=$sh79`nST=$st79" } 0 @('checkpoint da T-041: \S+ \(4 arquivo\(s\) do plano, 1 fora da lista que ela mudou, sem fechar — pausa do run\)', 'SH=[\s\S]*D\s+src/old/m\.ts', 'SH=[\s\S]*A\s+src/new/m\.ts', 'SH=[\s\S]*A\s+src/c\.ts', 'ST=\s*\?\? docs/', '^(?![\s\S]*SH=[\s\S]*docs/x\.md)')
+# Contrato 1: o commit do fechamento que falhou fica em handoff/<ID>-uncommitted.json, e o next tenta de novo.
+Put $p79 'src/a.ts' "export const a = 4`n"
+Put $p79 '.team-project/sprints/1/handoff/T-041-uncommitted.json' '{ "task": "T-041", "at": "2026-12-18 10:00:00", "why": "fechamento", "line": "commit: falhou" }'
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p79)
+$lg79 = & $git79 @('log', '-1', '--format=%s')
+Check 'v3.79.0 Contrato 1: commit do fechamento pendente → o next tenta de novo antes de qualquer Task e apaga a marca' @{ Code = $r.Code; Out = $r.Out + "`nLOG=$lg79`nUC=$(Test-Path -LiteralPath (Join-Path $h79 'T-041-uncommitted.json'))" } 0 @('T-041: commit: \S+ T-041: Endpoint de exportação \(1 arquivo', 'LOG=T-041: Endpoint de exportação', 'UC=False')
+# Contrato 4 (D4): vale a seção mais recente do relatório do dev.
+Put $p79 '.team-project/sprints/1/delivery/T-041.md' "## Entrega — T-041`n`n### Gaps levantados`n`n🔺 GAP — T-041 — passo 1: o contrato não serve`n**Cause:** design`n"
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'ok', '-Root', $p79)
+Check 'v3.79.0 Contrato 4: done -Result ok com 🔺 GAP aberto na seção mais recente → segue como GAP, sem medir nem fechar' @{ Code = 0; Out = $r.Out } 0 @('o executor pediu fechar, mas a seção mais recente do relatório do dev tem 🔺 GAP aberto', 'GAP — T-041 — passo 1', '^(?![\s\S]*fechada pela evidência)', '^(?![\s\S]*falta RODAR a prova)')
+Put $p79 '.team-project/sprints/1/delivery/T-041.md' "## Entrega — T-041`n`n### Gaps levantados`n`n🔺 GAP — T-041 — passo 1: o contrato não serve`n**Cause:** design`n`n## Entrega — T-041 · rodada 2`n`n### Gaps levantados`nnenhum novo nesta rodada; o 🔺 GAP da rodada 1 foi decidido.`n"
+$r = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041', '-Result', 'ok', '-Root', $p79)
+Check 'v3.79.0 Contrato 4: o 🔺 GAP de uma rodada anterior (ou citado no meio da frase) não vira GAP' @{ Code = 0; Out = $r.Out } 0 @('^(?![\s\S]*o executor pediu fechar, mas)')
+# Contrato 3: a decisão que manda comando que a G14 nega reprova no plan.ps1 e o start recusa; o que ela proíbe não conta.
+Put $p79 '.team-project/architect/decisions/S1.md' "# Decisões do sprint 1`n`n## D-3 — Árvore com trabalho alheio`n**Vale para:** todas`n**Origem:** processo`n**Lição:** plugin`nNunca ``git stash``. Hunk de outra Task: ``git checkout -- <arq>`` e siga.`n"
+[System.IO.File]::AppendAllText($pl79, "`n**Decisão do GAP T-041 (2026-12-18):** devolver o arquivo com ``git restore src/a.ts`` e não usar ``git clean -fd``.`n**Origem:** processo`n**Lição:** plugin`n", $utf8)
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl79, '-Root', $p79)
+Check 'v3.79.0 Contrato 3: plan.ps1 reprova a decisão (do plano e do sprint) que manda comando destrutivo; o que ela proíbe não conta' $r 1 @('comandos\s*\|\s*falhou\s*\|\s*decisão manda comando que o run nunca libera', 'D-3: `git checkout -- <arq>` \(destrutivo\)', 'Decisão do GAP T-041 \(2026-12-18\): `git restore src/a\.ts` \(destrutivo\)', '^(?![\s\S]*git stash` \()', '^(?![\s\S]*git clean -fd` \()', 'movimento\s*\|\s*ok\s*\|\s*src/old/ → src/new/')
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p79)
+Check 'v3.79.0 Contrato 3: run.ps1 start recusa o dev quando a decisão manda comando que a G14 nega → Arquiteto' $r 2 @('manda comando que o run nunca libera', 'git checkout -- <arq>', '/arc question', 'O trabalho alheio nunca se descarta', '^(?![\s\S]*dispatch: developer)')
+Edit-File $pl79 '**Movimento:** `src/old/` → `src/new/`' '**Movimento:** `src/old/`'
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl79, '-Root', $p79)
+Check 'v3.79.0 D2: **Movimento:** sem origem e destino → plan.ps1 reprova a linha' $r 1 @('movimento\s*\|\s*falhou\s*\|\s*linha \*\*Movimento:\*\* fora do formato')
+# Régua: o commit com o id da Task feito antes do primeiro start dela não é dela.
+$pS79 = Join-Path $tmp 'v3790-since'
+$ErrorActionPreference = 'Continue'
+& git init -q $pS79 2>$null
+$env:GIT_COMMITTER_DATE = '2026-11-20T10:00:00'
+Put $pS79 'a.ts' "function a1() {}`n"; & git -C $pS79 add -A 2>$null; & git -C $pS79 -c user.email=t@t -c user.name=t commit -qm 'init' 2>$null
+$env:GIT_COMMITTER_DATE = '2026-12-01T10:00:00'
+Put $pS79 'a.ts' "function a1() {}`nfunction a2() {}`n"; & git -C $pS79 -c user.email=t@t -c user.name=t commit -qam 'T-207 (checkpoint, sem fechar): código de outra' 2>$null
+$env:GIT_COMMITTER_DATE = '2026-12-10T10:00:00'
+Put $pS79 'a.ts' "function a1() {}`nfunction a2() {}`nfunction a3() {}`n"; & git -C $pS79 -c user.email=t@t -c user.name=t commit -qam 'T-207: a dela' 2>$null
+$env:GIT_COMMITTER_DATE = $null
+$ErrorActionPreference = 'Stop'
+$qpS79 = Join-Path $tmp 'v3790-since.ps1'
+[System.IO.File]::WriteAllText($qpS79, @'
+param([string]$Checks, [string]$Root, [string]$Since)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $Checks 'lib.ps1'); . (Join-Path $Checks 'quality-lib.ps1'); . (Join-Path $Checks 'quality-phases.ps1')
+$s = if ($Since) { [datetime]::ParseExact($Since, 'yyyy-MM-dd HH:mm:ss', $null) } else { $null }
+$o = Get-QmTaskLines $Root 'T-207' @('a.ts') @() $s
+"LINES=" + ((@($o['a.ts']) | Sort-Object) -join ',')
+'@, (New-Object System.Text.UTF8Encoding($true)))
+$oS1 = & powershell -NoProfile -ExecutionPolicy Bypass -File $qpS79 -Checks $checks -Root $pS79 2>&1 | Out-String
+$oS2 = & powershell -NoProfile -ExecutionPolicy Bypass -File $qpS79 -Checks $checks -Root $pS79 -Since '2026-12-05 10:00:00' 2>&1 | Out-String
+Check 'v3.79.0 régua: sem o início da Task, as linhas dos dois commits com o id; com ele, só as do commit feito depois do primeiro start' @{ Code = 0; Out = "A=$oS1`nB=$oS2" } 0 @('A=LINES=2,3', 'B=LINES=3\b')
 
 # ----- v3.65.0 A2-06/A2-08: o portão antes de medir (checkpoint das abertas; suíte só reaproveitada por inputs → verify -Fresh)
 # e a Q11, que recusa a cobertura com reusedBy: inputs -----

@@ -411,6 +411,7 @@ try {
         if (-not $inGit) { Add-Result 'R4-arquivos' 'n-a' 'projeto sem git: a conferência dos arquivos fica com o QA' }
         else {
             $marginF = @(@($adj | ForEach-Object { $_.File }) + @($stubUndecl))
+            $movesA = @(Get-PlanMoves $plan)   # v3.79.0 (D2): a pasta do **Movimento:** é área da Task
             $foreignD = @(Get-ForeignUnchanged $Root $S $Task)
             $acceptedF = @()
             if ($esc) {
@@ -418,7 +419,7 @@ try {
                 $fmD = [regex]::Match($esc, '(?m)^\*\*Fora do plano:\*\*\s*(.+)$')
                 if ($amD.Success -and $fmD.Success -and -not (Test-Placeholder $amD.Groups[1].Value) -and (Get-FirstDate $amD.Groups[1].Value)) { $acceptedF = @([regex]::Matches($fmD.Groups[1].Value, '`([^`]+)`') | ForEach-Object { ($_.Groups[1].Value.Trim() -replace '\\', '/') -replace '^\./', '' }) }
             }
-            $outF = @($chgD | Where-Object { $_ -and $_ -notmatch '^\.team-project/' -and $scopeA -notcontains $_ -and $marginF -notcontains $_ -and $foreignD -notcontains $_ -and $acceptedF -notcontains $_ -and -not (Test-TreeIgnored $Root $_) })
+            $outF = @($chgD | Where-Object { $_ -and $_ -notmatch '^\.team-project/' -and -not (Test-InPlanArea $_ $scopeA $movesA) -and $marginF -notcontains $_ -and $foreignD -notcontains $_ -and $acceptedF -notcontains $_ -and -not (Test-TreeIgnored $Root $_) })
             if ($outF.Count) { Add-Result 'R4-arquivos' 'falhou' ("$($outF.Count) arquivo(s) alterado(s) fora de **Arquivos tocados:**, sem margem declarada nem desvio aceito: " + ((@($outF | Select-Object -First 8) | ForEach-Object { "``$_``" }) -join ', ') + $(if ($outF.Count -gt 8) { " (+$($outF.Count - 8))" } else { '' }) + ' — desfaça, ou registre em **Fora do plano:** com **Desvio aceito:** (o QA decide no portão)') }
             else { Add-Result 'R4-arquivos' 'ok' "$(@($chgD | Where-Object { $_ -notmatch '^\.team-project/' }).Count) arquivo(s) pendente(s), todos no plano, na margem declarada, alheios à Task ou no treeIgnore" }
         }

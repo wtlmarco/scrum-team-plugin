@@ -211,32 +211,32 @@ function Get-TreeDiff([string]$Root, [string]$From, [string]$To) {
 # commit só do escopo do plano, "<T-ID> (checkpoint, sem fechar): <título>" com o trailer "Task-State: parcial". O marcador não
 # muda, e o fechamento faz o commit final de sempre. No sprint 6 do piloto, a T-090 parada travou a T-093 até um commit à mão.
 # $T: um item do Get-SprintTasks. Devolve uma linha (ou '' quando não havia o que guardar).
+# v3.79.0 (Contratos 1 e 2): o que entra sai da regra única Get-TaskCommitFiles — a Task em construção agora leva também o
+# que mudou fora da lista (D1); Task que nunca começou não é dona de nada (no garden, a T-187, a T-204 e a T-207, ainda em
+# 🟦, receberam commits com o código de outras). A Task sai da construção: o retrato do início ganha "left", e na volta se
+# refaz (Save-ForeignSnapshot).
 function Save-TaskCheckpoint([string]$Root, [string]$S, $T, [string]$Why) {
     $ErrorActionPreference = 'Continue'
     $null = & git -C $Root rev-parse --is-inside-work-tree 2>$null
     if ($LASTEXITCODE -ne 0) { return '' }
-    if (-not $T.Plan -or $T.Plan -match '^plan/?$') { return '' }
-    $pf = Join-Path $S $T.Plan; if (-not (Test-Path -LiteralPath $pf -PathType Leaf)) { return '' }
-    $pt = Read-Text $pf
-    $scope = @(Get-PlanScope $pt) + @(Get-Mutations $pt | ForEach-Object { ($_.Test -replace '\\', '/') -replace '^\./', '' })
-    $dvp = Join-Path $S "delivery/$($T.Id).md"
-    if ($scope.Count -and (Test-Path -LiteralPath $dvp)) { $scope += @(Get-MarginAdjustments (Read-Text $dvp) | Where-Object { $_.Kind -eq 'stub' } | ForEach-Object { $_.File }) }
-    $scope = @($scope | Where-Object { $_ -and $_ -notmatch '^\.team-project(/|$)' -and $_ -notmatch '[<>*?]' } | Select-Object -Unique)
-    if (-not $scope.Count) { return '' }
-    foreach ($f in $scope) { $null = & git -C $Root add -A -- ":(literal)$f" 2>$null }
-    $staged = @(& git -C $Root diff --cached --name-only -- @($scope | ForEach-Object { ":(literal)$_" }) 2>$null | Where-Object { $_ })
-    if (-not $staged.Count) { return '' }
-    $subj = "$($T.Id) (checkpoint, sem fechar): $($T.Title)"
-    if ($subj.Length -gt 72) { $cut = $subj.LastIndexOf(' ', 70); if ($cut -lt 20) { $cut = 70 }; $subj = $subj.Substring(0, $cut).TrimEnd(' ', ',', ';', ':', '-', '—') + '…' }
-    $mf = [System.IO.Path]::GetTempFileName()
-    try {
-        [System.IO.File]::WriteAllText($mf, "$subj`n`n$Why`n`nTask-State: parcial`n", (New-Object System.Text.UTF8Encoding($false)))
-        $o = & git -C $Root commit -q -F $mf -- @($staged | ForEach-Object { ":(literal)$_" }) 2>&1 | Out-String
-        $code = $LASTEXITCODE
-    } finally { Remove-Item -LiteralPath $mf -Force -ErrorAction SilentlyContinue }
-    if ($code -ne 0) { return "checkpoint da $($T.Id): o commit falhou ($(($o -replace '\s+', ' ').Trim())) — o código segue no disco" }
-    $sha = ([string](& git -C $Root rev-parse --short HEAD 2>$null)).Trim()
-    return "checkpoint da $($T.Id): $sha ($($staged.Count) arquivo(s) do plano, sem fechar — $Why)"
+    if (-not (Test-TaskStarted $S $T)) { return '' }
+    $own = Test-TaskBuildingNow $Root $S $T.Id
+    $cf = Get-TaskCommitFiles $Root $S $T -Own:$own
+    if (-not $cf.Area.HasPlan) { return '' }
+    $r = Invoke-ScopedCommit $Root $cf.Files ((Get-TaskCommitSubject $T.Id $T.Title 'checkpoint, sem fechar') + "`n`n$Why`n`nTask-State: parcial")
+    Set-ForeignLeft $S $T.Id
+    if (-not $r.Staged.Count) { return '' }
+    if ($r.Code -ne 0) { return "checkpoint da $($T.Id): o commit falhou ($(($r.Out -replace '\s+', ' ').Trim())) — o código segue no disco" }
+    $ex = @($cf.Extra | Where-Object { $r.Staged -contains $_ }).Count
+    return "checkpoint da $($T.Id): $($r.Sha) ($($r.Staged.Count) arquivo(s) do plano$(if ($ex) { ", $ex fora da lista que ela mudou" }), sem fechar — $Why)"
+}
+# v3.79.0 (Contrato 2): o checkpoint de uma Task aberta com SÓ os arquivos que o start lhe atribuiu (Resolve-PendingOwners) — o
+# arquivo com dois donos possíveis não vai a nenhum dos dois.
+function Save-OwnerCheckpoint([string]$Root, $T, [string[]]$Files, [string]$Why) {
+    $r = Invoke-ScopedCommit $Root $Files ((Get-TaskCommitSubject $T.Id $T.Title 'checkpoint, sem fechar') + "`n`n$Why`n`nTask-State: parcial")
+    if (-not $r.Staged.Count) { return '' }
+    if ($r.Code -ne 0) { return "checkpoint da $($T.Id): o commit falhou ($(($r.Out -replace '\s+', ' ').Trim())) — o código segue no disco" }
+    return "checkpoint da $($T.Id): $($r.Sha) ($($r.Staged.Count) arquivo(s) da área dela, sem fechar — $Why)"
 }
 function Get-WorkTree([string]$Root) {
     $ErrorActionPreference = 'Continue'   # no 5.1, stderr do git (aviso de CRLF) viraria exceção com 'Stop'
@@ -3504,6 +3504,8 @@ function Get-ForbiddenCommandReason([string]$Seg) {
     if ($low -match '^(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|ssh|scp|sftp|ftp|telnet)\b') { return 'rede' }
     if ($low -match '^git\s+push\b') { return 'push' }
     if ($low -match '^rm\s+-\w*r|^remove-item\b.*-recurse|^git\s+(reset\s+--hard|clean\b|checkout\s+--)|^(del|rd|rmdir)\s+/s|^docker\s+(system\s+prune|volume\s+(rm|prune))') { return 'destrutivo' }
+    # v3.79.0 (Contrato 3): desfazer ou guardar à parte o que está no disco tira o trabalho de outro dono da árvore (garden S9, D-18).
+    if ($low -match '^git\s+restore\b' -and -not ($low -match '\s--staged\b' -and $low -notmatch '\s(--worktree|-w)\b') -or $low -match '^git\s+stash(\s+(push|save|drop|clear)\b|\s*$|\s+-)') { return 'destrutivo' }
     return ''
 }
 # O prefixo que se grava em runCommands para um trecho: o comando e até duas palavras seguintes que parecem subcomando
@@ -3539,6 +3541,35 @@ function Get-PlanCommandGaps([string]$Root, [string]$PlanText) {
     }
     return $r
 }
+# v3.79.0 (Contrato 3, garden S9: a D-18 mandava "git checkout -- <arq>" para devolver o trabalho alheio, a G14 negava na
+# construção e a Task parou em laço): a decisão que o dev segue passa pela MESMA leitura de destrutivo/instalação/rede/push
+# que a lista de comandos. Lê os blocos "**Decisão do GAP|stakeholder …:**" do plano e as ## D-<k> do sprint que chegam a ele
+# (citadas em **Decisões:**, com o ID da Task no **Vale para** ou "todas"). Cada trecho entre crases é conferido; o que vem
+# depois de "nunca/não/sem/jamais/proibido" na mesma frase é o que a decisão proíbe, não o que manda. Devolve "D-18: `cmd` (motivo)".
+function Get-DecisionCommandGaps([string]$Root, [string]$PlanPath, [string]$PlanText) {
+    $blocks = @()
+    foreach ($d in @(Get-PlanGapDecisions $PlanText)) { $blocks += [pscustomobject]@{ Id = ($d.Head -replace '^\*\*|:\*\*.*$', '').Trim(); Text = $d.Text } }
+    $sm = [regex]::Match(([string]$PlanPath -replace '\\', '/'), '/sprints/(\d+)/plan/([^/]+)$')
+    if ($sm.Success -and $Root) {
+        $tid = ([regex]::Match($sm.Groups[2].Value, '^' + $script:TaskIdRe)).Value
+        $refs = @(Get-PlanDecisionRefs $PlanText)
+        foreach ($d in @(Get-SprintDecisions $Root $sm.Groups[1].Value)) {
+            if (($refs -contains $d.Id) -or $d.All -or ($tid -and @($d.Ids) -contains $tid)) { $blocks += [pscustomobject]@{ Id = $d.Id; Text = $d.Title + "`n" + $d.Body } }
+        }
+    }
+    $out = @()
+    foreach ($b in $blocks) {
+        foreach ($c in [regex]::Matches([string]$b.Text, '`([^`\r\n]+)`')) {
+            $pre = $b.Text.Substring(0, $c.Index)
+            $cut = [Math]::Max($pre.LastIndexOfAny([char[]]".;!?`n"), -1)
+            if ($cut -ge 0) { $pre = $pre.Substring($cut + 1) }
+            if ($pre -match '(?i)\b(nunca|n[ãa]o|sem|jamais|proibid[oa]s?)\b') { continue }
+            $why = ''; foreach ($seg in (Split-CommandSegments $c.Groups[1].Value)) { $why = Get-ForbiddenCommandReason $seg; if ($why) { break } }
+            if ($why) { $x = "$($b.Id): ``$($c.Groups[1].Value.Trim())`` ($why)"; if ($out -notcontains $x) { $out += $x } }
+        }
+    }
+    return $out
+}
 # v3.78.1: o trecho chama um script das conferências do plugin (scripts/checks/<nome>.ps1) — pelo nome solto, pelo caminho da
 # pasta do plugin, pelo cache de plugins ou por "powershell -File" com um deles. A mesma leitura do "run.ps1 allow" (v3.64.1).
 function Test-PluginScriptText([string]$Seg) {
@@ -3563,6 +3594,42 @@ function Get-PlanScope([string]$PlanText) {
     $out = @()
     foreach ($l in [regex]::Matches($PlanText, '(?m)^\s*-\s*(?:produ[çc][ãa]o|teste):(.*)$')) { $out += @([regex]::Matches($l.Groups[1].Value, '`([^`]+)`') | ForEach-Object { & $norm $_.Groups[1].Value }) }
     return $out
+}
+
+# v3.79.0 (D2, garden S9: a T-146 moveu dezenas de telas com um script e o plano listava 3 arquivos): a linha
+# "**Movimento:** `<origem>/` → `<destino>/`" do cabeçalho diz a pasta que a Task move por ferramenta. Os dois lados são área da
+# Task, como prefixo — a G9 (hooks/pre-tool.ps1 lê a mesma linha), o start (sobra na área), o commit e o R4. Uma linha por
+# movimento. Devolve os prefixos com '/' no fim.
+function Get-PlanMoves([string]$PlanText) {
+    $out = @()
+    foreach ($l in [regex]::Matches([string]$PlanText, '(?m)^\*\*Movimento:\*\*(.*)$')) {
+        foreach ($p in [regex]::Matches($l.Groups[1].Value, '`([^`]+)`')) {
+            $x = (($p.Groups[1].Value.Trim() -replace '\\', '/') -replace '^\./', '').TrimEnd('/')
+            if ($x) { $out += "$x/" }
+        }
+    }
+    return @($out | Select-Object -Unique)
+}
+function Test-InPlanArea([string]$Rel, [string[]]$Files, [string[]]$Moves) {
+    $r = ($Rel -replace '\\', '/') -replace '^\./', ''
+    if (@($Files) -contains $r) { return $true }
+    foreach ($m in @($Moves)) { if ($m -and $r.StartsWith($m, [System.StringComparison]::OrdinalIgnoreCase)) { return $true } }
+    return $false
+}
+# A área da Task: **Arquivos tocados:** (ou - produção:/- teste:), os testes das mutações, os stubs da margem do relatório e as
+# pastas de **Movimento:**. @{ HasPlan; Files; Moves }.
+function Get-TaskArea([string]$S, $T) {
+    $o = [pscustomobject]@{ HasPlan = $false; Files = @(); Moves = @() }
+    if (-not $T -or -not $T.Plan -or $T.Plan -match '^plan/?$') { return $o }
+    $pf = Join-Path $S $T.Plan; if (-not (Test-Path -LiteralPath $pf -PathType Leaf)) { return $o }
+    $pt = Read-Text $pf
+    $f = @(Get-PlanScope $pt) + @(Get-Mutations $pt | ForEach-Object { ($_.Test -replace '\\', '/') -replace '^\./', '' })
+    $dvp = Join-Path $S "delivery/$($T.Id).md"
+    if ($f.Count -and (Test-Path -LiteralPath $dvp)) { $f += @(Get-MarginAdjustments (Read-Text $dvp) | Where-Object { $_.Kind -eq 'stub' } | ForEach-Object { $_.File }) }
+    $o.Files = @($f | Where-Object { $_ -and $_ -notmatch '^\.team-project(/|$)' -and $_ -notmatch '[<>*?]' } | Select-Object -Unique)
+    $o.Moves = @(Get-PlanMoves $pt)
+    $o.HasPlan = [bool]($o.Files.Count -or $o.Moves.Count)   # plano sem lista legível não tem área: nada vai ao commit
+    return $o
 }
 
 # Ficha da Task (v3.53, note.md item 8): a seção "### Ficha <ID>" de .team-project/architect/breakdown/S<n>.md, que o
@@ -4108,23 +4175,189 @@ function Get-FileStateHash([string]$Root, [string]$Rel) {
     if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { return 'ausente' }
     try { $sha = [System.Security.Cryptography.SHA1]::Create(); try { return ([BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($full))) -replace '-', '').ToLowerInvariant() } finally { $sha.Dispose() } } catch { return '' }
 }
-function Get-GitPendingFiles([string]$Root) {
+# -BothSides (v3.79.0): no rename ("R velho -> novo") devolve os dois caminhos — o commit por caminho precisa do velho para
+# levar a remoção junto (sem ele, a T-146 do garden deixou as remoções no índice).
+function Get-GitPendingFiles([string]$Root, [switch]$BothSides) {
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
         $null = & git -C $Root rev-parse --is-inside-work-tree 2>$null
         if ($LASTEXITCODE -ne 0) { return @() }
-        return @(& git -C $Root status --porcelain -uall 2>$null | ForEach-Object { $gs = ([string]$_).Substring([Math]::Min(3, ([string]$_).Length)); if ($gs -match ' -> ') { $gs = ($gs -split ' -> ')[-1] }; $gs.Trim('"') } | Where-Object { $_ -and $_ -notmatch '^\.team-project/' -and -not (Test-TreeIgnored $Root $_) })   # v3.64.0: treeIgnore não é pendente
+        return @(& git -C $Root -c core.quotePath=false status --porcelain -uall 2>$null | ForEach-Object { $gs = ([string]$_).Substring([Math]::Min(3, ([string]$_).Length)); if ($gs -match ' -> ') { $sides = @($gs -split ' -> '); if ($BothSides) { $sides } else { $sides[-1] } } else { $gs } } | ForEach-Object { ([string]$_).Trim().Trim('"') } | Where-Object { $_ -and $_ -notmatch '^\.team-project/' -and -not (Test-TreeIgnored $Root $_) } | Select-Object -Unique)   # v3.64.0: treeIgnore não é pendente
     } finally { $ErrorActionPreference = $eap }
 }
-function Save-ForeignSnapshot([string]$Root, [string]$S, [string]$Id) {
+# v3.79.0 (Contrato 1 e 2): o retrato do início guarda também "first" (o primeiro start: a régua conta como da Task só o commit
+# com o id dela feito depois dele) e "left" (a Task saiu da construção pelo checkpoint — o código dela foi para o commit). Na
+# volta depois de sair, o retrato se refaz: o que estiver pendente então não é dela. Retrato sem "left" (antes da v3.79.0)
+# vale como "não saiu".
+function Get-ForeignSnapshot([string]$S, [string]$Id) {
     $p = Join-Path $S "handoff/$Id-alheios.json"
-    if (Test-Path -LiteralPath $p) { return $null }
-    # Só antes da construção: com relatório em delivery/, o pendente pode já ser do dev desta Task (instância anterior).
-    if (Test-Path -LiteralPath (Join-Path $S "delivery/$Id.md")) { return $null }
-    $files = [ordered]@{}; foreach ($f in @(Get-GitPendingFiles $Root)) { $files[$f] = Get-FileStateHash $Root $f }
+    if (-not (Test-Path -LiteralPath $p)) { return $null }
+    try { return (Read-Text $p | ConvertFrom-Json) } catch { return $null }
+}
+function Save-ForeignSnapshotObject([string]$S, [string]$Id, $Obj) {
+    $p = Join-Path $S "handoff/$Id-alheios.json"
     New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null
-    [System.IO.File]::WriteAllText($p, ([ordered]@{ task = $Id; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); files = $files } | ConvertTo-Json -Depth 4 -Compress), (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText($p, ($Obj | ConvertTo-Json -Depth 4 -Compress), (New-Object System.Text.UTF8Encoding($false)))
+}
+# A Task entra na construção sem código dela no disco: o primeiro start (sem retrato e sem relatório) ou a volta depois de sair.
+function Test-TaskEntering([string]$S, [string]$Id) {
+    $j = Get-ForeignSnapshot $S $Id
+    if ($j) { return [bool]($j.PSObject.Properties['left'] -and $j.left) }
+    return -not (Test-Path -LiteralPath (Join-Path $S "delivery/$Id.md"))
+}
+# Já foi construída alguma vez: em 🟨 ou 🟪 no quadro, com retrato do início ou com relatório do dev. Só ela é dona de pendente
+# (Contrato 2); a 🟦 nunca começada, não. $T: um item do Get-SprintTasks.
+function Test-TaskStarted([string]$S, $T) {
+    $mk = [string]$T.Mark
+    if ($mk.Contains($script:E.Build) -or $mk.Contains($script:E.QA)) { return $true }
+    return (Test-Path -LiteralPath (Join-Path $S "handoff/$($T.Id)-alheios.json")) -or (Test-Path -LiteralPath (Join-Path $S "delivery/$($T.Id).md"))
+}
+function Get-ActiveTaskId([string]$Root) {
+    $p = Join-Path $Root '.team-project/.active-task'
+    if (-not (Test-Path -LiteralPath $p)) { return '' }
+    try { return [string](Read-Text $p | ConvertFrom-Json).id } catch { return '' }
+}
+# A Task está em construção agora: é a do .active-task e não saiu desde o último start. Só ela leva ao commit o que mudou fora
+# da lista (D1) — o resto do disco, depois do retrato, é dela.
+function Test-TaskBuildingNow([string]$Root, [string]$S, [string]$Id) {
+    if ((Get-ActiveTaskId $Root) -ne $Id) { return $false }
+    $j = Get-ForeignSnapshot $S $Id
+    return [bool]($j -and -not ($j.PSObject.Properties['left'] -and $j.left))
+}
+function Set-ForeignLeft([string]$S, [string]$Id) {
+    $j = Get-ForeignSnapshot $S $Id
+    if (-not $j) { return }
+    $o = [ordered]@{ task = $Id; at = [string]$j.at; first = $(if ($j.PSObject.Properties['first'] -and $j.first) { [string]$j.first } else { [string]$j.at }); left = $true; files = $j.files }
+    Save-ForeignSnapshotObject $S $Id $o
+}
+# O primeiro start da Task ([datetime]) ou $null.
+function Get-TaskFirstStart([string]$S, [string]$Id) {
+    $j = Get-ForeignSnapshot $S $Id
+    if (-not $j) { return $null }
+    $t = if ($j.PSObject.Properties['first'] -and $j.first) { [string]$j.first } else { [string]$j.at }
+    try { return [datetime]::ParseExact($t, 'yyyy-MM-dd HH:mm:ss', $null) } catch { return $null }
+}
+function Save-ForeignSnapshot([string]$Root, [string]$S, [string]$Id) {
+    $j = Get-ForeignSnapshot $S $Id
+    $left = [bool]($j -and $j.PSObject.Properties['left'] -and $j.left)
+    if ($j -and -not $left) { return $null }
+    # Só antes da construção: com relatório em delivery/ e sem retrato, o pendente pode já ser do dev desta Task.
+    if (-not $j -and (Test-Path -LiteralPath (Join-Path $S "delivery/$Id.md"))) { return $null }
+    $files = [ordered]@{}; foreach ($f in @(Get-GitPendingFiles $Root)) { $files[$f] = Get-FileStateHash $Root $f }
+    $now = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+    $first = if ($j) { $(if ($j.PSObject.Properties['first'] -and $j.first) { [string]$j.first } else { [string]$j.at }) } else { $now }
+    Save-ForeignSnapshotObject $S $Id ([ordered]@{ task = $Id; at = $now; first = $first; left = $false; files = $files })
     return @($files.Keys)
+}
+
+# ---------- v3.79.0 · o código da Task no commit dela (Contratos 1 e 2) ----------
+# Um commit só dos caminhos dados (git commit -- <caminhos>): o índice de outro dono fica como está. Com rename, os dois lados.
+# @{ Code; Sha; Staged; Out }.
+function Invoke-ScopedCommit([string]$Root, [string[]]$Files, [string]$Message) {
+    $ErrorActionPreference = 'Continue'
+    $r = [pscustomobject]@{ Code = 0; Sha = ''; Staged = @(); Out = '' }
+    $fs = @(@($Files) | Where-Object { $_ } | Select-Object -Unique)
+    if (-not $fs.Count) { return $r }
+    foreach ($f in $fs) { $null = & git -C $Root add -A -- ":(literal)$f" 2>$null }
+    $r.Staged = @(& git -C $Root -c core.quotePath=false diff --cached --no-renames --name-only -- @($fs | ForEach-Object { ":(literal)$_" }) 2>$null | Where-Object { $_ })
+    if (-not $r.Staged.Count) { return $r }
+    $mf = [System.IO.Path]::GetTempFileName()
+    try {
+        [System.IO.File]::WriteAllText($mf, $Message.TrimEnd() + "`n", (New-Object System.Text.UTF8Encoding($false)))
+        $r.Out = & git -C $Root commit -q -F $mf -- @($r.Staged | ForEach-Object { ":(literal)$_" }) 2>&1 | Out-String
+        $r.Code = $LASTEXITCODE
+    } finally { Remove-Item -LiteralPath $mf -Force -ErrorAction SilentlyContinue }
+    if ($r.Code -eq 0) { $r.Sha = ([string](& git -C $Root rev-parse --short HEAD 2>$null)).Trim() }
+    return $r
+}
+# O que vai ao commit da Task (checkpoint, fechamento e complemento — uma regra só): o pendente na área dela e, com -Own (a Task
+# em construção agora, Test-TaskBuildingNow), tudo o que mudou fora da lista e não estava no retrato do início com o mesmo
+# conteúdo (D1) — salvo docs/ (o documento de desenho, que o Arquiteto consolida no sprint). .team-project/ e treeIgnore nunca.
+# @{ Files; Extra (o que entrou fora da área); Area }.
+function Get-TaskCommitFiles([string]$Root, [string]$S, $T, [switch]$Own) {
+    $area = Get-TaskArea $S $T
+    $o = [pscustomobject]@{ Files = @(); Extra = @(); Area = $area }
+    if (-not $area.HasPlan) { return $o }
+    $snap = Get-ForeignSnapshot $S $T.Id
+    $alien = if ($Own -and $snap) { @(Get-ForeignUnchanged $Root $S $T.Id) } else { @() }
+    foreach ($f in @(Get-GitPendingFiles $Root -BothSides)) {
+        if (Test-InPlanArea $f $area.Files $area.Moves) { $o.Files += $f; continue }
+        if ($Own -and $snap -and $alien -notcontains $f -and $f -notmatch '^docs/') { $o.Files += $f; $o.Extra += $f }
+    }
+    return $o
+}
+function Get-TaskCommitSubject([string]$Id, [string]$Title, [string]$Tag) {
+    $subj = "$Id$(if ($Tag) { " ($Tag)" }): $Title"
+    if ($subj.Length -gt 72) { $cut = $subj.LastIndexOf(' ', 70); if ($cut -lt 20) { $cut = 70 }; $subj = $subj.Substring(0, $cut).TrimEnd(' ', ',', ';', ':', '-', '—') + '…' }
+    return $subj
+}
+# v3.79.0 (Contrato 2): o pendente de uma Task FECHADA (o fechamento saiu sem levar tudo, ou mudou depois) vai a um commit
+# "<ID> (complemento): <título>", só com os caminhos dados. Devolve a linha ('' sem nada a guardar).
+function Save-TaskComplement([string]$Root, [string]$S, $T, [string[]]$Files, [string]$Why) {
+    $r = Invoke-ScopedCommit $Root $Files ((Get-TaskCommitSubject $T.Id $T.Title 'complemento') + "`n`n$Why")
+    if (-not $r.Staged.Count) { return '' }
+    if ($r.Code -ne 0) { return "complemento da $($T.Id): o commit falhou ($(($r.Out -replace '\s+', ' ').Trim())) — o código segue no disco" }
+    return "complemento da $($T.Id): $($r.Sha) ($($r.Staged.Count) arquivo(s) — $Why)"
+}
+# v3.79.0 (Contrato 2): de quem é cada pendente quando a Task $T entra na construção. Ordem: Task aberta que já começou e o tem
+# na área → checkpoint dela; senão Task fechada que o tem na área → complemento dela; dois candidatos ou nenhum → sobra
+# (Ambiguous: arquivo → candidatos). docs/ fica de fora (o Arquiteto consolida). A própria $T não é candidata: ao entrar, o
+# código dela já está em commit (primeiro start, ou o checkpoint de quando saiu).
+# @{ Open (id → @{Task; Files}); Closed (id → @{Task; Files}); Orphans; Ambiguous; InArea (as sobras na área da $T) }.
+function Resolve-PendingOwners([string]$Root, [string]$S, $T, $Tasks, [string]$DoneMark) {
+    $res = [pscustomobject]@{ Open = [ordered]@{}; Closed = [ordered]@{}; Orphans = @(); Ambiguous = [ordered]@{}; InArea = @() }
+    $pend = @(Get-GitPendingFiles $Root | Where-Object { $_ -notmatch '^docs/' })
+    if (-not $pend.Count) { return $res }
+    $mine = Get-TaskArea $S $T
+    $areas = @(foreach ($ot in @($Tasks | Where-Object { $_.Id -ne $T.Id })) {   # $ot, não $t: no PowerShell, $t e $T são a mesma variável
+        $a = Get-TaskArea $S $ot
+        if ($a.HasPlan) { [pscustomobject]@{ T = $ot; Area = $a; Done = ($ot.Mark -eq $DoneMark); Started = (Test-TaskStarted $S $ot) } }
+    })
+    foreach ($f in $pend) {
+        $open = @($areas | Where-Object { -not $_.Done -and $_.Started -and (Test-InPlanArea $f $_.Area.Files $_.Area.Moves) })
+        $cand = @(if ($open.Count) { $open } else { $areas | Where-Object { $_.Done -and (Test-InPlanArea $f $_.Area.Files $_.Area.Moves) } })   # @(): no 5.1, o objeto solto não tem .Count
+        if ($cand.Count -eq 1) {
+            $bag = if ($cand[0].Done) { $res.Closed } else { $res.Open }
+            $id = $cand[0].T.Id
+            if (-not $bag.Contains($id)) { $bag[$id] = [pscustomobject]@{ Task = $cand[0].T; Files = @() } }
+            $bag[$id].Files += $f
+            continue
+        }
+        if ($cand.Count -gt 1) { $res.Ambiguous[$f] = @($cand | ForEach-Object { $_.T.Id }) } else { $res.Orphans += $f }
+        if (Test-InPlanArea $f $mine.Files $mine.Moves) { $res.InArea += $f }
+    }
+    return $res
+}
+# v3.79.0 (D3): a sobra sem dono na área da Task espera a decisão — handoff/<ID>-sobra.json (files, ambiguous, at, sent: quantas
+# vezes o next a levou ao SM). $null sem ela.
+function Get-LeftoverState([string]$S, [string]$Id) {
+    $p = Join-Path $S "handoff/$Id-sobra.json"
+    if (-not (Test-Path -LiteralPath $p)) { return $null }
+    try { $j = Read-Text $p | ConvertFrom-Json } catch { return $null }
+    return [pscustomobject]@{ Path = $p; Files = @(@($j.files) | Where-Object { $_ } | ForEach-Object { [string]$_ }); Ambiguous = $j.ambiguous; At = [string]$j.at; Sent = [int]$j.sent }
+}
+function Save-LeftoverState([string]$S, [string]$Id, [string[]]$Files, $Ambiguous, [int]$Sent, [string]$At = '') {
+    $p = Join-Path $S "handoff/$Id-sobra.json"
+    New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null
+    $o = [ordered]@{ task = $Id; at = $(if ($At) { $At } else { Get-Date -Format 'yyyy-MM-dd HH:mm:ss' }); files = @($Files); ambiguous = $Ambiguous; sent = $Sent }
+    [System.IO.File]::WriteAllText($p, ($o | ConvertTo-Json -Depth 4 -Compress), (New-Object System.Text.UTF8Encoding($false)))
+}
+
+# v3.79.0 (Contrato 4): a seção mais recente ("## …") do relatório do dev — '' sem relatório ou sem seção.
+function Get-LatestDeliverySection([string]$S, [string]$Id) {
+    $dv = Join-Path $S "delivery/$Id.md"; if (-not (Test-Path -LiteralPath $dv)) { return '' }
+    $secs = @([regex]::Matches((Read-Text $dv), '(?ms)^## .*?(?=^## |\z)'))
+    if (-not $secs.Count) { return '' }
+    return $secs[$secs.Count - 1].Value
+}
+# O 🔺 GAP aberto na seção mais recente: a linha que começa por ele (título "### 🔺 GAP …" ou a linha do modelo gap.md, com
+# ou sem negrito). A menção no meio de uma frase não conta. @{ Line; Section } ou $null.
+function Get-OpenGap([string]$S, [string]$Id) {
+    $sec = Get-LatestDeliverySection $S $Id
+    if (-not $sec) { return $null }
+    $m = @([regex]::Matches($sec, '(?m)^\s*(?:#{1,4}\s*)?(?:\*\*)?\s*🔺\s*GAP\b.*$')) | Select-Object -Last 1
+    if (-not $m) { return $null }
+    return [pscustomobject]@{ Line = $m.Value.Trim(); Section = $sec }
 }
 function Get-ForeignUnchanged([string]$Root, [string]$S, [string]$Id) {
     $p = Join-Path $S "handoff/$Id-alheios.json"
