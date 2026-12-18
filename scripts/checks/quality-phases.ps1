@@ -196,7 +196,13 @@ function Find-QmSimilarPieces([string]$NewPath, $Inventory) {
 # Task a linha de commit cujo assunto começa pelo id dela (o formato do run: "T-130: …" e "T-130 (checkpoint, sem fechar):
 # …") e a linha ainda sem commit, salvo em arquivo alheio (pendente antes do início da Task e ainda igual, $Foreign).
 # Devolve arquivo → HashSet das linhas de hoje; $null sem git ou sem id (quem chama mede o arquivo inteiro, como antes).
-function Get-QmTaskLines([string]$Root, [string]$TaskId, [string[]]$Files, [string[]]$Foreign = @()) {
+# v3.79.0: $Since (o primeiro start da Task, Get-TaskFirstStart) — o commit com o id dela feito ANTES de ela começar não é dela
+# (no garden, a T-207 em 🟦 recebeu num "checkpoint" o código da T-142a, e a régua da T-207 julgaria a T-142a).
+function ConvertTo-QmEpoch($Since) {
+    if ($null -eq $Since) { return [long]0 }
+    try { return ([DateTimeOffset]::new([datetime]$Since)).ToUnixTimeSeconds() - 1 } catch { return [long]0 }   # hora local do retrato; 1 s de folga (o retrato grava em segundos)
+}
+function Get-QmTaskLines([string]$Root, [string]$TaskId, [string[]]$Files, [string[]]$Foreign = @(), $Since = $null) {
     if (-not $TaskId -or -not @($Files).Count) { return $null }
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
@@ -204,7 +210,7 @@ function Get-QmTaskLines([string]$Root, [string]$TaskId, [string[]]$Files, [stri
         if ($LASTEXITCODE -ne 0) { return $null }
         $idRe = '^' + [regex]::Escape($TaskId) + '(?![\w-])'
         $alien = @{}; foreach ($x in @($Foreign)) { if ($x) { $alien[(ConvertTo-QmPath $x)] = $true } }
-        $own = @{}
+        $own = @{}; $sinceE = ConvertTo-QmEpoch $Since
         foreach ($f in @(@($Files) | ForEach-Object { ConvertTo-QmPath $_ } | Where-Object { $_ } | Select-Object -Unique)) {
             $set = New-Object 'System.Collections.Generic.HashSet[int]'
             $own[$f] = $set
@@ -216,18 +222,19 @@ function Get-QmTaskLines([string]$Root, [string]$TaskId, [string[]]$Files, [stri
                 if (-not $alien.ContainsKey($f)) { $n = [System.IO.File]::ReadAllLines($full).Count; for ($i = 1; $i -le $n; $i++) { [void]$set.Add($i) } }
                 continue
             }
-            $sha = ''; $final = 0; $subj = ''
+            $sha = ''; $final = 0; $subj = ''; $ct = [long]0
             foreach ($l in @(& git -C $Root -c core.quotePath=false blame --line-porcelain -- $f 2>$null)) {
                 $s = [string]$l
                 if ($s.StartsWith("`t")) {
-                    $mine = if ($sha -match '^0+$') { -not $alien.ContainsKey($f) } else { $subj -match $idRe }
+                    $mine = if ($sha -match '^0+$') { -not $alien.ContainsKey($f) } else { ($subj -match $idRe) -and $ct -ge $sinceE }
                     if ($mine -and $final -gt 0) { [void]$set.Add($final) }
-                    $sha = ''; $final = 0; $subj = ''
+                    $sha = ''; $final = 0; $subj = ''; $ct = [long]0
                     continue
                 }
                 $hm = [regex]::Match($s, '^([0-9a-f]{40}) \d+ (\d+)')
                 if ($hm.Success) { $sha = $hm.Groups[1].Value; $final = [int]$hm.Groups[2].Value; continue }
                 if ($s.StartsWith('summary ')) { $subj = $s.Substring(8) }
+                elseif ($s.StartsWith('committer-time ')) { $ct = [long]$s.Substring(15).Trim() }
             }
         }
         return $own
@@ -238,7 +245,7 @@ function Get-QmTaskLines([string]$Root, [string]$TaskId, [string[]]$Files, [stri
 # É a versão do pai do primeiro commit da Task no arquivo (assunto começado pelo id, como no Get-QmTaskLines) ou, sem commit
 # dela, a do HEAD; '' quando o arquivo não existia (fora do git e não alheio, ou ausente naquela versão). Arquivo alheio fora
 # do git fica de fora (não se sabe o que era dele). $null sem git ou sem id: a Q6 julga como antes.
-function Get-QmTaskPrior([string]$Root, [string]$TaskId, [string[]]$Files, [string[]]$Foreign = @()) {
+function Get-QmTaskPrior([string]$Root, [string]$TaskId, [string[]]$Files, [string[]]$Foreign = @(), $Since = $null) {
     if (-not $TaskId -or -not @($Files).Count) { return $null }
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
@@ -246,14 +253,14 @@ function Get-QmTaskPrior([string]$Root, [string]$TaskId, [string[]]$Files, [stri
         if ($LASTEXITCODE -ne 0) { return $null }
         $idRe = '^' + [regex]::Escape($TaskId) + '(?![\w-])'
         $alien = @{}; foreach ($x in @($Foreign)) { if ($x) { $alien[(ConvertTo-QmPath $x)] = $true } }
-        $prior = @{}
+        $prior = @{}; $sinceE = ConvertTo-QmEpoch $Since
         foreach ($f in @(@($Files) | ForEach-Object { ConvertTo-QmPath $_ } | Where-Object { $_ } | Select-Object -Unique)) {
             $tracked = @(& git -C $Root ls-files -- ":(literal)$f" 2>$null | Where-Object { $_ })
             if (-not $tracked.Count) { if (-not $alien.ContainsKey($f)) { $prior[$f] = '' }; continue }
             $first = ''
-            foreach ($l in @(& git -C $Root -c core.quotePath=false log --format='%H%x09%s' -- ":(literal)$f" 2>$null)) {
-                $p = ([string]$l) -split "`t", 2
-                if ($p.Count -eq 2 -and $p[1] -match $idRe) { $first = $p[0] }   # o log vem do mais novo ao mais velho: fica o mais velho
+            foreach ($l in @(& git -C $Root -c core.quotePath=false log --format='%H%x09%ct%x09%s' -- ":(literal)$f" 2>$null)) {
+                $p = ([string]$l) -split "`t", 3
+                if ($p.Count -eq 3 -and $p[2] -match $idRe -and [long]$p[1] -ge $sinceE) { $first = $p[0] }   # o log vem do mais novo ao mais velho: fica o mais velho
             }
             $rev = if ($first) { "$first^" } else { 'HEAD' }
             $txt = @(& git -C $Root -c core.quotePath=false show "${rev}:$f" 2>$null)
@@ -264,11 +271,11 @@ function Get-QmTaskPrior([string]$Root, [string]$TaskId, [string[]]$Files, [stri
 }
 
 # $TaskId e $Foreign (v3.73.0): com eles, a régua julga só as linhas da Task (Get-QmTaskLines); sem eles, o arquivo inteiro.
-function Invoke-QmTaskMeasure([string]$Root, [string]$Dir, [string[]]$Scope, [string]$Tree, [double]$LimitMin, $EnvExtra, [string]$TaskId = '', [string[]]$Foreign = @()) {
+function Invoke-QmTaskMeasure([string]$Root, [string]$Dir, [string[]]$Scope, [string]$Tree, [double]$LimitMin, $EnvExtra, [string]$TaskId = '', [string[]]$Foreign = @(), $Since = $null) {
     $ctx = Get-QmContext $Root
     $prod = @(@($Scope) | ForEach-Object { ConvertTo-QmPath $_ } | Where-Object { $_ -and (Test-QmProdCode $Root $_) } | Select-Object -Unique)
     $res = [ordered]@{ at = (Get-QmNow); tree = $Tree; base = [string](Get-QmProp $ctx.Base 'at'); baseStamp = (Get-QmBaselineStamp $Root); applies = $false; why = ''; files = @($prod); owned = $null; enforcement = ''; enforcementWhy = ''; rows = @(); violations = @(); unmeasured = @(); warnings = @(); measure = ''; error = '' }
-    $own = if ($prod.Count) { Get-QmTaskLines $Root $TaskId $prod $Foreign } else { $null }
+    $own = if ($prod.Count) { Get-QmTaskLines $Root $TaskId $prod $Foreign $Since } else { $null }
     $judge = @($prod)
     if ($own) {
         $res.owned = [ordered]@{}; foreach ($f in $prod) { $res.owned[$f] = $(if ($own.ContainsKey($f)) { $own[$f].Count } else { 0 }) }
@@ -285,7 +292,7 @@ function Invoke-QmTaskMeasure([string]$Root, [string]$Dir, [string[]]$Scope, [st
         $enf = Get-QmEnforcement $Root $ctx.Base
         $have = @{}
         foreach ($k0 in 'architecture', 'metrics', 'duplication') { $have[$k0] = [bool]($ctx.Q -and $ctx.Q.PSObject.Properties[$k0] -and @(@($ctx.Q.$k0) | Where-Object { $_ }).Count) }
-        $prior = if ($own) { Get-QmTaskPrior $Root $TaskId $judge $Foreign } else { $null }   # v3.74.0 (R1)
+        $prior = if ($own) { Get-QmTaskPrior $Root $TaskId $judge $Foreign $Since } else { $null }   # v3.74.0 (R1)
         $rows = @((Get-QmRows $m $ctx.Base $judge $enf $have $own $prior).Rows)
         $res.enforcement = $enf.Mode; $res.enforcementWhy = $enf.Why; $res.rows = $rows
         $res.violations = @($rows | Where-Object { $_.resultado -eq 'falhou' -and [string]$_.linha -notmatch '^sem medida:' } | ForEach-Object { "$($_.regra): $($_.linha)" })

@@ -218,10 +218,31 @@ try {
     # falta em runCommands o run.ps1 pede UMA vez ao stakeholder antes da construção (F2). Instalação, rede, push e destrutivo
     # não entram no run: reprovam aqui (bloqueio da Task, degrau 1).
     $cg = Get-PlanCommandGaps $Root $text
-    if (-not $cg.Has) { Add-Result 'comandos' 'falhou' "plano sem '### Comandos da Task' (regra 32) — liste os comandos de build, teste, lint ou leitura que a construção e a verificação vão rodar além da lista base da G14 (hooks/common.ps1), ou '- nenhum além da lista base'" }
+    # v3.79.0 (Contrato 3): a decisão que o dev segue passa pela mesma leitura — "git checkout --" numa D-<k> parava a Task na G14.
+    $dg = @(Get-DecisionCommandGaps $Root $path $text)
+    if ($dg.Count) { Add-Result 'comandos' 'falhou' ("decisão manda comando que o run nunca libera (G14): " + ($dg -join '; ') + " — instalação, rede, push e destrutivo não entram no run; o trabalho alheio nunca se descarta: o commit da Task leva só a área dela (run.ps1) e a sobra vai ao SM. Reescreva a decisão sem o comando") }
+    elseif (-not $cg.Has) { Add-Result 'comandos' 'falhou' "plano sem '### Comandos da Task' (regra 32) — liste os comandos de build, teste, lint ou leitura que a construção e a verificação vão rodar além da lista base da G14 (hooks/common.ps1), ou '- nenhum além da lista base'" }
     elseif ($cg.Forbidden.Count) { Add-Result 'comandos' 'falhou' ("comando que o run nunca libera (G14): " + ($cg.Forbidden -join '; ') + " — instalação, rede, push e destrutivo não entram no run: a Task vai a bloqueio (degrau 1); tire do plano ou divida a Task") }
     elseif ($cg.Missing.Count) { Add-Result 'comandos' 'ok' ("faltam em guards.json → runCommands: " + ($cg.Missing -join '; ') + " — o run.ps1 pede a liberação ao stakeholder uma vez, antes da construção (F2)") }
     else { Add-Result 'comandos' 'ok' $(if ($cg.None) { 'nenhum além da lista base' } else { 'todos os comandos da Task já estão na lista base ou em runCommands' }) }
+
+    # ---------- 15 · movimento por ferramenta (v3.79.0, D2) ----------
+    # A Task que move uma pasta por ferramenta (script, refatoração da IDE) declara "**Movimento:** `<origem>/` → `<destino>/`"
+    # no cabeçalho: a G9, o commit e o R4 tratam as duas pastas como área dela. No garden (S9, T-146) o movimento de dezenas de
+    # telas ficou fora do commit da Task — o plano listava 3 arquivos — e o código foi parar no commit de outras.
+    $mvL = @([regex]::Matches($text, '(?m)^\*\*Movimento:\*\*(.*)$'))
+    if (-not $mvL.Count) { Add-Result 'movimento' 'n-a' 'sem **Movimento:** (a Task não move pasta por ferramenta)' }
+    else {
+        $mvBad = @(); $mvOk = @()
+        foreach ($ml in $mvL) {
+            $ps = @([regex]::Matches($ml.Groups[1].Value, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value.Trim() })
+            if ($ps.Count -ne 2 -or $ml.Groups[1].Value -notmatch '→|->') { $mvBad += $ml.Value.Trim(); continue }
+            if (@($ps | Where-Object { $_ -match '[*?<>]' -or $_ -match '^\.team-project(/|$)' -or $_.Trim('/', '.') -eq '' }).Count) { $mvBad += $ml.Value.Trim(); continue }
+            $mvOk += "$($ps[0]) → $($ps[1])"
+        }
+        if ($mvBad.Count) { Add-Result 'movimento' 'falhou' ("linha **Movimento:** fora do formato: " + ($mvBad -join ' · ') + " — uma linha por movimento, '**Movimento:** ``<pasta de origem>/`` → ``<pasta de destino>/``', pastas do produto sem curinga (regra 15)") }
+        else { Add-Result 'movimento' 'ok' (($mvOk -join '; ') + ' — as duas pastas são área da Task (G9, commit, R4)') }
+    }
 
     # ---------- 36 · reuse and patterns (v3.66.0, item K; standards/implementation-principles.md §4.6 e §4.7) ----------
     # O plano pleno diz, antes da construção, o que reaproveita, o que estende, o que é novo (e por quê) e qual padrão usa (e

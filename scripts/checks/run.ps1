@@ -42,7 +42,7 @@
 # vez da Task é encerrada e retomada sem formulário (Write-StallAction).
 
 param(
-    [Parameter(Position = 0, Mandatory = $true)][ValidateSet('next', 'start', 'done', 'handoff', 'allow', 'wait', 'prove', 'pause', 'revert-docs')][string]$Action,
+    [Parameter(Position = 0, Mandatory = $true)][ValidateSet('next', 'start', 'done', 'handoff', 'allow', 'wait', 'prove', 'pause', 'revert-docs', 'leftover')][string]$Action,
     [string]$Task = '',
     [string]$Story = '',      # v3.67.0 · revert-docs: a História rejeitada na Review cujo SDD (Task do SDD) é desfeito
     [ValidateSet('', 'ok', 'gap', 'env', 'teto')][string]$Result = '',
@@ -55,6 +55,7 @@ param(
     [ValidateSet('', 'aparência', 'aparencia', 'desenho', 'produto', 'processo', 'ambiente')][string]$Nature = '',   # v3.57.1 · done -Result gap: a natureza que o executor lê no GAP sem **Natureza:**
     [ValidateSet('', 'appearance', 'design', 'scenario', 'screen', 'requirement', 'process', 'environment')][string]$Cause = '',   # v3.63.0 · done -Result gap: a causa (o -Nature segue aceito com os nomes antigos)
     [string]$Because = '',        # v3.60.1 · prove: o motivo (vai ao plano, ao device-pending.md e ao run-log) · pause: o motivo da pausa
+    [string]$Owner = '',          # v3.79.0 · leftover: o dono da sobra na área da Task (T-ID ou chore)
     [string]$Root = (Get-Location).Path
 )
 
@@ -456,23 +457,18 @@ function Invoke-Child([string]$Script, [string[]]$ArgList) {
 function Save-TaskCommit($T, [string]$S) {
     $ErrorActionPreference = 'Continue'
     $null = & git -C $Root rev-parse --is-inside-work-tree 2>$null
-    if ($LASTEXITCODE -ne 0) { return @{ Line = "  commit: projeto sem git — checkpoint por cópia dos arquivos da $($T.Id) (sprint-run.md, fechamento da Task)"; Sha = '' } }
-    $pf = Get-PlanFull $T $S; $scope = @()
-    if ($pf) { $pt = Read-Text $pf; $scope = @(Get-PlanScope $pt) + @(Get-Mutations $pt | ForEach-Object { ($_.Test -replace '\\', '/') -replace '^\./', '' }) }
-    # v3.54.1: os testes da margem stub (fora da lista, conferidos pelo close R7-margem) entram no commit da Task.
-    $dvp = Join-Path $S "delivery/$($T.Id).md"
-    if ($scope.Count -and (Test-Path -LiteralPath $dvp)) { $scope += @(Get-MarginAdjustments (Read-Text $dvp) | Where-Object { $_.Kind -eq 'stub' } | ForEach-Object { $_.File }) }
-    $scope = @($scope | Where-Object { $_ -and $_ -notmatch '^\.team-project(/|$)' -and $_ -notmatch '[<>*?]' } | Select-Object -Unique)
-    if (-not $scope.Count) { return @{ Line = "  commit: o plano da $($T.Id) sem **Arquivos tocados:** — nada versionado; o código segue no disco (commit à mão, só os arquivos da Task)"; Sha = '' } }
-    foreach ($f in $scope) { $null = & git -C $Root add -A -- ":(literal)$f" 2>$null }
-    $staged = @(& git -C $Root diff --cached --name-only -- @($scope | ForEach-Object { ":(literal)$_" }) 2>$null | Where-Object { $_ })
-    $inScope = @{}; foreach ($f in $scope) { $inScope[$f.ToLowerInvariant()] = $true }
-    $pending = @(& git -C $Root status --porcelain -uall 2>$null | ForEach-Object { ($_.Substring([Math]::Min(3, $_.Length)) -split ' -> ')[-1].Trim('"') } | Where-Object { $_ -and $_ -notmatch '^\.team-project/' -and -not $inScope.ContainsKey($_.ToLowerInvariant()) })
-    $outTxt = if ($pending.Count) { " · fora do escopo, ficou fora do commit: $(($pending | Select-Object -First 5) -join ', ')$(if ($pending.Count -gt 5) { " e mais $($pending.Count - 5)" })" } else { '' }
-    if (-not $staged.Count) { return @{ Line = "  commit: nada a versionar para a $($T.Id) no escopo do plano$outTxt"; Sha = '' } }
-    $subj = "$($T.Id): $($T.Title)"; $body = ''
-    if ($subj.Length -gt 72) { $cut = $subj.LastIndexOf(' ', 70); if ($cut -lt 20) { $cut = 70 }; $body = $subj; $subj = $subj.Substring(0, $cut).TrimEnd(' ', ',', ';', ':', '-', '—') + '…' }
+    if ($LASTEXITCODE -ne 0) { return @{ Line = "  commit: projeto sem git — checkpoint por cópia dos arquivos da $($T.Id) (sprint-run.md, fechamento da Task)"; Sha = ''; Failed = $false } }
+    # v3.79.0 (Contrato 1): a mesma regra do checkpoint (Get-TaskCommitFiles, lib.ps1) — a área do plano (lista, testes das
+    # mutações, stubs da margem, **Movimento:**) e, na Task em construção agora, tudo o que ela mudou fora da lista (D1). O
+    # pendente que estava no retrato do início com o mesmo conteúdo não é dela e fica fora.
+    $cf = Get-TaskCommitFiles $Root $S $T -Own:(Test-TaskBuildingNow $Root $S $T.Id)
+    if (-not $cf.Area.HasPlan) { return @{ Line = "  commit: o plano da $($T.Id) sem **Arquivos tocados:** — nada versionado; o código segue no disco (commit à mão, só os arquivos da Task)"; Sha = ''; Failed = $false } }
+    $pending = @(Get-GitPendingFiles $Root | Where-Object { $cf.Files -notcontains $_ })
+    $outTxt = if ($pending.Count) { " · de outro dono, ficou fora do commit: $(($pending | Select-Object -First 5) -join ', ')$(if ($pending.Count -gt 5) { " e mais $($pending.Count - 5)" })" } else { '' }
+    $subj = Get-TaskCommitSubject $T.Id $T.Title ''
+    $full = "$($T.Id): $($T.Title)"; $body = if ($full -ne $subj) { $full } else { '' }
     # v3.65.14 (J): o que entrou — os itens do "### Feito" mais recente do relatório do dev, no corpo (até 8 linhas).
+    $dvp = Join-Path $S "delivery/$($T.Id).md"
     if (Test-Path -LiteralPath $dvp) {
         $fm = @([regex]::Matches((Read-Text $dvp), '(?ms)^###\s+Feito[^\r\n]*\r?\n(.*?)(?=^#{2,3}\s|\z)'))
         if ($fm.Count) {
@@ -480,15 +476,25 @@ function Save-TaskCommit($T, [string]$S) {
             if ($fl.Count) { $body = ($(if ($body) { "$body`n`n" } else { '' })) + "Entrou:`n" + ($fl -join "`n") }
         }
     }
-    $mf = [System.IO.Path]::GetTempFileName()
-    try {
-        [System.IO.File]::WriteAllText($mf, $subj + $(if ($body) { "`n`n$body" } else { '' }) + "`n", $utf8)
-        $o = & git -C $Root commit -q -F $mf -- @($staged | ForEach-Object { ":(literal)$_" }) 2>&1 | Out-String
-        $code = $LASTEXITCODE
-    } finally { Remove-Item -LiteralPath $mf -Force -ErrorAction SilentlyContinue }
-    if ($code -ne 0) { return @{ Line = "  commit: falhou ($(($o -replace '\s+', ' ').Trim())) — o código da $($T.Id) segue no disco; reporte na Review$outTxt"; Sha = '' } }
-    $sha = ([string](& git -C $Root rev-parse --short HEAD 2>$null)).Trim()
-    return @{ Line = "  commit: $sha $subj ($($staged.Count) arquivo(s) do plano)$outTxt"; Sha = $sha }
+    $r = Invoke-ScopedCommit $Root $cf.Files ($subj + $(if ($body) { "`n`n$body" } else { '' }))
+    if (-not $r.Staged.Count) { return @{ Line = "  commit: nada a versionar para a $($T.Id) na área do plano$outTxt"; Sha = ''; Failed = $false } }
+    if ($r.Code -ne 0) { return @{ Line = "  commit: falhou ($(($r.Out -replace '\s+', ' ').Trim())) — o código da $($T.Id) segue no disco; o next tenta de novo$outTxt"; Sha = ''; Failed = $true; Files = $r.Staged } }
+    $ex = @($cf.Extra | Where-Object { $r.Staged -contains $_ }).Count
+    return @{ Line = "  commit: $($r.Sha) $subj ($($r.Staged.Count) arquivo(s)$(if ($ex) { ", $ex fora da lista que a Task mudou" }))$outTxt"; Sha = $r.Sha; Failed = $false }
+}
+# v3.79.0 (Contrato 1): o commit do fechamento que falhou fica em handoff/<ID>-uncommitted.json, e o next tenta de novo antes
+# de qualquer outra Task — o código de uma Task ✅ nunca fica só no disco (no garden, a T-142a e a T-142b fecharam sem commit e o
+# código delas acabou no checkpoint de Tasks que nem tinham começado).
+function Get-UncommittedPath([string]$S, [string]$Id) { return (Join-Path $S "handoff/$Id-uncommitted.json") }
+function Save-CloseCommit($T, [string]$S, [string]$Why) {
+    $c = Save-TaskCommit $T $S
+    $up = Get-UncommittedPath $S $T.Id
+    if ($c.Failed) {
+        New-Item -ItemType Directory -Force (Split-Path $up) | Out-Null
+        [System.IO.File]::WriteAllText($up, ([ordered]@{ task = $T.Id; at = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); why = $Why; line = $c.Line.Trim() } | ConvertTo-Json -Compress), $utf8)
+    } elseif (Test-Path -LiteralPath $up) { Remove-Item -LiteralPath $up -Force -ErrorAction SilentlyContinue }
+    Add-RunLog $S $n $T.Id $(if ($c.Failed) { 'commit do fechamento falhou → o next tenta de novo' } else { 'commit do fechamento' }) ($c.Line.Trim() -replace '^commit:\s*', '') $(if ($c.Sha) { $c.Sha } else { "sprints/$n/handoff/$($T.Id)-uncommitted.json" })
+    return $c
 }
 # v3.59.2 (R12; no garden, a consolidação do sprint 5 ficou "feita" com o SDD do Arquiteto sem commit há 5 dias, parte dele
 # dentro do commit da T-079, e os 4 pedidos ao PO nunca aplicados — o RF-MAN-02 segue dizendo "um canteiro por vez" com o
@@ -1175,6 +1181,36 @@ try {
         exit 0
     }
 
+    # v3.79.0 (Contrato 2, D3): a decisão do SM (ou de quem a escada levar) sobre a sobra na área da Task — grava o commit do dono
+    # e libera a Task. Dono = Task fechada → complemento; Task aberta que já começou → checkpoint; chore → commit de pendência sem
+    # dono. Nada se apaga nem se desfaz: o trabalho de outro vai para o histórico, com o nome de quem decidiu.
+    if ($Action -eq 'leftover') {
+        if (-not $T -or -not $Owner) { [Console]::Error.WriteLine('run leftover pede -Task <a Task parada pela sobra> e -Owner <T-ID da dona | chore> (e -By quem decidiu).'); exit 2 }
+        $lo = Get-LeftoverState $S $T.Id
+        if (-not $lo) { Out "run leftover: a $($T.Id) não tem sobra esperando decisão (handoff/$($T.Id)-sobra.json ausente) — nada a gravar."; exit 0 }
+        $fl = @(Get-GitPendingFiles $Root -BothSides | Where-Object { @($lo.Files) -contains $_ })
+        if (-not $fl.Count) { Remove-Item -LiteralPath $lo.Path -Force -ErrorAction SilentlyContinue; Out "run leftover: nenhum arquivo da sobra segue pendente — a $($T.Id) volta à fila."; exit 0 }
+        $line = ''
+        if ($Owner -match '^(?i)chore$') {
+            $r = Invoke-ScopedCommit $Root $fl "chore: pendência sem dono antes da $($T.Id)`n`nDecidido por $By (run.ps1 leftover): nenhuma Task do sprint é dona destas alterações."
+            if ($r.Code -ne 0) { [Console]::Error.WriteLine("run leftover: o commit falhou ($(($r.Out -replace '\s+', ' ').Trim())) — a sobra segue esperando."); exit 2 }
+            $line = "chore $(if ($r.Sha) { $r.Sha } else { '—' }) ($($r.Staged.Count) arquivo(s))"
+        } else {
+            $ot = @($tasks | Where-Object { $_.Id -eq $Owner }) | Select-Object -First 1
+            if (-not $ot) { [Console]::Error.WriteLine("run leftover: '$Owner' não é Task do sprint $n — use o T-ID da dona ou chore."); exit 2 }
+            if ($ot.Mark -eq $E.Done) { $line = Save-TaskComplement $Root $S $ot $fl "sobra na área da $($T.Id), dono decidido por $By" }
+            elseif (Test-TaskStarted $S $ot) { $line = Save-OwnerCheckpoint $Root $ot $fl "sobra na área da $($T.Id), dono decidido por $By" }
+            else { [Console]::Error.WriteLine("run leftover: a $($ot.Id) nunca começou ($($ot.Mark)) — Task que não começou não é dona de código (v3.79.0). Dono é uma Task fechada, uma aberta que já começou, ou chore."); exit 2 }
+            if ($line -match 'falhou') { [Console]::Error.WriteLine("run leftover: $line — a sobra segue esperando."); exit 2 }
+        }
+        Remove-Item -LiteralPath $lo.Path -Force -ErrorAction SilentlyContinue
+        Add-RunLog $S $n $T.Id "sobra na área → dono $Owner (decidido por $By); a Task volta à fila" $(if ($line) { $line } else { 'nada a gravar' }) 'run.ps1 leftover'
+        Out "run leftover: sobra na área da $($T.Id) → $Owner — $(if ($line) { $line } else { 'nada a gravar' })."
+        if ($T.Mark -eq $redMk) { Out "  a $($T.Id) segue em 🔴: quem a pôs lá a tira com mark.ps1 -Task $($T.Id) -To build -Reopen resume" }
+        Out '  próximo: run.ps1 next'
+        exit 0
+    }
+
     # v3.60.1: a decisão "provar por teste" aplicada inteira pelo script (Invoke-ProveByTest).
     if ($Action -eq 'prove') {
         if (-not $T) { [Console]::Error.WriteLine('run prove pede -Task.'); exit 2 }
@@ -1247,6 +1283,17 @@ try {
         # v3.64.2: a decisão do stakeholder que muda o plano espera o Arquiteto — o dev não começa sobre o plano de antes.
         $rpS = Get-ReplanState $T $S
         if ($rpS -and -not $rpS.Amended) { [Console]::Error.WriteLine("run start: $($T.Id) tem decisão do stakeholder para replanejar (.team-project/sprints/$n/handoff/$($T.Id)-replan.md) e o plano ainda não foi emendado depois dela — o dev não começa. Executor: devolva à sessão `"$($T.Id) ⏸ replanejar`"; o run.ps1 next dispara o Arquiteto."); exit 2 }
+        # v3.79.0 (Contrato 2, D3): sobra sem dono na área da Task espera a decisão — o dev não começa sobre código de outro.
+        $loS = Get-LeftoverState $S $T.Id
+        if ($loS) { [Console]::Error.WriteLine("run start: $($T.Id) tem sobra sem dono na área dela ($((@($loS.Files) | Select-Object -First 3) -join ', ')$(if (@($loS.Files).Count -gt 3) { '…' })) esperando decisão (.team-project/sprints/$n/handoff/$($T.Id)-sobra.json) — o dev não começa. Executor: devolva à sessão `"$($T.Id) ⏸ sobra na área → SM`"; o run.ps1 next a leva ao SM."); exit 2 }
+        # v3.79.0 (Contrato 3): a decisão que o dev segue não manda comando que a G14 nega (garden S9: "git checkout --" na D-18).
+        $dgS = @(Get-DecisionCommandGaps $Root $pf (Read-Text $pf)); $fgS = @((Get-PlanCommandGaps $Root (Read-Text $pf)).Forbidden)
+        if ($dgS.Count -or $fgS.Count) {
+            $fbTxt = (@($dgS) + @($fgS)) -join '; '
+            Add-RunLog $S $n $T.Id 'start recusado: o plano ou a decisão manda comando que o run nunca libera → Arquiteto' $fbTxt "sprints/$n/$($T.Plan)"
+            [Console]::Error.WriteLine("run start: o plano da $($T.Id) (ou uma decisão que vale para ela) manda comando que o run nunca libera — $fbTxt. O dev não começa: a G14 o negaria no meio da construção. Arquiteto em instância curta (/arc question) com o prompt `"Reescreva sem o comando: $fbTxt. O trabalho alheio nunca se descarta — o commit da Task leva só a área dela (run.ps1) e a sobra vai ao SM. Rode plan.ps1 -Plan <plano> até comandos ok. Volte em até 5 linhas.`"; depois run.ps1 start -Task $($T.Id) de novo.")
+            exit 2
+        }
         # v3.54.1 (carta do sprint 5 do garden, item 2): plano acima do teto não vai ao dev. Na T-063 a decisão do 🔺 GAP levou o
         # plano a 30,1 KB e o dev seguiu com o plan.ps1 reprovado — a divisão (regra 22) só olhava Task antes da construção.
         # Com construção começada (relatório em delivery/), a Task não se divide: o código dela está no meio; o Arquiteto troca
@@ -1303,6 +1350,39 @@ try {
             [Console]::Error.WriteLine("run start: a $($T.Id) ainda tem $($busyW.Text) rodando — quem o rodou ainda não o recolheu. Não dispare outro dev (seriam dois na mesma Task e no mesmo alvo): encerre o turno; rode run.ps1 next quando ele terminar.")
             exit 2
         }
+        # v3.79.0 (Contrato 2): a Task entra na construção (primeiro start, ou a volta depois de sair pelo checkpoint) — o código
+        # dela já está em commit, e o que estiver pendente é de outro dono. Quem começou e o tem na área → checkpoint dela; Task
+        # fechada que o tem na área → complemento dela; nenhum dono ou dois → sobra: fora da área, aviso; na área, a Task espera
+        # a decisão (SM, depois degrau 1 e stakeholder — o next a leva). Só Task que já começou é dona (no garden a T-187, a
+        # T-204 e a T-207 em 🟦 receberam o código de outras). Volta sem sair (evidência, ESPERANDO): o pendente é dela.
+        if (Test-TaskEntering $S $T.Id) {
+            $own = Resolve-PendingOwners $Root $S $T $tasks $E.Done
+            foreach ($k in @($own.Open.Keys)) {
+                $ow = $own.Open[$k]
+                $ck = Save-OwnerCheckpoint $Root $ow.Task $ow.Files "arquivos pendentes dela no início da $($T.Id)"
+                if ($ck) { Out "run start: $ck"; Add-RunLog $S $n $k $ck "início da $($T.Id) (v3.79.0: só Task que já começou é dona)" 'git' }
+                Set-ForeignLeft $S $k
+            }
+            foreach ($k in @($own.Closed.Keys)) {
+                $ow = $own.Closed[$k]
+                $cpl = Save-TaskComplement $Root $S $ow.Task $ow.Files "pendente dela no início da $($T.Id) (a Task já fechou)"
+                if ($cpl) { Out "run start: $cpl"; Add-RunLog $S $n $k $cpl "início da $($T.Id) (v3.79.0)" 'git' }
+            }
+            $outA = @(@($own.Orphans) + @($own.Ambiguous.Keys) | Where-Object { $own.InArea -notcontains $_ })
+            if ($outA.Count) {
+                $orTxt = "$(($outA | Select-Object -First 5) -join ', ')$(if ($outA.Count -gt 5) { " e mais $($outA.Count - 5)" })"
+                Out "run start: sobra sem dono fora da área da $($T.Id): $orTxt — o dev não a toca e ela fica fora do commit da Task. Quem decide (SM): run.ps1 leftover -Owner chore, ou guards.json → treeIgnore"
+                Add-RunLog $S $n $T.Id "sobra sem dono fora da área no início da Task: $orTxt" 'aviso ao SM (v3.79.0): run.ps1 leftover -Owner chore ou treeIgnore' 'git status'
+            }
+            if (@($own.InArea).Count) {
+                $amb = [ordered]@{}; foreach ($f in @($own.InArea)) { if ($own.Ambiguous.Contains($f)) { $amb[$f] = @($own.Ambiguous[$f]) } }
+                Save-LeftoverState $S $T.Id @($own.InArea) $amb 0
+                $liTxt = "$((@($own.InArea) | Select-Object -First 5) -join ', ')$(if (@($own.InArea).Count -gt 5) { " e mais $(@($own.InArea).Count - 5)" })"
+                Add-RunLog $S $n $T.Id "sobra sem dono NA ÁREA da Task → o dev não começa; o next leva ao SM (v3.79.0, D3)" $liTxt "sprints/$n/handoff/$($T.Id)-sobra.json"
+                [Console]::Error.WriteLine("run start: há alteração sem dono na área da $($T.Id) ($liTxt)$(if ($amb.Count) { " — com mais de um dono possível: $((@($amb.Keys) | ForEach-Object { "$_ → $(@($amb[$_]) -join '/')" }) -join '; ')" }). O dev não começa: o commit dela levaria o trabalho de outro, e descartá-lo apagaria trabalho. Executor: devolva à sessão `"$($T.Id) ⏸ sobra na área → SM`"; o run.ps1 next a leva ao SM.")
+                exit 2
+            }
+        }
         $planRel = ".team-project/sprints/$n/$($T.Plan)"
         # v3.52.2 (note.md item 9): sem "-Mark ''" — o 5.1 descarta argumento vazio em -File e o dispatch.ps1 caía com a Task
         # já em 🟨 (retomada depois de GAP).
@@ -1342,24 +1422,6 @@ try {
             }
         }
         Set-AskRoute $Root '' -Because 'o dev começou de novo (run.ps1 start)'   # v3.58.3 (G24): dev em voo — a rota ao stakeholder que havia já foi decidida ou superada
-        # v3.64.0 (item 6 B): antes do retrato dos alheios, o pendente que é do escopo de OUTRA Task aberta vai num checkpoint dela
-        # (no piloto, os arquivos da T-090 parada travaram a T-093). O que não tem dono nenhum fica como aviso e no run-log, uma
-        # vez por Task: commit como chore, apagar, ou guards.json → treeIgnore.
-        $ownScope = @(); $pfS = Get-PlanFull $T $S; if ($pfS) { $ownScope = @(Get-PlanScope (Read-Text $pfS)) }
-        $pendS = @(Get-GitPendingFiles $Root | Where-Object { $ownScope -notcontains $_ })
-        if ($pendS.Count -and -not (Test-Path -LiteralPath (Join-Path $S "delivery/$($T.Id).md"))) {
-            foreach ($ot in @($tasks | Where-Object { $_.Id -ne $T.Id -and $_.Mark -ne $E.Done })) {
-                $pfO = Get-PlanFull $ot $S; if (-not $pfO) { continue }
-                $scO = @(Get-PlanScope (Read-Text $pfO))
-                if (@($pendS | Where-Object { $scO -contains $_ }).Count) { $ckO = Save-TaskCheckpoint $Root $S $ot "arquivos pendentes dela no início da $($T.Id)"; if ($ckO) { Out "run start: $ckO"; Add-RunLog $S $n $ot.Id $ckO "início da $($T.Id) (v3.64.0)" 'git' } }
-            }
-            $orphan = @(Get-GitPendingFiles $Root | Where-Object { $ownScope -notcontains $_ -and $_ -notmatch '^docs/' })
-            if ($orphan.Count) {
-                $orTxt = "$(($orphan | Select-Object -First 5) -join ', ')$(if ($orphan.Count -gt 5) { " e mais $($orphan.Count - 5)" })"
-                Out "run start: sobra sem dono no disco: $orTxt — não é de nenhuma Task aberta. O dev não a toca; quem decide (SM): commit como chore, apagar, ou declarar em guards.json → treeIgnore (fica fora da impressão da árvore)"
-                Add-RunLog $S $n $T.Id "sobra sem dono no início da Task: $orTxt" 'aviso ao SM (v3.64.0): commit como chore, apagar ou treeIgnore' 'git status'
-            }
-        }
         $foreignNow = Save-ForeignSnapshot $Root $S $T.Id   # v3.60.1: o que já estava alterado antes da Task não é dela (close R7-margem)
         $card = Write-Handoff $T $S $n
         Write-ScenarioDivergence $T $S $n
@@ -1428,13 +1490,26 @@ try {
             }
             Remove-Item -LiteralPath $rdM -Force -ErrorAction SilentlyContinue
         }
+        # v3.79.0 (Contrato 4, D4): o relatório do dev decide. "-Result ok" com 🔺 GAP aberto na seção mais recente do relatório
+        # vale gap — no garden (S9, T-147) o executor rodou "done -Result ok" sem ler o retorno do dev e o operator mediu 32 min
+        # de suíte numa árvore que o dev nem tocou.
+        $dvText = ''; $dvSec = Get-LatestDeliverySection $S $T.Id
+        if ($Result -eq 'ok') {
+            $og = Get-OpenGap $S $T.Id
+            if ($og) {
+                $Result = 'gap'
+                Add-RunLog $S $n $T.Id 'done -Result ok com 🔺 GAP aberto no relatório do dev → vale gap (o relatório decide)' ($og.Line -replace '^[#>*\-\s]+', '') "sprints/$n/delivery/$($T.Id).md"
+                Out "run: $($T.Id) — o executor pediu fechar, mas a seção mais recente do relatório do dev tem 🔺 GAP aberto: vale o relatório (v3.79.0) — segue como GAP, sem medir nem fechar."
+                Out "  $($og.Line)"
+            }
+        }
         # v3.53.3 (sprint 5 do garden): GAP da prova no alvo vai primeiro ao operator (haiku), que olha as capturas da falha.
         # Os 3 GAPs de alvo da T-041 foram ao Arquiteto (Opus, US$ 2,26) e o diagnóstico saiu errado ("APK sem os ids"): a
         # captura mostrava a tela inicial do Android. O done lê o veredito do operator: AMBIENTE → reparo · APP → dev · PLANO → Arquiteto.
         $diagRel = ".team-project/operator/$n/$($T.Id)-alvo/diagnostico.md"; $diagP = Join-Path $Root $diagRel; $diagV = ''
         if ($Result -eq 'gap') {
             $tgc = Get-TargetsConfig $Root; $dv0 = Join-Path $S "delivery/$($T.Id).md"
-            $g0 = @(if (Test-Path -LiteralPath $dv0) { [regex]::Matches((Read-Text $dv0), '(?m)^.*🔺.*$') | ForEach-Object { $_.Value.Trim() } | Select-Object -Last 1 })
+            $g0 = @(if ($dvSec) { [regex]::Matches($dvSec, '(?m)^.*🔺.*$') | ForEach-Object { $_.Value.Trim() } | Select-Object -Last 1 } elseif (Test-Path -LiteralPath $dv0) { [regex]::Matches((Read-Text $dv0), '(?m)^.*🔺.*$') | ForEach-Object { $_.Value.Trim() } | Select-Object -Last 1 })   # v3.79.0: a seção mais recente
             $isTgt = [bool]($tgc -and $g0.Count -and $g0[0] -match '(?i)alvo|aceite|accept|emulador|tag n[ãa]o encontrada|tag ausente')
             if ($isTgt) {
                 $fresh = (Test-Path -LiteralPath $diagP) -and (Test-Path -LiteralPath $dv0) -and (Get-Item -LiteralPath $diagP).LastWriteTime -ge (Get-Item -LiteralPath $dv0).LastWriteTime
@@ -1475,7 +1550,10 @@ try {
         }
         if ($Result -eq 'gap') {
             $dvp = Join-Path $S "delivery/$($T.Id).md"
-            $gl = @(if (Test-Path -LiteralPath $dvp) { [regex]::Matches((Read-Text $dvp), '(?m)^.*🔺.*$') | ForEach-Object { $_.Value.Trim() } | Select-Object -Last 1 })
+            # v3.79.0 (Contrato 4): o GAP e a causa se leem na seção mais recente do relatório — a de uma rodada antiga não decide.
+            $dvText = if ($dvSec) { $dvSec } elseif (Test-Path -LiteralPath $dvp) { Read-Text $dvp } else { '' }
+            $og2 = Get-OpenGap $S $T.Id
+            $gl = @(if ($og2) { $og2.Line } elseif ($dvText) { [regex]::Matches($dvText, '(?m)^.*🔺.*$') | ForEach-Object { $_.Value.Trim() } | Select-Object -Last 1 })
             # v3.57.0 (plugin-report do sprint 5 do garden, item 9): a natureza que o dev marcou no GAP (**Natureza:** — gap.md)
             # decide quem responde. produto = decisão do stakeholder (o ciclo do Arquiteto não a resolve: A3 do garden);
             # aparência = parecer curto do Arquiteto; desenho = ciclo completo.
@@ -1487,7 +1565,7 @@ try {
             # texto do GAP com -Nature — sem dev novo só por uma linha. O run-log grava "🔺 GAP [<natureza>]" para a contagem.
             # v3.63.0: a linha é **Cause:** (code · design · scenario · screen · requirement · environment · appearance · process); **Natureza:** e os nomes antigos seguem aceitos (sinônimos).
             $natRe = '(code|design|scenario|screen|requirement|environment|appearance|process|apar[êe]ncia|desenho|produto|processo|ambiente)'
-            $natM = $null; if (Test-Path -LiteralPath $dvp) { $natM = @([regex]::Matches((Read-Text $dvp), "(?im)^\*\*(?:Cause|Natureza):\*\*\s*$natRe\b") | Select-Object -Last 1) | Select-Object -First 1 }
+            $natM = $null; if ($dvText) { $natM = @([regex]::Matches($dvText, "(?im)^\*\*(?:Cause|Natureza):\*\*\s*$natRe\b") | Select-Object -Last 1) | Select-Object -First 1 }
             $natRaw = if ($natM) { $natM.Groups[1].Value } elseif ($gl.Count -and $gl[0] -match "(?i)\b$natRe\b") { $Matches[1] } elseif ($Cause) { $Cause } elseif ($Nature) { $Nature } else { '' }
             $natSrc = if ($natM) { 'dev' } elseif ($natRaw -and -not $Nature -and -not $Cause) { 'linha do 🔺' } elseif ($natRaw) { 'executor (-Cause)' } else { '' }
             $nat = ConvertTo-Cause $natRaw; if ($nat -eq 'code') { $nat = 'design' }   # o GAP do dev nunca é 'code' (o código é dele): vale como desenho
@@ -1950,6 +2028,9 @@ try {
         if ($T.Mark -ne $E.QA) { $mo = Set-Mark $T.Id 'qa' 'sessão (run.ps1 done)' $(if ($T.Mark -eq $redMk) { 'resume' } else { '' }); if ($mo) { Out "  $mo" } }   # a evidência passou: fecha
         $cr = Invoke-Child 'close.ps1' @('-Task', $T.Id, '-Apply', '-Root', $Root); $c = $cr.Out
         $code = $cr.Code
+        # v3.79.0 (Contrato 1): o ✅ gravado pelo -Apply leva o commit logo em seguida, antes de olhar o -Post — no garden a T-142a
+        # e a T-142b fecharam pelo ramo do R24 sem commit, e o código delas foi parar no checkpoint de Tasks que nem tinham começado.
+        $cm = if ($c -match '(?m)^\*\*-Apply:\*\*') { Save-CloseCommit $T $S 'fechamento' } else { $null }
         if ($code -eq 0) {
             Remove-Item -LiteralPath (Join-Path $S "handoff/$($T.Id)-evidencia.md"), (Join-Path $S "handoff/$($T.Id)-evidencia.json") -Force -ErrorAction SilentlyContinue   # v3.57.2 (item 22); v3.64.0: e a assinatura da repetição (o .json é de antes da v3.73.0)
             Clear-BlockLedger $S $T.Id   # v3.73.0: a Task fechou — o registro do bloqueio não vale mais
@@ -1959,7 +2040,7 @@ try {
             $sesR = Invoke-Child 'consumption.ps1' @('-Root', $Root, '-File', ".team-project/sprints/$n/consumption.md", '-Session')
             if ($sesR.Code -ne 0) { Out "  aviso: a medida da sessão principal não gravou (consumption.ps1 -Session saiu com $($sesR.Code)); rode-o no close" }
             Out "run: $($T.Id) fechada pela evidência do dev (close.ps1 -Apply)."; Out (($c -split "`r?`n" | Where-Object { $_ -match '^\s*-\s|\*\*|Status' } | Select-Object -Last 6) -join "`n")
-            $cm = Save-TaskCommit $T $S; Out $cm.Line
+            if ($cm) { Out $cm.Line }
             Clear-GapRoute $Root $T.Id   # v3.66.0: a Task fechou — a sequência do GAP dela não vale mais (G7)
             Set-SafePoint $T $n
             # v3.59.0: o próprio done apaga o .active-task e o .active-executor (passo 8 do roteiro) — dependia do executor rodar o
@@ -1973,6 +2054,7 @@ try {
         }
         Out "run: $($T.Id) — o -Apply gravou o fechamento, mas o -Post não confirmou (R24); não feche de novo (baixaria a estimativa duas vezes):"
         Out "  $((($c -split "`r?`n") | Where-Object { $_ -match '\*\*-Apply:\*\*' } | Select-Object -First 1))"
+        if ($cm) { Out $cm.Line }
         Out "  corrija o Registro/Série do kanban.md à mão ($(Get-RunbookRef 'Marcador')) e confira com close.ps1 -Task $($T.Id) -Post"
         exit 0
     }
@@ -2176,6 +2258,50 @@ try {
     # v3.68.2 (F6; garden S8, pendência 234): a pendência que uma rota do run gravou na §7 vence quando as Tasks dela saem de 🔴.
     $stale = @(Resolve-StalePendings $Root @($tasks | Where-Object { $_.Mark -eq $redMk } | ForEach-Object { [string]$_.Id }))
     if ($stale.Count) { Out "  §7: pendência(s) $($stale -join ', ') vencida(s) — as Tasks delas saíram de 🔴 (v3.68.2)" }
+    # v3.79.0 (Contrato 1): o commit do fechamento que falhou tenta de novo antes de qualquer outra Task — o código de uma Task ✅
+    # não fica só no disco. Falhou de novo: o git está com problema que não é de Task nenhuma (índice travado, gancho) → SM.
+    foreach ($ut in @($tasks | Where-Object { Test-Path -LiteralPath (Get-UncommittedPath $S $_.Id) })) {
+        $cu = Save-CloseCommit $ut $S 'nova tentativa (run.ps1 next)'
+        Out "  $($ut.Id): $($cu.Line.Trim())"
+        if ($cu.Failed) {
+            Out "PRÓXIMA AÇÃO: o commit da $($ut.Id), já ✅, falhou de novo — Scrum Master (instância nova) vê o que impede o git de gravar; nenhuma Task antes (o código dela está só no disco)"
+            Out "  $(Get-AgentLine 'scrum-master')"
+            Out "  prompt: `"/sm — o commit do fechamento da $($ut.Id) falhou duas vezes: $(($cu.Line.Trim() -replace '"', "'"))). Descubra o que impede o git (índice travado, gancho que recusa, conflito) e resolva sem descartar nada e sem git add de tudo — o run.ps1 next refaz o commit só com a área da Task. Fora do seu alcance (permissão, decisão do stakeholder): diga o que falta e a quem, em até 5 linhas.`""
+            Out '  depois: run.ps1 next'
+            exit 0
+        }
+    }
+    # v3.79.0 (Contrato 2, D3): a sobra sem dono na área de uma Task (handoff/<ID>-sobra.json, gravado pelo start) sobe a escada:
+    # 1º o SM (decide o dono — Task fechada, Task aberta que já começou, ou chore — e grava pelo run.ps1 leftover); se o SM já a
+    # recebeu e ela segue, 🔴 com causa outside (degrau 1: PO + Arquiteto; sem solução, o stakeholder pela escada de sempre).
+    # Nunca se descarta trabalho: o SM não apaga nem desfaz o que é de outro.
+    foreach ($lt in @($tasks | Where-Object { $_.Mark -ne $E.Done })) {
+        $lo = Get-LeftoverState $S $lt.Id
+        if (-not $lo) { continue }
+        $still = @(Get-GitPendingFiles $Root -BothSides | Where-Object { @($lo.Files) -contains $_ })
+        if (-not $still.Count) {
+            Remove-Item -LiteralPath $lo.Path -Force -ErrorAction SilentlyContinue
+            Add-RunLog $S $n $lt.Id 'sobra na área resolvida → a Task volta à fila' "nenhum dos $(@($lo.Files).Count) arquivo(s) segue pendente" 'git status'
+            continue
+        }
+        if ($lt.Mark -eq $redMk) { continue }   # já no degrau 1: o portão a leva ao dono
+        $liTxt = "$(($still | Select-Object -First 5) -join ', ')$(if ($still.Count -gt 5) { " e mais $($still.Count - 5)" })"
+        if ($lo.Sent -lt 1) {
+            Save-LeftoverState $S $lt.Id $lo.Files $lo.Ambiguous ($lo.Sent + 1) $lo.At
+            $ambTxt = ''; if ($lo.Ambiguous) { $ambTxt = @($lo.Ambiguous.PSObject.Properties | ForEach-Object { "$($_.Name) → $(@($_.Value) -join '/')" }) -join '; ' }
+            Add-RunLog $S $n $lt.Id 'sobra sem dono na área → SM decide o dono (degrau 0 da escada, v3.79.0)' $liTxt "sprints/$n/handoff/$($lt.Id)-sobra.json"
+            Out "PRÓXIMA AÇÃO: há alteração sem dono na área da $($lt.Id) — Scrum Master (instância nova) decide de quem é; a $($lt.Id) não constrói antes (o commit dela levaria o trabalho de outro)"
+            Say "$(Get-RunLabel $lt.Id): achei alterações no código que não são desta parte; o time vê de quem são antes de seguir."
+            Out "  $(Get-AgentLine 'scrum-master')"
+            Out "  prompt: `"/sm — alteração sem dono na área da $($lt.Id): $liTxt$(if ($ambTxt) { " (mais de um dono possível: $ambTxt)" }). Descubra de quem é pelo git log, pelo run-log.md e pelos relatórios em delivery/, e grave UMA decisão: $plugin/run.ps1 leftover -Task $($lt.Id) -Owner <T-ID da Task dona | chore> -By sm — Task fechada recebe um complemento, aberta um checkpoint, chore um commit de pendência sem dono. É saída de ferramenta que não se versiona: declare em guards.json → treeIgnore. Não apague, não desfaça e não edite o código. Sem dono claro: $plugin/mark.ps1 -Task $($lt.Id) -To blocked -Reason '<o que falta decidir, em linguagem simples>' -Cause outside. Volte em até 5 linhas.`""
+            Out '  depois: run.ps1 next'
+            exit 0
+        }
+        $mk = Invoke-Child 'mark.ps1' @('-Task', $lt.Id, '-To', 'blocked', '-Reason', "alteração sem dono na área da Task ($liTxt): o SM não achou o dono", '-Cause', 'outside', '-By', 'sessão (run.ps1 next — sobra na área)', '-Root', $Root)
+        Add-RunLog $S $n $lt.Id 'sobra na área seguiu depois do SM → 🔴 causa outside (degrau 1; sem solução, o stakeholder)' $liTxt "sprints/$n/handoff/$($lt.Id)-sobra.json"
+        Out "  $($lt.Id): a sobra na área seguiu depois do SM → 🔴 (degrau 1: PO + Arquiteto; o portão a leva a eles)$(if ($mk.Code -ne 0) { " — o mark.ps1 recusou: $(($mk.Out -replace '\s+', ' ').Trim())" })"
+        $tasks = @(Get-SprintTasks $S)
+    }
     # v3.64.2: a decisão do stakeholder que muda o plano (mark.ps1 -Reopen replan) — o Arquiteto emenda antes de qualquer dev;
     # emendado e com o plan.ps1 verde, a Task vai a 🟨 e a fila segue (o executor retoma pelo cartão).
     foreach ($rt in @($tasks | Where-Object { $_.Mark -ne $E.Done -and $_.Mark -ne $redMk })) {

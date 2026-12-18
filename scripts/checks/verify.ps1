@@ -1190,7 +1190,8 @@ try {
                 # v3.73.0: só as linhas da Task (git blame) — o alheio que segue igual desde o início dela não é dela.
                 $sQ = if ($planFile) { Split-Path (Split-Path $planFile) } else { '' }
                 $alienQ = if ($sQ -and (Test-Path -LiteralPath (Join-Path $sQ 'handoff'))) { @(Get-ForeignUnchanged $Root $sQ $Task) } else { @() }
-                $qm = Invoke-QmTaskMeasure $Root $dir $scopeQ $tree $script:timeoutMinutes $verify.env $Task $alienQ
+                $sinceQ = if ($sQ) { Get-TaskFirstStart $sQ $Task } else { $null }   # v3.79.0: commit com o id dela feito antes de ela começar não é dela
+                $qm = Invoke-QmTaskMeasure $Root $dir $scopeQ $tree $script:timeoutMinutes $verify.env $Task $alienQ $sinceQ
             }
             if (-not $qm.applies) { $qmLines += "qualidade: n-a — $($qm.why)" }
             else {

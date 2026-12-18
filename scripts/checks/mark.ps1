@@ -318,6 +318,7 @@ try {
     if ($target -eq $red -and $from -ne $red) {
         try {
             $tk = @(Get-SprintTasks $S | Where-Object { $_.Id -eq $Task })[0]
+            if ($tk -and ($from -eq $E.Build -or $from -eq $E.QA)) { $tk.Mark = $from }   # v3.79.0: o quadro já diz 🔴; a Task começou se vinha de 🟨/🟪
             if ($tk) { $ck = Save-TaskCheckpoint $Root $S $tk "parada em 🔴$(if ($Reason) { ": $Reason" })"; if ($ck) { [Console]::Out.WriteLine("mark: $ck") } }
         } catch { [Console]::Out.WriteLine("mark: checkpoint não gravado ($($_.Exception.Message)) — o código segue no disco") }
     }

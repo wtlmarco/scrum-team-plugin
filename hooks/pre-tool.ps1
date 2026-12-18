@@ -501,7 +501,7 @@ function Get-ActiveScope {
     # v3.48: .active-task ilegível derrubava o hook (exceção → falha aberta) e o dev escrevia sem G6/G8/G9.
     try { $a = Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $a = $null }
     if ($null -eq $a -or -not $a.id) { return @{ Invalid = $true; Id = ''; Plano = ''; Files = @() } }
-    $scope = @{ Id = [string]$a.id; Plano = [string]$a.plano; Files = @() }
+    $scope = @{ Id = [string]$a.id; Plano = [string]$a.plano; Files = @(); Moves = @() }
     $plan = Join-Path $script:projectDir $scope.Plano
     if (-not $scope.Plano -or -not (Test-Path -LiteralPath $plan)) { return $scope }
     $text = [System.IO.File]::ReadAllText($plan, (New-Object System.Text.UTF8Encoding($false)))
@@ -513,6 +513,11 @@ function Get-ActiveScope {
     } else {
         $m = [regex]::Match($text, '(?s)\*\*Arquivos tocados:\*\*(.*?)(?:\r?\n[ \t]*\r?\n|\r?\n#|\z)')
         if ($m.Success) { $chunks = @($m.Groups[1].Value) }
+        # v3.79.0 (D2): "**Movimento:** `<origem>/` → `<destino>/`" — a pasta que a Task move por ferramenta; os dois lados são
+        # área dela, como prefixo (a mesma leitura do Get-PlanMoves do lib.ps1).
+        foreach ($ml in [regex]::Matches($text, '(?m)^\*\*Movimento:\*\*(.*)$')) {
+            foreach ($mp in [regex]::Matches($ml.Groups[1].Value, '`([^`]+)`')) { $x = ((Normalize-PathText $mp.Groups[1].Value.Trim()) -replace '^\./', '').TrimEnd('/'); if ($x) { $scope.Moves += "$x/" } }
+        }
     }
     foreach ($c in $chunks) {
         foreach ($t in [regex]::Matches($c, '`([^`]+)`')) { $scope.Files += ((Normalize-PathText $t.Groups[1].Value.Trim()) -replace '^\./', '') }
@@ -553,6 +558,7 @@ function Test-G9([string]$Rel, [string]$Shown) {
         Deny 'G9' $Shown "o plano de $($scope.Id) ($($scope.Plano)) não tem lista de arquivos legível (caminhos entre crases em **Arquivos tocados:** ou em - produção:/- teste:). $gap (R8)."
     }
     if ($scope.Files -contains $Rel) { return }
+    foreach ($mv in @($scope.Moves)) { if ($Rel.StartsWith($mv, [System.StringComparison]::OrdinalIgnoreCase)) { return } }   # v3.79.0 (D2): a pasta do **Movimento:**
     # v3.54.1: margem "stub" — teste que já existe e monta um arquivo do plano (o stub da dependência nova). O close exige a
     # linha "- A<k> · stub · `<teste>` · <o que mudou>" em ### Ajustes na margem; sem ela, R7-margem não fecha.
     if (Test-MountingSpec $script:projectDir $Rel $scope.Files) { return }
