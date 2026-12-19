@@ -675,7 +675,14 @@ function Get-QmRows($M, $Base, [string[]]$Files, $Enf, $Have, $Own = $null, $Pri
     $bad = @($an.Cycles | Where-Object { $bc -notcontains $_ } | Where-Object { $c = $_; (-not $scoped) -or @(($c -split ' ↔ ') | Where-Object { $selMods.ContainsKey($_) }).Count })
     $nx = @($bad | Where-Object { $exc.ContainsKey("Q27|$(ConvertTo-QmCycleKey $_)") }).Count
     $bad = @($bad | Where-Object { -not $exc.ContainsKey("Q27|$(ConvertTo-QmCycleKey $_)") })
-    & $emit 'Q27' 'ciclos entre módulos = 0 (§4.4)' ($hasMap -and $hasEdges) $(if (-not $hasMap) { $sddWhy } else { $edgeWhy }) 'V6' @($bad | ForEach-Object { "ciclo $_" }) ($(if ($an.Cycles.Count) { "$($an.Cycles.Count) ciclo(s) já na régua, nenhum novo" } else { 'nenhum ciclo' }) + (& $byExc $nx))
+    # v3.80.0 (D3; garden S9, D-24): o ciclo cujos módulos estão todos num ciclo já excetuado é o mesmo débito, encolhido — a
+    # T-150 tirou a Composição do ciclo do DT-005 e o que sobrou reprovou como novo a T-183, a T-199 e a T-202. Passa e é dito.
+    $excCyc = @($exc.Keys | Where-Object { $_ -like 'Q27|*' } | ForEach-Object { , @(($_.Substring(4)) -split ' ↔ ' | ForEach-Object { $_.Trim() }) })
+    $isSub = { param($c) $nodes = @(($c -split ' ↔ ') | ForEach-Object { $_.Trim() }); @($excCyc | Where-Object { $sup = $_; -not @($nodes | Where-Object { $sup -notcontains $_ }).Count }).Count -gt 0 }
+    $sub = @($bad | Where-Object { & $isSub $_ })
+    $bad = @($bad | Where-Object { -not (& $isSub $_) })
+    $subTxt = if ($sub.Count) { " · $($sub.Count) sub-ciclo(s) de ciclo excetuado, sob o mesmo DT (v3.80.0): $(($sub | ForEach-Object { "ciclo $_" }) -join '; ')" } else { '' }
+    & $emit 'Q27' 'ciclos entre módulos = 0 (§4.4)' ($hasMap -and $hasEdges) $(if (-not $hasMap) { $sddWhy } else { $edgeWhy }) 'V6' @($bad | ForEach-Object { "ciclo $_" }) ($(if ($an.Cycles.Count) { "$($an.Cycles.Count) ciclo(s) já na régua, nenhum novo" } else { 'nenhum ciclo' }) + (& $byExc $nx) + $subTxt)
 
     # Q28 — bloco duplicado no diff (sem -Files: o que não está na régua)
     $bp = @(QmArr (Get-QmProp $bProj 'clonePairs'))

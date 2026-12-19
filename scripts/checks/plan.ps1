@@ -19,6 +19,8 @@
 # v3.69.1 (régua de qualidade): 38 (arquivo da lista acima do limite de linhas pede split:, split-by: ou debt: na §2a; new: de
 # código fora da pasta do módulo do 03 reprova), a §2a com '· responsabilidade:' em cada new: de código e o porquê de não servir
 # a peça de nome parecido (inventário), e as regras 8 e 10 conferidas (**Anel:** e **Standard aplicável:** em todo passo).
+# v3.80.0: 42 (a Task que a §3 cita como origem de um pré-requisito está em **Depende de:**) e 43 (a linha '- exceção:'
+# com DT do Product Backlog, D-<k> e a chave da regra; o run.ps1 start a grava).
 # As mensagens dizem o que corrigir: o Arquiteto não precisa abrir este script (note.md item 7).
 # Saída: tabela regra · resultado · linha decisiva. Exit 1 se alguma falhou · 2 = erro de uso.
 
@@ -243,6 +245,22 @@ try {
         if ($mvBad.Count) { Add-Result 'movimento' 'falhou' ("linha **Movimento:** fora do formato: " + ($mvBad -join ' · ') + " — uma linha por movimento, '**Movimento:** ``<pasta de origem>/`` → ``<pasta de destino>/``', pastas do produto sem curinga (regra 15)") }
         else { Add-Result 'movimento' 'ok' (($mvOk -join '; ') + ' — as duas pastas são área da Task (G9, commit, R4)') }
     }
+
+    # ---------- 42 · a dependência da §3 está na fila (v3.80.0, ajuste 1; D1) ----------
+    # O pré-requisito que outra Task cria ("ausente hoje — nasce na T-155") entra em **Depende de:** do quadro: é a coluna que
+    # o run.ps1 next respeita. No garden (S9, T-162) só o plano dizia, e o dev começou antes da T-155 e parou no passo 0.
+    $pq = @(Get-PlanPrereqGaps $Root $path $text)
+    if (-not (Get-PlanPrereqTasks $text).Count) { Add-Result 'dependência' 'n-a' 'a §3 não cita Task como origem de pré-requisito' }
+    elseif ($pq.Count) { Add-Result 'dependência' 'falhou' ("a §3 diz que o pré-requisito vem de $(($pq | ForEach-Object { $_.Id }) -join ', '), aberta(s) no quadro e fora de **Depende de:** da Task (nem pela cadeia) — a sessão acerta o quadro (coluna Depende de: $(@($pq | ForEach-Object { $_.Missing }) -join ', ')); a Task que não espera escreve 'não: <o contorno>' em Atende ao plano? (regra 42)") }
+    else { Add-Result 'dependência' 'ok' "as Tasks que a §3 cita estão fechadas ou em **Depende de:** (direta ou pela cadeia)" }
+
+    # ---------- 43 · as exceções da régua que o plano prevê (v3.80.0, ajuste 2; D2) ----------
+    # A aresta ou o ciclo antigo que a Task leva de um arquivo a outro, já coberto por um DT do PO, se declara no plano e o
+    # run.ps1 start a grava antes do dev. No garden (S9) a decisão mandava "a sessão ou o SM rodar o -Debt" e ninguém rodava.
+    $rx = Get-PlanRulerExceptions $Root $path $text
+    if (-not @($rx.Items).Count -and -not @($rx.Issues).Count) { Add-Result 'exceções' 'n-a' "sem '- exceção:' (o plano não prevê exceção da régua)" }
+    elseif (@($rx.Issues).Count) { Add-Result 'exceções' 'falhou' ((@($rx.Issues) -join '; ') + ' (regra 43)') }
+    else { Add-Result 'exceções' 'ok' "$(@($rx.Items).Count) exceção(ões) prevista(s) — $((@($rx.Items) | ForEach-Object { "$($_.Dt) $($_.Rule) ($($_.Decision))" }) -join ', '); o run.ps1 start as grava antes do dev" }
 
     # ---------- 36 · reuse and patterns (v3.66.0, item K; standards/implementation-principles.md §4.6 e §4.7) ----------
     # O plano pleno diz, antes da construção, o que reaproveita, o que estende, o que é novo (e por quê) e qual padrão usa (e

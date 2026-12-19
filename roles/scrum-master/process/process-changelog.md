@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.77`](process-changelog-archive.md) | A mesma mudança em vários arquivos é uma Task só: a série conta uma receita no teto de 6, com critério que um comando confere (Arquiteto + Dev) — 14/12/2026 · *com addendum v3.77.1* |
 | [`v3.76`](process-changelog-archive.md) | Os planos que leem o mesmo código saem de um Arquiteto só: o grupo cresce até o contexto que ele ocupa, e a falta de ficha deixa de mandar a História inteira (SM + Arquiteto) — 14/12/2026 |
 | [`v3.75`](process-changelog-archive.md) | A Task dividida herda o plano: o run grava o plano filho pelos passos da Base e o Arquiteto só o ajusta (SM + Arquiteto) — 13/12/2026 |
 | [`v3.74`](process-changelog-archive.md) |  — A régua decidida no plano: a função que já existia não vira nova, o arquivo perto do limite tem saída prevista e o plano leve também responde à régua (Arquiteto + Dev) — 13/12/2026 |
@@ -118,6 +119,34 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 ---
 
+## v3.80 — A fila sem parada evitável: a dependência que o plano diz vai ao quadro, a exceção que o Arquiteto decide o script grava, e a mesma causa para a fila uma vez (SM + Arquiteto) — 19/12/2026
+
+**Instrução:** (stakeholder, 19/12/2026) sobre o S9 do garden, com 11 Tasks paradas ao mesmo tempo: "preciso saber se é por dependência de outras tarefas e se for por qual motivo não poderia ter sido melhor organizada a execução ordenando por dependência primeiro antes de executá-la?". No formulário, as seis recomendadas: D1 barrar o passo a passo e a sessão acerta o quadro; D2 o processo grava a exceção, sozinho; D3 o sub-ciclo é a mesma dívida; D4 conferir todos os planos e refazer juntos; D5 2 paradas da mesma causa; D6 uma versão só. Plano em `melhorias/plano-v3.80-fila-sem-parada-evitavel.md`.
+**Classificação:** instrumento (`run.ps1` `next` e `start`; `lib.ps1` `Get-PlanPrereqGaps`, `Get-PlanRulerExceptions`, `Get-BlockClass`, `Get-SameCauseBlocks`; `plan.ps1` regras 42 e 43; `quality-lib.ps1` Q27; `close.ps1` R7) · regra (modelo `implementation-plan.md` regras 42 e 43 e `### Exceções da régua`; `agents/architect.md`; `artifact-ownership.md`). Papéis movidos: 1 (a sessão acerta a coluna **Depende de** que o plano já diz, sem agente).
+
+| Ajuste | O que o script faz |
+|---|---|
+| 1 · dependência | A Task que a §3 do plano cita como origem de um pré-requisito (`ausente hoje — nasce na T-<n>`, `sim, depois da T-<n>`), ainda aberta e fora da cadeia de **Depende de**, reprova o `plan.ps1` (linha `dependência`) e o `start` recusa o dev (`⏸ dependência`). `não: <o contorno>` diz que a Task não espera. |
+| 2 · exceção da régua | O plano declara `` - exceção: DT-<n> · Q<n> · `<chave>` — D-<k> `` (Q1, Q25, Q27, Q30, Q31); o `plan.ps1` confere o DT no Product Backlog, a D-<k> e a forma da chave (linha `exceções`); o `start` a grava pelo `quality.ps1 -Debt` antes do dev. O ciclo cujos módulos estão todos num ciclo excetuado passa como o mesmo débito (D3). |
+| 3 · versão nova | No primeiro `next` de cada versão, os planos ⬜/🟦 que não começaram passam pelo que o `start` desta versão recusa (comando, dependência, exceção). Só dependência → a sessão acerta o quadro; outra recusa → o Arquiteto corrige todos num pedido só; a mesma recusa depois da volta → 🔴 `repeated`. Estado em `handoff/S<n>-planos-v<versão>.json`. |
+| 4 · mesma causa | Com 2 ou mais 🔴 abertos da mesma classe (régua por regra, comando recusado), o `next` não abre Task nova: 1ª vez, degrau 1 numa instância para todas; 2ª, um formulário só pela porta única. A Task em construção segue; dependência e alvo não contam. |
+
+**Por quê:** no S9 do garden, só a T-162 esperava outra Task (T-155), e só o plano dizia. A T-151, a T-173, a T-175, a T-180 e a T-182 (Q1) e a T-183, a T-199 e a T-202 (Q27) esperavam a exceção que a decisão mandava "a sessão ou o SM" gravar, e ninguém no run gravava; a T-172 voltou 9 vezes ao Arquiteto. A T-147 e a T-150 tinham plano com `git checkout --`, que a v3.79.0 passou a recusar só no start, Task por Task. Cada Task aberta pela metade deixou um commit "checkpoint".
+
+**Quem passa a ser cobrado de forma diferente:** o Arquiteto escreve a linha `- exceção:` no plano e o T-ID do pré-requisito na §3; nunca manda a sessão ou o SM rodar o `-Debt`. A sessão acrescenta a dependência na coluna **Depende de** quando o `next` pede.
+
+**Conflitos:** a v3.70.4 (a régua lê toda exceção) e a v3.73.0 (o 🔴 depois de 2 idas ao dono) seguem. A divisão do plano acima do teto (v3.75.0) segue no `next`, fora da conferência da versão nova. A regra 28 (ficha) não entra nessa conferência: no garden, 59 de 82 planos a reprovavam por causa anterior à versão.
+
+**Como saberemos que funcionou (no próximo sprint do garden):** nenhuma Task para no passo 0 por pré-requisito de outra; nenhuma exceção decidida volta ao Arquiteto; nenhuma série de 🔴 da mesma causa com Task nova aberta entre elas.
+
+**Projeto antigo:** o primeiro `next` da versão nova confere os planos que não começaram. No garden, a T-162 e mais 10 planos têm a dependência da §3 fora do quadro.
+
+**Evidência (R19):** `plan.ps1` no plano da T-162 do garden → `dependência | falhou` pela T-155; a classe dos 🔴 do S9 bate com a análise (régua:Q1 5, régua:Q27 3, comando-recusado 2, dependência 1); `run-all-tests.ps1 -Only 'v3\.80'` → 21 casos · 0 falharam · `-Full` → 1690 casos · 0 falharam · FIM exit=0 · C3 ok
+
+**Pendente do stakeholder:** nada.
+
+---
+
 ## v3.79 — O código da Task no commit dela: cada papel entra e sai por um contrato que o script confere, e o trabalho alheio nunca se descarta (SM + Arquiteto + Dev) — 18/12/2026
 
 **Instrução:** (stakeholder, 18/12/2026) sobre o bloqueio da T-147 no garden: "quero uma versão de correção, mas antes quero uma análise profunda para um caminho sem puxadinho"; "Não existe um protocolo de entrada e saída para cada um com regras explícitas que deveriam impedir isso?". No formulário: D1 o commit leva tudo o que a Task mudou; D2 linha **Movimento:**; D3 "Ele deve perguntar seguindo a escada de responsabilidade até chegar a mim se necessário"; D4 vale o relatório do dev; D5 uma versão só; D7 o plano por contratos. Plano em `melhorias/plano-v3.79-codigo-da-task-no-commit-dela.md`.
@@ -197,36 +226,3 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 **Evidência (R19):** os planos do S9 do garden pela conferência nova → nenhum com comando faltante (antes: T-144 e os de `(Get-Content … | …)`); `run-all-tests.ps1 -Only 'v3\.78\.1|v3\.55\.0|v3\.64\.1|v3\.54\.2|v3\.65\.14|G14|v3\.62\.2|v3\.70\.0'` → 777 casos · 1 falhou (a paridade PAR-11 da v3.62.0, intermitente: sozinha, 8 casos · 0 falharam) · `-Full` → 1653 casos · 4 falharam (v3.62.2 ×2, v3.67.1 ⚠️, verify mutation -Only: intermitentes de espera; sozinhos, 168 casos · 0 falharam) · C3 ok
 
 **Pendente do stakeholder:** o `plugin-update` quando o próprio stakeholder digitou `/team update` (confirmar de novo ou aplicar e resumir) — fora desta entrega.
-
----
-## v3.77 — A mesma mudança em vários arquivos é uma Task só: a série conta uma receita no teto de 6, com critério que um comando confere (Arquiteto + Dev) — 14/12/2026
-
-**Instrução:** (stakeholder, 14/12/2026) "imagine uma refatoração que impacta diversos arquivos sendo a mesma tarefa valeria muito a pena ser executada de uma vez"; "aprovo D1 a D6 pela recomendação"; depois, "Assim q terminar pode iniciar os demais e entregue tudo nessa mesma branch como commits diferentes". Plano em `melhorias/plano-lote-de-planos.md`, Entrega B.
-**Classificação:** instrumento (`lib.ps1` `Get-FichaSeries`, `Get-FichaUnits`, `Get-SeriesMax`, `Test-FichaTooBig`; `run.ps1 next` e `Write-SplitAction`; `plan.ps1` regra 41) · regra (`breakdown.md` regra 12 e campo **Série:**; modelo `implementation-plan.md` regra 41; `external-plan.md` `[série]`; `agents/architect.md`; `agents/developer.md`). Papéis movidos: 2 (Arquiteto: a quebra declara a série e o plano a traz uma vez; Dev: aplica a receita em blocos, com o critério a cada bloco).
-
-| Onde | O que muda |
-|---|---|
-| ficha · `breakdown.md` regra 12 | `**Série:** <receita> — <arquivos ou glob> (<n>) · critério: \`<comando>\``: a mesma mudança mecânica em vários arquivos. **Arquivos previstos:** continua com o total. |
-| `run.ps1 next` · `Test-FichaTooBig` | O teto de 6 conta receitas: a série com critério conta 1, mais os arquivos fora dela. Sem critério, não é série. A série acima de `quality.seriesMax` (30) pede a divisão da série ou um **Comandos implicados:**. |
-| `plan.ps1` regra 41 (`série`) | O plano traz a **Série:** com a receita e o critério por comando; a lista fechada tem todos os arquivos da série (R7). |
-| dev | Aplica a receita em blocos de até 6 arquivos e roda o critério a cada bloco; o arquivo que não cabe na receita é 🔺 GAP. |
-
-**Por quê:** no S9 do garden, o teto de 6 partiu 24 migrações da mesma receita em 5 Tasks (T-157 a T-161); cada uma pagou de novo o plano, o dev, o `verify` e o fechamento. O custo que o teto evita (o plano que cresce mais rápido que a Task) vem de decisões por arquivo; a receita repetida não tem decisão nova por arquivo. O critério por comando é a trava para a série não virar porta larga.
-
-**Quem passa a ser cobrado de forma diferente:** o Arquiteto da quebra declara a série com o critério, em vez de partir a Task; o do plano escreve a receita uma vez. O dev aplica em blocos e roda o critério a cada um.
-
-**Conflitos:** a v3.53.2 (teto de 6 por Task) segue com o mesmo valor; muda o que se conta. A regra 22 (30 KB) segue: o plano com série não repete o passo por arquivo. A R7 (lista fechada) não muda.
-
-**Como saberemos que funcionou (no próximo sprint do garden):** a mudança repetida de mais de 6 arquivos sai numa Task com série, não em várias; o custo total dessas Tasks (plano + dev + verify) cai pela metade em relação às Tasks partidas; nenhuma série reprova no portão por arquivo fora da receita.
-
-**Projeto antigo:** nada a fazer. Ficha sem **Série:** segue igual.
-
-**Evidência (R19):** `run-all-tests.ps1 -Suites check -Only 'v3\.77\.0|v3\.76\.0|v3\.53|v3\.57\.7|v3\.75\.0|v3\.67\.11|v3\.60\.0'` → 303 casos · 0 falharam · `-Full` → 1633 casos · 0 falharam · FIM exit=0 · C3 ok (R17 bloco v3.77 com 3327 bytes, 3 entradas vivas)
-
-**Pendente do stakeholder:** nada.
-
-### Addendum v3.77.1 — o quadro separa o plano pronto do plano por fazer, e o link do plano vai à coluna pelo `next` (SM) — 14/12/2026
-
-**Instrução:** (stakeholder, 14/12/2026) relato do S9 do garden ("108 sendo planejadas, 98 com plano"); depois, "sim" ao conserto proposto.
-**Classificação:** instrumento (`kanban.ps1`, `team-view.ps1`, `plain.ps1`, `lib.ps1`, `run.ps1 next`) · regra (`sprint-run.md`: o 🟦 em duas etapas; o link do plano é do `next`, não da sessão).
-**Por quê:** a marca 🟦 vale do disparo do plano até o dev começar, e o quadro a chamava só de "Sendo planejadas": 98 planos prontos e 10 nunca escritos apareciam juntos. A coluna Plano ficava em "a escrever" porque o link era passo à mão da sessão, que os planos em grupo (v3.76) multiplicaram. A marca não muda, para o Registro de transições e o R24 seguirem iguais.
