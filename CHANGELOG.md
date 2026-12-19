@@ -13,6 +13,26 @@
 
 ---
 
+## v3.80.0 — 2026-12-19
+**Branch:** `feat/v3.80.0` a partir de `develop` (`6f98f23`, com a v3.79.0) · **Origem:** as 11 Tasks paradas ao mesmo tempo no S9 do garden e a pergunta do stakeholder ("por qual motivo não poderia ter sido melhor organizada a execução ordenando por dependência primeiro?") · **Processo:** v3.80 (SM + Arquiteto) · **Plano:** `melhorias/plano-v3.80-fila-sem-parada-evitavel.md` (D1–D6 de 19/12) · **Regras novas:** 42 e 43 do plano
+
+**O problema:**
+- Só a T-162 esperava outra Task (a T-155). O plano dizia, o quadro não, e o dev parou no passo 0.
+- Oito Tasks (Q1: T-151, T-173, T-175, T-180, T-182; Q27: T-183, T-199, T-202) esperavam uma exceção da régua que o Arquiteto já tinha decidido. A decisão mandava "a sessão ou o SM" rodar o `quality.ps1 -Debt`, e ninguém no run rodava. A T-172 voltou 9 vezes ao Arquiteto.
+- A T-147 e a T-150 tinham plano com `git checkout --`, que a v3.79.0 recusa. A recusa só aparecia no `start`, uma Task por vez.
+- A fila seguia abrindo Task nova: cada uma parava pela mesma causa e deixava um commit "(checkpoint, sem fechar)".
+
+**O que entra (quatro ajustes):**
+- **Dependência do plano no quadro** (`plan.ps1` regra 42, `Get-PlanPrereqGaps`, `run.ps1 start`): a Task que a §3 cita como origem de um pré-requisito tem de estar no **Depende de**, direto ou pela cadeia, ou já ✅. Se não estiver, o `plan.ps1` reprova (linha `dependência`) e o `start` recusa o dev (`⏸ dependência`). `não: <o contorno>` em **Atende ao plano?** diz que a Task não espera (D1).
+- **Exceção da régua pelo script** (`plan.ps1` regra 43, `Get-PlanRulerExceptions`, `run.ps1 start`): a linha `` - exceção: DT-<n> · Q<n> · `<chave>` — D-<k> `` vai no plano, só para Q1, Q25, Q27, Q30 e Q31. O `plan.ps1` confere o formato, o DT em `## Débito técnico` do Product Backlog, a D-<k> e a forma da chave (linha `exceções`). O `start` grava a exceção pelo `quality.ps1 -Debt` antes do dev; a que já está gravada fica como está (D2). Na Q27, o ciclo cujos módulos estão todos num ciclo excetuado passa como o mesmo débito e é dito na linha (D3).
+- **Os planos conferidos na versão nova** (`run.ps1 next`, `Invoke-PlanRecheck`): no primeiro `next` de cada versão, os planos ⬜/🟦 que não começaram passam pelo que o `start` desta versão recusa: comando que o run nunca libera, comando negado, dependência e exceção. Só dependência → a sessão acerta **Depende de**, sem agente. Outra recusa → o Arquiteto corrige todos num pedido só. A mesma recusa depois da volta → 🔴 causa `repeated`. O estado fica em `handoff/S<n>-planos-v<versão>.json`, e a lista no `.md` ao lado (D4).
+- **A mesma causa para a fila** (`run.ps1 next`, `Get-BlockClass`, `Invoke-SameCauseStop`): com 2 ou mais 🔴 abertos da mesma classe (a régua por regra, o comando recusado), o `next` não abre Task nova. Na 1ª vez, vai ao degrau 1 numa instância para todas. Na 2ª, vai à porta única (`impasse.ps1 ladder`, um formulário). A Task em construção segue; a dependência e o alvo não contam. Estado em `handoff/S<n>-mesma-causa.json` (D5).
+- `close.ps1` (R7): a mensagem da régua leva à linha `- exceção:`. `Get-NotTeamExit`: nunca manda a sessão ou o SM rodar o `-Debt`.
+- Modelo `implementation-plan.md` (regras 42 e 43, `### Exceções da régua` na §2a, o T-ID na §3), `agents/architect.md`, `artifact-ownership.md`, `standards/quality-measure.md`, `rituals/team-update.md`.
+
+**No garden:** o primeiro `next` desta versão pede à sessão a dependência da §3 em 11 planos (T-231 a T-241, todos ⬜/🟦). A T-162 já está em 🔴 e entra no **Depende de** à mão (T-155). As 8 Tasks da régua voltam pelo degrau 1 com a linha `- exceção:` no plano.
+
+---
 ## v3.79.0 — 2026-12-18
 **Branch:** `feat/v3.79.0` a partir de `develop` (`82ee7e1`, com a v3.78.1) · **Origem:** o bloqueio da T-147 no S9 do garden e a pergunta do stakeholder ("não existe um protocolo de entrada e saída para cada um?") · **Processo:** v3.79 (SM + Arquiteto + Dev) · **Plano:** `melhorias/plano-v3.79-codigo-da-task-no-commit-dela.md` (D1–D7 de 18/12) · **Regra nova:** nenhuma (a regra 15 do plano ganha a linha **Movimento:**)
 

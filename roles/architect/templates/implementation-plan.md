@@ -49,6 +49,9 @@ Salvo em `.team-project/sprints/<n>/plan/<T-ID>-<slug>.md` (sem sprint corrente,
 - pattern: <Name> — <o problema que ele resolve aqui> — <a alternativa mais simples descartada>
 - none: <por que a Task não cria peça nova> *(só quando é o caso: a Task só muda código que já existe)*
 
+### Exceções da régua *(só quando a Task leva de um arquivo a outro uma aresta ou um ciclo antigo que um DT já cobre — regra 43, v3.80.0)*
+- exceção: DT-<nnn> · Q<nn> · `<aresta a → b | ciclo a ↔ b | arquivo | VERBO /caminho>` — D-<k> *(Q1, Q25, Q27, Q30 ou Q31; o DT em `## Débito técnico` do Product Backlog e a D-<k> no `decisions/S<n>.md`; o `run.ps1 start` a grava pelo `quality.ps1 -Debt` antes do dev — nunca "a sessão ou o SM roda o -Debt")*
+
 ## 3. Ambiente medido e comandos validados (antes dos passos — R26)
 **Medição do `operator` (quando foi ela):** `.team-project/operator/<sprint|pre-sprint>/<job>/report.md` — trabalho `<nome>`, código de saída `<n>`, veredito `<ok | falhou>` *(`inconclusivo` não preenche; medição feita antes de mudar o arquivo da toolchain, ou sem o `report`, caduca — R28)*
 
@@ -60,6 +63,8 @@ Salvo em `.team-project/sprints/<n>/plan/<T-ID>-<slug>.md` (sem sprint corrente,
 | Comando citado | Onde aparece | Como confirmei que existe nesta versão | Saída |
 |---|---|---|---|
 | `<comando literal>` | Passo <n> / seção 7 | `<--version, --help ou equivalente>` | `<literal>` |
+
+**Pré-requisito que nasce em outra Task** (regra 42, v3.80.0): o T-ID dela vai em **Saída real** ou **Atende ao plano?** (`ausente hoje — nasce na T-<nnn>` · `sim, depois da T-<nnn>`) e no **Depende de** do quadro — a sessão acerta a coluna. A Task que não espera escreve `não: <o contorno>` em **Atende ao plano?**.
 
 **Parada incondicional.** Pré-requisito da primeira tabela **ausente** (não instalado, fora do caminho, medição falhando) ou fora da faixa ao iniciar o passo 1: o dev **para e abre 🔺 GAP** — não instala, não troca por equivalente, não segue.
 
@@ -259,6 +264,8 @@ Salvo em `.team-project/sprints/<n>/plan/<T-ID>-<slug>.md` (sem sprint corrente,
 
 40. ✓ **Plano gerado de outro não guarda marca** (v3.75.0). Na divisão com ficha, o `run.ps1 next` grava o plano da Task nova copiando do plano pai os passos (ou blocos) da linha `**Base:** \`<plano pai>\` — passos 1, 2, 3, 5` da ficha, renumerados, cada um com a linha "(passo N do plano pai)", e põe `<<ajustar: …>>` no cabeçalho, na §1, na §2a, nas Premissas e na §6. O Arquiteto da Task ajusta só o que é da outra Task e apaga a marca; o que segue valendo não se reescreve. O `plan.ps1` (linha `marcas`) reprova enquanto houver `<<ajustar` ou `<<preencher` no plano.
 41. ✓ **Série: a mesma receita, uma vez** (v3.77.0). Ficha com `**Série:** <receita> — <arquivos ou glob> (<n>) · critério: \`<comando>\``: a mesma mudança mecânica em vários arquivos (mover sem mudar o corpo, trocar a mesma chamada, a mesma porta por entidade). O plano traz a linha `**Série:**` com a receita uma vez e o critério de pronto que um comando confere, e um passo que aplica a receita em blocos de até 6 arquivos, rodando o critério a cada bloco — não um passo por arquivo. A lista fechada (R7) continua com **todos** os arquivos da série. O `plan.ps1` (linha `série`) reprova a série sem critério, a série da ficha que não volta no plano e a lista menor que a série.
+42. ✓ **O pré-requisito de outra Task está no quadro** (v3.80.0). A Task que a §3 cita como origem de um pré-requisito, ainda aberta, está no **Depende de** da Task (direto ou pela cadeia). O `plan.ps1` (linha `dependência`) reprova e diz a coluna a acertar; o `run.ps1 start` recusa o dev (`⏸ dependência`).
+43. ✓ **A exceção da régua que o plano prevê se grava** (v3.80.0). Cada linha `- exceção:` tem o DT do Product Backlog, uma regra de Q1, Q25, Q27, Q30 ou Q31, a chave entre crases na forma da regra e a D-<k> que existe. O `plan.ps1` (linha `exceções`) reprova a linha errada; o `run.ps1 start` grava as certas antes do dev.
 
 ## Variante leve (R23)
 

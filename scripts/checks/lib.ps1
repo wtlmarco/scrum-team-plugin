@@ -5367,3 +5367,146 @@ function Get-ApiDocRoutes([string]$Text) {
     }
     return @($out)
 }
+
+# ---------------- a fila sem parada evitável (v3.80.0) ----------------
+# Plano melhorias/plano-v3.80-fila-sem-parada-evitavel.md (D1–D6 de 19/12/2026). No S9 do garden, 11 Tasks pararam ao mesmo
+# tempo e só uma esperava outra Task: as outras esperavam um passo que o time já sabia antes de começar.
+
+# Ajuste 1 (plan.ps1 regra 42 e run.ps1 start): as Tasks que a §3 do plano cita como origem de um pré-requisito — o T-ID nas
+# colunas "Saída real" ou "Atende ao plano?" da tabela de pré-requisitos ("ausente hoje — nasce na T-155", "sim, depois da
+# T-155"). No garden (S9, T-162) o plano dizia isso, o cartão só citava a T-143 e o dev parou no passo 0.
+function Get-PlanPrereqTasks([string]$PlanText, [string]$Self = '') {
+    $s3 = Get-Section $PlanText '^##\s+3\.'
+    if (-not $s3) { return @() }
+    $ids = New-Object System.Collections.ArrayList
+    foreach ($t in (Get-Tables $s3)) {
+        if ((Find-Col $t 'Pré-requisito') -lt 0) { continue }
+        $ai = Find-Col $t 'Atende'
+        $cols = @(@((Find-Col $t 'Saída real'), $ai) | Where-Object { $_ -ge 0 })
+        foreach ($row in $t.Rows) {
+            # "não: <o contorno>" diz que a Task segue sem esperar a outra (garden S9, T-170: importa o tipo de onde ele está hoje).
+            if ($ai -ge 0 -and (Clean-Cell (Get-Cell $row $ai)) -match '(?i)^\W*n[ãa]o\b') { continue }
+            foreach ($ci in $cols) {
+                foreach ($m in [regex]::Matches((Get-Cell $row $ci), $script:TaskIdRe)) { if ($m.Value -ne $Self -and -not $ids.Contains($m.Value)) { [void]$ids.Add($m.Value) } }
+            }
+        }
+    }
+    return @($ids)
+}
+# As que faltam em "Depende de" da Task do plano: abertas no quadro (não ✅) e fora da cadeia de dependências dela (a direta
+# e a das Tasks de que ela depende, que o next também respeita). ID que não é Task do quadro (DT, cenário, decisão) não conta;
+# Task dividida (o ID fora do quadro, as filhas nele) conta pelas filhas.
+# Devolve @( @{ Id; Missing } ) — vazio quando o plano não é de sprint, não cita Task ou tudo está em ordem.
+function Get-PlanPrereqGaps([string]$Root, [string]$PlanPath, [string]$PlanText, $Tasks = $null) {
+    $sm = [regex]::Match(($PlanPath -replace '\\', '/'), '/sprints/(\d+)/plan/([^/]+)$')
+    if (-not $sm.Success) { return @() }
+    $me = ([regex]::Match($sm.Groups[2].Value, '^' + $script:TaskIdRe)).Value
+    if (-not $me) { return @() }
+    $cited = @(Get-PlanPrereqTasks $PlanText $me)
+    if (-not $cited.Count) { return @() }
+    $sd = Join-Path $Root ".team-project/sprints/$($sm.Groups[1].Value)"
+    if (-not (Test-Path -LiteralPath (Join-Path $sd 'sprint-backlog.md'))) { return @() }
+    $tasks = if ($null -ne $Tasks) { @($Tasks) } else { @(Get-SprintTasks $sd) }   # quem confere vários planos passa o quadro já lido
+    $mine = @($tasks | Where-Object { $_.Id -eq $me }) | Select-Object -First 1
+    if (-not $mine) { return @() }
+    $byId = @{}; foreach ($t in $tasks) { $byId[$t.Id] = $t }
+    $chain = @{}; $todo = New-Object System.Collections.Queue; foreach ($d in @($mine.Deps)) { $todo.Enqueue($d) }
+    while ($todo.Count) { $d = [string]$todo.Dequeue(); if ($chain.ContainsKey($d)) { continue }; $chain[$d] = $true; if ($byId.ContainsKey($d)) { foreach ($dd in @($byId[$d].Deps)) { $todo.Enqueue($dd) } } }
+    $out = @()
+    foreach ($c in $cited) {
+        $hit = @($tasks | Where-Object { $_.Id -eq $c })
+        if (-not $hit.Count) { $hit = @($tasks | Where-Object { $_.Id -ne $me -and $_.Id -match ('^' + [regex]::Escape($c) + '[a-z]$') }) }
+        $open = @($hit | Where-Object { $_.Mark -ne $script:E.Done -and -not $chain.ContainsKey($_.Id) })
+        if ($open.Count) { $out += [pscustomobject]@{ Id = $c; Missing = @($open | ForEach-Object { $_.Id }) } }
+    }
+    return $out
+}
+
+# Ajuste 2 (plan.ps1 regra 43 e run.ps1 start; D2): a exceção da régua que o plano prevê — a aresta ou o ciclo antigo que a
+# Task leva de um arquivo a outro (movimento, divisão, entidade que muda de pasta), já coberto por um DT do PO. Uma linha por
+# exceção, em qualquer parte do plano (a §2a, "### Exceções da régua", ou a decisão do GAP):
+#   - exceção: DT-<nnn> · Q<nn> · `<aresta 'a → b' | ciclo 'a ↔ b' | arquivo | 'VERBO /caminho'>` — D-<k>
+# O run.ps1 start a grava pelo quality.ps1 -Debt antes do dev. No garden (S9) a decisão dizia "a sessão ou o SM roda o
+# -Debt", ninguém no run o rodava e a T-172 voltou 9 vezes ao Arquiteto. Só as regras que o -Debt grava sem valor medido.
+$script:RulerExcRules = @('Q1', 'Q25', 'Q27', 'Q30', 'Q31')
+# A chave da exceção como o quality.ps1 -Debt a grava (e a régua a compara).
+function ConvertTo-RulerExcKey([string]$Rule, [string]$Key) {
+    $k = ([string]$Key).Trim()
+    switch ($Rule) {
+        'Q27' { return ((@(($k -split '↔|<->') | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Sort-Object)) -join ' ↔ ') }
+        'Q1' { return (((($k -replace '\\', '/') -replace '(^|\s)\./', '$1') -replace '\s*(->|→)\s*', ' → ')).Trim() }
+        { $_ -in 'Q30', 'Q31' } {
+            $h = [regex]::Match($k, '^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(/\S*)\s*$', 'IgnoreCase')
+            if ($h.Success) { return (ConvertTo-HttpOpKey $h.Groups[1].Value $h.Groups[2].Value) }
+            return $k
+        }
+        default { return (($k -replace '\\', '/') -replace '^\./', '') }
+    }
+}
+# @{ Items = @( @{ Dt; Rule; Key; Decision; Line } ); Issues = @( <o que corrigir> ) }. A linha vale quando o DT está em
+# "## Débito técnico" do Product Backlog (a linha é do PO), a D-<k> existe no architect/decisions/S<n>.md e a chave tem a
+# forma da regra.
+function Get-PlanRulerExceptions([string]$Root, [string]$PlanPath, [string]$PlanText) {
+    $items = @(); $iss = @()
+    $lines = @(([string]$PlanText -split "`r?`n") | Where-Object { $_ -match '^\s*-\s*exce[çc][ãa]o\s*:' })
+    if (-not $lines.Count) { return [pscustomobject]@{ Items = @(); Issues = @() } }
+    $sm = [regex]::Match(($PlanPath -replace '\\', '/'), '/sprints/(\d+)/plan/')
+    $decIds = @(if ($sm.Success) { Get-SprintDecisions $Root $sm.Groups[1].Value | ForEach-Object { $_.Id } })
+    $pbp = Join-Path $Root '.team-project/product-owner/product-backlog.md'
+    $dtSec = if (Test-Path -LiteralPath $pbp) { [string](Get-Section (Read-Text $pbp) '^##\s+D[ée]bito t[ée]cnico') } else { '' }
+    $fmt = "'- exceção: DT-<nnn> · Q<nn> · ``<aresta a → b | ciclo a ↔ b | arquivo>`` — D-<k>'"
+    foreach ($ln in $lines) {
+        $t = $ln.Trim()
+        $short = if ($t.Length -gt 90) { $t.Substring(0, 90) + '…' } else { $t }
+        $dt = ([regex]::Match($t, '\bDT-\d+\b')).Value
+        $rule = ([regex]::Match(($t -replace '`[^`]*`', ''), '\bQ\d+\b')).Value
+        $km = [regex]::Match($t, '`([^`]+)`')
+        $dec = ([regex]::Match($t, '[—–-]\s*(D-\d+)\s*\.?\s*$')).Groups[1].Value
+        if (-not $dt -or -not $rule -or -not $km.Success -or -not $dec) { $iss += "fora do formato ($short) — $fmt"; continue }
+        if ($script:RulerExcRules -notcontains $rule) { $iss += "$rule não se excetua pelo plano ($short): só $($script:RulerExcRules -join ', ') — as outras pedem o valor medido, que é do portão (gate.ps1)"; continue }
+        $key = ConvertTo-RulerExcKey $rule $km.Groups[1].Value
+        if ($rule -eq 'Q1' -and $key -notmatch ' → ') { $iss += "a Q1 pede a aresta 'origem → destino' entre crases ($short)"; continue }
+        if ($rule -eq 'Q27' -and $key -notmatch ' ↔ ') { $iss += "a Q27 pede o ciclo 'a ↔ b' entre crases ($short)"; continue }
+        if ($rule -in 'Q30', 'Q31' -and $key -notmatch '^[A-Z]+ /') { $iss += "a $rule pede a operação 'VERBO /caminho' entre crases ($short)"; continue }
+        if (-not $dtSec -or $dtSec -notmatch ('\b' + [regex]::Escape($dt) + '\b')) { $iss += "$dt não está em ## Débito técnico do Product Backlog ($short) — a linha do DT é do PO e vem antes da exceção"; continue }
+        if ($decIds -notcontains $dec) { $iss += "$dec não existe em architect/decisions/S$(if ($sm.Success) { $sm.Groups[1].Value } else { '<n>' }).md ($short) — a exceção cita a decisão que a aceita"; continue }
+        $items += [pscustomobject]@{ Dt = $dt; Rule = $rule; Key = $key; Decision = $dec; Line = $t }
+    }
+    return [pscustomobject]@{ Items = $items; Issues = $iss }
+}
+# A exceção já está na régua (mesma regra e mesma chave)?
+function Test-RulerExcRecorded([string]$Root, $Item) {
+    $p = Join-Path $Root '.team-project/quality/baseline.json'
+    if (-not (Test-Path -LiteralPath $p)) { return $false }
+    try { $b = Read-Text $p | ConvertFrom-Json } catch { return $false }
+    if (-not $b -or -not $b.PSObject.Properties['exceptions']) { return $false }
+    foreach ($x in @($b.exceptions)) { if ($x -and [string]$x.rule -eq $Item.Rule -and (ConvertTo-RulerExcKey $Item.Rule ([string]$x.path)) -eq $Item.Key) { return $true } }
+    return $false
+}
+
+# Ajuste 4 (run.ps1 next; D5): a classe do 🔴, derivada pelo script do motivo gravado em Bloqueios — o agente não a escreve.
+# 'dependência' e 'alvo' são esperas previstas, com caminho próprio; 'outro' é o que nenhuma classe reconhece. As duas
+# classes que pararam Tasks em série no S9 do garden: a régua (Q1 em 5, Q27 em 3) e o comando que o run recusa (2).
+function Get-BlockClass([string]$Why) {
+    $w = [string]$Why
+    if ($w.IndexOf($script:TargetPendingTag, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return 'alvo' }
+    if ($w -match '(?i)\bdepende\s+d[aeo]s?\s+T-\d+|ordem da fila|espera outra parte') { return 'dependência' }
+    $q = [regex]::Match($w, '\bQ(\d+)\b')
+    if ($q.Success -and $w -match '(?i)r[ée]gua|exce[çc][ãa]o|quality|\bDT-\d+|baseline') { return "régua:Q$($q.Groups[1].Value)" }
+    if ($w -match '(?i)recusado pelo run\.ps1 start|que o run nunca libera|\bG14\b|git checkout') { return 'comando-recusado' }
+    return 'outro'
+}
+# As classes que contam para a parada da fila: 2 ou mais 🔴 abertos da mesma (D5). @( @{ Class; Ids } ), a maior primeiro.
+function Get-SameCauseBlocks($Tasks, [string]$SprintDir, [int]$Min = 2) {
+    $red = [char]::ConvertFromUtf32(0x1F534)
+    $bi = Get-BlockInfo $SprintDir
+    $by = @{}
+    foreach ($t in @($Tasks | Where-Object { $_.Mark -eq $red })) {
+        if (-not $bi.ContainsKey($t.Id)) { continue }
+        $c = Get-BlockClass $bi[$t.Id].Why
+        if ($c -in 'dependência', 'alvo', 'outro') { continue }
+        if (-not $by.ContainsKey($c)) { $by[$c] = @() }
+        $by[$c] += $t.Id
+    }
+    return @($by.Keys | Where-Object { @($by[$_]).Count -ge $Min } | Sort-Object { -@($by[$_]).Count } | ForEach-Object { [pscustomobject]@{ Class = $_; Ids = @($by[$_]) } })
+}
