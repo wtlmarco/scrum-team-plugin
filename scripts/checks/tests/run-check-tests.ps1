@@ -7483,6 +7483,117 @@ $o704l = @(for ($i = 1; $i -le 3; $i++) { & $res704 $i 'falhou' '80'; "#${i}: " 
 Check 'v3.70.4 R-B: a medição que reprova igual (runs/ novo, hora e duração à parte) conta como repetição — a 3ª vai ao Arquiteto' @{ Code = 0; Out = ($o704l -join "`n") } 0 @('(?m)^#1: O=PRÓXIMA AÇÃO: T-141', '(?m)^#2: O=PRÓXIMA AÇÃO: T-141', '(?m)^#3: O=PRÓXIMA AÇÃO: laço: Arquiteto em instância nova')
 $o704s = & $lib63 "`$r = '$p704l/.team-project/quality/S9/T-141/result.md'; `$a = Get-NextLoopState '$p704l'; [IO.File]::WriteAllText(`$r, [IO.File]::ReadAllText(`$r).Replace('80 %', '81 %')); `$b = Get-NextLoopState '$p704l'; [IO.File]::WriteAllText(`$r, [IO.File]::ReadAllText(`$r).Replace('falhou', 'ok')); `$c = Get-NextLoopState '$p704l'; 'PCT=' + (`$a -ne `$b) + ' RES=' + (`$b -ne `$c)"
 Check 'v3.70.4 R-B: o que a rodada achou continua mudando o retrato — o percentual e o resultado' @{ Code = 0; Out = $o704s } 0 @('PCT=True RES=True')
+
+# ======================= v3.80.0 · a fila sem parada evitável =======================
+# Garden S9: 11 Tasks pararam ao mesmo tempo e só uma esperava outra Task (T-162 → T-155, dita só no plano); 8 esperavam a
+# exceção da régua que o Arquiteto já tinha decidido e ninguém no run gravava; 2 tinham plano com comando que a v3.79.0 recusa.
+# ----- ajuste 1 (regra 42): o pré-requisito que a §3 diz vir de outra Task -----
+$p80 = Join-Path $tmp 'v3800-dep'; New-Project $p80
+$sb80 = Join-Path $p80 '.team-project/sprints/1/sprint-backlog.md'
+Edit-File $sb80 "| $($e.todo) T-041a | Variante | 1 | dev | T-041 | [``plan/T-041a-x.md``](plan/) | [``evidence/T-041a.md``](evidence/) | nenhum aplicável — refatoração interna | teste |" ("| $($e.todo) T-041a | Variante | 1 | dev | T-041 | [``plan/T-041a-x.md``](plan/T-041a-x.md) | — | — | teste |`n| $($e.todo) T-042 | Outra | 1 | dev | — | [``plan/T-042-o.md``](plan/T-042-o.md) | — | — | teste |`n| $($e.todo) T-043 | Cadeia | 1 | dev | T-041a | [``plan/T-043-c.md``](plan/T-043-c.md) | — | — | teste |`n| $($e.todo) T-044 | Contorno | 1 | dev | — | [``plan/T-044-n.md``](plan/T-044-n.md) | — | — | teste |")
+$pl80 = { param([string]$Id, [string]$Atende, [string]$Saida = 'ausente hoje — nasce na T-041') "# Plano de Implementação — $Id x`n`n## 3. Ambiente medido e comandos validados`n`n| Pré-requisito | Comando de medição | Saída real (recortada) | Log bruto | Atende ao plano? |`n|---|---|---|---|---|`n| tipo ``Exportador`` | grep -r Exportador src | $Saida | — | $Atende |`n" }
+Put $p80 '.team-project/sprints/1/plan/T-041a-x.md' (& $pl80 'T-041a' 'sim, depois da T-041')
+Put $p80 '.team-project/sprints/1/plan/T-042-o.md' (& $pl80 'T-042' 'sim, depois da T-041')
+Put $p80 '.team-project/sprints/1/plan/T-043-c.md' (& $pl80 'T-043' 'sim, depois da T-041')
+Put $p80 '.team-project/sprints/1/plan/T-044-n.md' (& $pl80 'T-044' 'não: importa o tipo de src/a.ts, onde ele está hoje')
+$pd80 = { param([string]$f) $x = Invoke-Check 'plan.ps1' @('-Plan', (Join-Path $p80 ".team-project/sprints/1/plan/$f"), '-Root', $p80); @{ Code = 0; Out = $x.Out } }
+Check 'v3.80.0 regra 42: a §3 diz que o pré-requisito nasce numa Task aberta fora de Depende de → dependência falhou, a sessão acerta o quadro' (& $pd80 'T-042-o.md') 0 @('dependência\s*\|\s*falhou\s*\|\s*a §3 diz que o pré-requisito vem de T-041, aberta', 'coluna Depende de: T-041', "'não: <o contorno>'")
+Check 'v3.80.0 regra 42: a Task citada em Depende de → ok' (& $pd80 'T-041a-x.md') 0 @('dependência\s*\|\s*ok\s*\|')
+Check 'v3.80.0 regra 42: a Task citada pela cadeia (T-043 → T-041a → T-041) → ok' (& $pd80 'T-043-c.md') 0 @('dependência\s*\|\s*ok\s*\|')
+Check 'v3.80.0 regra 42: "não: <o contorno>" em Atende ao plano? diz que a Task não espera → n-a' (& $pd80 'T-044-n.md') 0 @('dependência\s*\|\s*n-a\s*\|')
+Edit-File $sb80 "| $($e.qa) T-041 |" "| $($e.ok) T-041 |"
+Check 'v3.80.0 regra 42: a Task citada já fechou (✅) → ok' (& $pd80 'T-042-o.md') 0 @('dependência\s*\|\s*ok\s*\|')
+Edit-File $sb80 "| $($e.ok) T-041 |" "| $($e.qa) T-041 |"
+# o next de uma versão nova confere os planos que ainda não começaram: só dependência → a sessão acerta o quadro, sem agente
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p80)
+$md80 = Join-Path $p80 '.team-project/sprints/1/handoff'
+$mdT80 = (@(Get-ChildItem -LiteralPath $md80 -Filter 'S1-planos-v*.md' -ErrorAction SilentlyContinue) | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $utf8) }) -join "`n"
+Check 'v3.80.0 ajuste 3: versão nova → o next confere os planos que não começaram; só dependência → a sessão acrescenta Depende de (sem agente) e a lista fica em handoff/S<n>-planos-v<versão>.md' @{ Code = $r.Code; Out = $r.Out + "`nMD=$mdT80" } 0 @('PRÓXIMA AÇÃO: a sessão acrescenta no quadro', 'T-042 ← T-041', '^(?![\s\S]*PRÓXIMA AÇÃO:[^\r\n]*\r?\n\s*subagent_type)', 'MD=[\s\S]*## T-042', '^(?![\s\S]*## T-043)', '^(?![\s\S]*## T-044)')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p80)
+$sbT80 = [System.IO.File]::ReadAllText($sb80, $utf8)
+Check 'v3.80.0 ajuste 3: o mesmo plano reprovado igual depois da volta da sessão → 🔴 causa repeated, e a fila segue' @{ Code = $r.Code; Out = $r.Out + "`nSB=$sbT80" } 0 @('T-042: plano reprovado igual depois da volta da sessão → 🔴', 'SB=[\s\S]*\| 🔴 T-042 \|', '^(?![\s\S]*PRÓXIMA AÇÃO: a sessão acrescenta)')
+# o comando que o run nunca libera (decisão do plano) → o Arquiteto corrige todos num pedido só
+$p80r = Join-Path $tmp 'v3800-recheck'; New-Project $p80r
+$sb80r = Join-Path $p80r '.team-project/sprints/1/sprint-backlog.md'
+Edit-File $sb80r '](plan/) |' '](plan/T-041a-x.md) |'
+Edit-File $sb80r "| $($e.todo) T-041a |" ("| $($e.todo) T-045 | Comando | 1 | dev | — | [``plan/T-045-c.md``](plan/T-045-c.md) | — | — | teste |`n| $($e.todo) T-041a |")
+Put $p80r '.team-project/sprints/1/plan/T-041a-x.md' "# Plano`n"
+Put $p80r '.team-project/sprints/1/plan/T-045-c.md' "# Plano de Implementação — T-045 Comando`n`n**Decisão do GAP T-045 (2026-12-18):** devolver o arquivo com ``git restore src/a.ts`` e seguir.`n**Origem:** processo`n**Lição:** plugin`n"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p80r)
+Check 'v3.80.0 ajuste 3 (D4): plano que o start recusaria por comando → Arquiteto num pedido só, antes de qualquer dev' $r 0 @('PRÓXIMA AÇÃO: 1 plano\(s\) que ainda não começaram o start da versão nova', 'team:architect', '/arc question', 'S1-planos-v[\d.]+\.md', '^(?![\s\S]*T-041a \()', '^(?![\s\S]*team:task-runner)')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p80r)
+Check 'v3.80.0 ajuste 3: o Arquiteto voltou e o plano reprova igual → 🔴 (degrau 1); o pedido não se repete' $r 0 @('T-045: plano reprovado igual depois da volta do Arquiteto → 🔴', '^(?![\s\S]*PRÓXIMA AÇÃO: 1 plano\(s\) que ainda não começaram)')
+# ----- ajuste 2 (regra 43 e start): a exceção da régua prevista no plano, gravada pelo start -----
+$p80s = Join-Path $tmp 'v3800-start'; New-Project $p80s
+$sb80s = Join-Path $p80s '.team-project/sprints/1/sprint-backlog.md'
+Edit-File $sb80s "| $($e.qa) T-041 |" "| $($e.build) T-041 |"
+$pl80s = Join-Path $p80s '.team-project/sprints/1/plan/T-041-export.md'
+Edit-File $pl80s '## 3. Ambiente' "**Arquivos tocados:** ``src/a.ts```n`n### Comandos da Task`n- nenhum além da lista base`n`n## 3. Ambiente"
+Edit-File $pl80s '| .NET 8 | dotnet --version | 8.0.401 | — | sim |' "| .NET 8 | dotnet --version | 8.0.401 | — | sim |`n| tipo ``Variante`` | grep -r Variante src | ausente hoje — nasce na T-041a | — | sim, depois da T-041a |"
+Put $p80s 'src/a.ts' "export const a = 1`n"
+$ErrorActionPreference = 'Continue'; & git -C $p80s init -q 2>$null; Put $p80s '.gitignore' ".team-project/`n"; & git -C $p80s config user.email t@t; & git -C $p80s config user.name t; & git -C $p80s add -A 2>$null; & git -C $p80s commit -qm i 2>$null; $ErrorActionPreference = 'Stop'
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p80s)
+Check 'v3.80.0 ajuste 1: run.ps1 start recusa o dev quando a §3 diz que o pré-requisito vem de Task aberta fora de Depende de (⏸ dependência)' $r 2 @('a §3 do plano da T-041 diz que o pré-requisito vem de T-041a', 'T-041\s+⏸\s+dependência:\s+T-041a', '^(?![\s\S]*dispatch: developer)')
+Edit-File $pl80s "`n| tipo ``Variante`` | grep -r Variante src | ausente hoje — nasce na T-041a | — | sim, depois da T-041a |" ''
+Put $p80s '.team-project/product-owner/product-backlog.md' "# Product Backlog`n`n## Débito técnico`n`n| DT | O quê |`n|---|---|`n| DT-005 | ciclo antigo entre a e b |`n"
+Put $p80s '.team-project/architect/decisions/S1.md' "# Decisões do sprint 1`n`n## D-2 — O ciclo antigo fica sob o DT-005`n**Vale para:** T-041`n**Origem:** processo`n**Lição:** projeto`nA Task move o arquivo sem import novo.`n"
+Put $p80s '.team-project/quality/baseline.json' '{"schema":1,"sprint":"0","files":{},"modules":{},"project":{"cycles":[]},"exceptions":[]}'
+[System.IO.File]::AppendAllText($pl80s, "`n### Exceções da régua`n- exceção: DT-005 · Q27 · sem crase — D-2`n- exceção: DT-005 · Q6 · ``src/a.ts`` — D-2`n- exceção: DT-099 · Q1 · ``src/a.ts → src/b.ts`` — D-2`n- exceção: DT-005 · Q1 · ``src/a.ts → src/b.ts`` — D-9`n- exceção: DT-005 · Q1 · ``src/a.ts`` — D-2`n", $utf8)
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl80s, '-Root', $p80s)
+Check 'v3.80.0 regra 43: a linha - exceção: fora do formato, de regra que pede valor medido, com DT fora do Product Backlog, com D-k que não existe ou com chave sem a forma da regra → exceções falhou' $r 1 @('exceções\s*\|\s*falhou', 'fora do formato \(- exceção: DT-005 · Q27 · sem crase', 'Q6 não se excetua pelo plano', 'DT-099 não está em ## Débito técnico', 'D-9 não existe em architect/decisions/S1\.md', "a Q1 pede a aresta 'origem → destino'")
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p80s)
+Check 'v3.80.0 ajuste 2: run.ps1 start recusa a exceção que não pode ser gravada → Arquiteto' $r 2 @('a exceção da régua que o plano da T-041 prevê não pode ser gravada', '/arc question', '^(?![\s\S]*dispatch: developer)')
+$t80 = [System.IO.File]::ReadAllText($pl80s, $utf8); $t80 = $t80.Substring(0, $t80.IndexOf('### Exceções da régua'))
+[System.IO.File]::WriteAllText($pl80s, $t80 + "### Exceções da régua`n- exceção: DT-005 · Q27 · ``b ↔ a`` — D-2`n- exceção: DT-005 · Q1 · ``./src/a.ts -> src/b.ts`` — D-2`n", $utf8)
+$r = Invoke-Check 'plan.ps1' @('-Plan', $pl80s, '-Root', $p80s)
+Check 'v3.80.0 regra 43: as linhas certas → exceções ok, o start as grava' @{ Code = 0; Out = $r.Out } 0 @('exceções\s*\|\s*ok\s*\|\s*2 exceção\(ões\) prevista\(s\) — DT-005 Q27 \(D-2\), DT-005 Q1 \(D-2\)', 'dependência\s*\|\s*n-a')
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p80s)
+$bx80 = @((Get-Content -Raw -Encoding UTF8 (Join-Path $p80s '.team-project/quality/baseline.json') | ConvertFrom-Json).exceptions | ForEach-Object { "$($_.dt)|$($_.rule)|$($_.path)" }) -join ' ; '
+Check 'v3.80.0 ajuste 2 (D2): run.ps1 start grava as exceções previstas na régua pelo quality.ps1 -Debt (chave normalizada) antes do dev' @{ Code = $r.Code; Out = $r.Out + "`nBX=$bx80" } 0 @('régua: exceção prevista gravada na régua: DT-005 · Q27 · a ↔ b — D-2', 'régua: exceção prevista gravada na régua: DT-005 · Q1 · src/a\.ts → src/b\.ts — D-2', 'BX=DT-005\|Q27\|a ↔ b ; DT-005\|Q1\|src/a\.ts → src/b\.ts', 'dispatch: developer · T-041')
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p80s)
+Check 'v3.80.0 ajuste 2: a exceção já gravada não se grava de novo' $r 0 @('^(?![\s\S]*exceção prevista gravada)', 'dispatch: developer · T-041')
+# ----- D3: o sub-ciclo de um ciclo excetuado é o mesmo débito -----
+$p80q = Join-Path $tmp 'v3800-ciclo'
+Put $p80q 'm.json' '{"limits":{"fileLoc":300,"fanOut":10,"complexity":10,"functionLoc":50,"params":5,"cloneLines":20,"cloneTokens":100},"files":[{"path":"a/d.ts","loc":10,"module":"a","layer":"dominio","functions":[]},{"path":"b/e.ts","loc":10,"module":"b","layer":"dominio","functions":[]},{"path":"c/f.ts","loc":10,"module":"c","layer":"dominio","functions":[]}],"edges":[{"from":"a/d.ts","to":"b/e.ts"},{"from":"b/e.ts","to":"a/d.ts"}],"clones":[],"modules":{"map":[{"name":"a"},{"name":"b"},{"name":"c"}],"source":"03"},"sources":{"edges":"scan","functions":"tool","clones":"tool"},"layers":{"dominio":["a/","b/","c/"]},"duplication":{"pct":1}}'
+Put $p80q 'b1.json' '{"schema":1,"sprint":"0","files":{},"modules":{},"project":{"cycles":[],"clonePairs":[],"layerEdges":[]},"exceptions":[{"dt":"DT-005","rule":"Q27","path":"a ↔ b ↔ c","value":1}]}'
+Put $p80q 'b2.json' '{"schema":1,"sprint":"0","files":{},"modules":{},"project":{"cycles":[],"clonePairs":[],"layerEdges":[]},"exceptions":[{"dt":"DT-005","rule":"Q27","path":"a ↔ c","value":1}]}'
+$qr80 = Join-Path $tmp 'v3800-rows.ps1'
+[System.IO.File]::WriteAllText($qr80, @'
+param([string]$Checks, [string]$MPath, [string]$BPath)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $Checks 'lib.ps1'); . (Join-Path $Checks 'quality-lib.ps1')
+$mo = Get-Content -Raw -Encoding UTF8 $MPath | ConvertFrom-Json
+$bo = Get-Content -Raw -Encoding UTF8 $BPath | ConvertFrom-Json
+$r = Get-QmRows $mo $bo @() @{ Mode = 'reprova'; Why = 't' } @{ architecture = $false; metrics = $false; duplication = $false }
+foreach ($x in $r.Rows) { if ($x.regra -eq 'Q27') { "$($x.regra)=$($x.resultado) :: $($x.linha)" } }
+'@, (New-Object System.Text.UTF8Encoding($true)))
+$o80a = & powershell -NoProfile -ExecutionPolicy Bypass -File $qr80 -Checks $checks -MPath (Join-Path $p80q 'm.json') -BPath (Join-Path $p80q 'b1.json') 2>&1 | Out-String
+$o80b = & powershell -NoProfile -ExecutionPolicy Bypass -File $qr80 -Checks $checks -MPath (Join-Path $p80q 'm.json') -BPath (Join-Path $p80q 'b2.json') 2>&1 | Out-String
+Check 'v3.80.0 D3: o ciclo cujos módulos estão todos num ciclo excetuado passa como sub-ciclo do mesmo DT; com módulo fora dele, reprova' @{ Code = 0; Out = "A=$o80a`nB=$o80b" } 0 @('A=Q27=ok :: [^\r\n]*1 sub-ciclo\(s\) de ciclo excetuado, sob o mesmo DT \(v3\.80\.0\): ciclo a ↔ b', 'B=Q27=falhou')
+# ----- ajuste 4 (D5): 2 ou mais 🔴 da mesma causa param a abertura de Task nova -----
+$o80c = & $lib63 "@('a régua reprova a Q1 na aresta antiga (DT-003)', 'o ciclo Q27 do DT-005 voltou na régua', 'recusado pelo run.ps1 start: git checkout no plano', 'depende da T-155, que não fechou', 'falta o dado do PO', 'a Q1 sem mais nada') | ForEach-Object { Get-BlockClass `$_ }"
+Check 'v3.80.0 ajuste 4: a classe do 🔴 sai do motivo gravado — régua:Q<n>, comando-recusado, dependência, outro' @{ Code = 0; Out = $o80c } 0 @('(?s)^régua:Q1\s+régua:Q27\s+comando-recusado\s+dependência\s+outro\s+outro$')
+$pv80 = (Get-Content -Raw -Encoding UTF8 (Join-Path $checks '..\..\.claude-plugin\plugin.json') | ConvertFrom-Json).version
+$p80b = Join-Path $tmp 'v3800-mesma'; New-Project $p80b
+$sb80b = Join-Path $p80b '.team-project/sprints/1/sprint-backlog.md'
+$red80 = [char]::ConvertFromUtf32(0x1F534)
+Edit-File $sb80b "| $($e.qa) T-041 |" "| $($e.ok) T-041 |"
+Edit-File $sb80b '](plan/) |' '](plan/T-041a-x.md) |'
+Edit-File $sb80b "| $($e.todo) T-041a |" ("| $red80 T-046 | Régua um | 1 | dev | — | [``plan/T-046-r.md``](plan/T-046-r.md) | — | — | teste |`n| $red80 T-047 | Régua dois | 1 | dev | — | [``plan/T-047-r.md``](plan/T-047-r.md) | — | — | teste |`n| $red80 T-048 | Espera | 1 | dev | — | [``plan/T-048-e.md``](plan/T-048-e.md) | — | — | teste |`n| $($e.todo) T-041a |")
+foreach ($f in 'T-041a-x', 'T-046-r', 'T-047-r', 'T-048-e') { Put $p80b ".team-project/sprints/1/plan/$f.md" "# Plano`n" }
+$bl80 = { param([string]$w47) Edit-File $sb80b '| 1 | T-041a | dependência | par PO+Arquiteto desde 2026-09-02 | PO | 2026-09-02 |' ("| 1 | T-041a | dependência | par PO+Arquiteto desde 2026-09-02 | PO | 2026-09-02 |`n| 2 | T-046 | a régua reprova a Q1 na aresta antiga (DT-003) | causa repeated · v$pv80 | Arquiteto | 2026-12-18 |`n| 3 | T-047 | $w47 | causa repeated · v$pv80 | Arquiteto | 2026-12-18 |`n| 4 | T-048 | depende da T-046, que não fechou | causa repeated · v$pv80 | sessão | 2026-12-18 |") }
+& $bl80 'recusado pelo run.ps1 start: o plano manda git checkout'
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p80b)
+Check 'v3.80.0 ajuste 4: 🔴 de classes diferentes (e a dependência, que não conta) não param a fila — a Task nova abre' $r 0 @('^(?![\s\S]*mesma causa)', 'run\.ps1 start -Task T-041a')
+Edit-File $sb80b '| 3 | T-047 | recusado pelo run.ps1 start: o plano manda git checkout |' '| 3 | T-047 | o ciclo antigo voltou: a régua reprova a Q1 na aresta (DT-003) |'
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p80b)
+Check 'v3.80.0 ajuste 4 (D5): 2 🔴 da mesma classe (régua:Q1) → a fila não abre Task nova; degrau 1 numa instância para todas' $r 0 @('PRÓXIMA AÇÃO: 2 Tasks paradas pela mesma causa \(régua:Q1\) — T-046, T-047\.', 'team:architect', "- exceção: DT-<nnn> · Q1", '^(?![\s\S]*run\.ps1 start -Task T-041a)', '^(?![\s\S]*T-048)')
+Edit-File $sb80b "| $($e.todo) T-041a |" "| $($e.build) T-041a |"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p80b)
+Check 'v3.80.0 ajuste 4: a Task já em construção segue, mesmo com 2 🔴 da mesma causa' $r 0 @('^(?![\s\S]*mesma causa)', 'run\.ps1 start -Task T-041a')
+Edit-File $sb80b "| $($e.build) T-041a |" "| $($e.todo) T-041a |"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p80b)
+Check 'v3.80.0 ajuste 4 (D5): a mesma causa depois do degrau 1 → um formulário ao stakeholder para todas (impasse.ps1 ladder), exit 3' $r 3 @('as Tasks T-046, T-047 seguem paradas pela mesma causa \(régua:Q1\) depois do degrau 1', 'impasse\.ps1 ladder', '^(?![\s\S]*run\.ps1 start -Task T-041a)')
 # ==== fim dos casos ====
 try { Stop-Process -Id $script:watchdog.Id -Force -ErrorAction SilentlyContinue } catch { }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

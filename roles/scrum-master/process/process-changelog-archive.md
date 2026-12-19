@@ -9,6 +9,40 @@ Entradas anteriores, **íntegras e inalteradas**. Arquivar é relocar para tirar
 ---
 
 
+## v3.77 — A mesma mudança em vários arquivos é uma Task só: a série conta uma receita no teto de 6, com critério que um comando confere (Arquiteto + Dev) — 14/12/2026
+
+**Instrução:** (stakeholder, 14/12/2026) "imagine uma refatoração que impacta diversos arquivos sendo a mesma tarefa valeria muito a pena ser executada de uma vez"; "aprovo D1 a D6 pela recomendação"; depois, "Assim q terminar pode iniciar os demais e entregue tudo nessa mesma branch como commits diferentes". Plano em `melhorias/plano-lote-de-planos.md`, Entrega B.
+**Classificação:** instrumento (`lib.ps1` `Get-FichaSeries`, `Get-FichaUnits`, `Get-SeriesMax`, `Test-FichaTooBig`; `run.ps1 next` e `Write-SplitAction`; `plan.ps1` regra 41) · regra (`breakdown.md` regra 12 e campo **Série:**; modelo `implementation-plan.md` regra 41; `external-plan.md` `[série]`; `agents/architect.md`; `agents/developer.md`). Papéis movidos: 2 (Arquiteto: a quebra declara a série e o plano a traz uma vez; Dev: aplica a receita em blocos, com o critério a cada bloco).
+
+| Onde | O que muda |
+|---|---|
+| ficha · `breakdown.md` regra 12 | `**Série:** <receita> — <arquivos ou glob> (<n>) · critério: \`<comando>\``: a mesma mudança mecânica em vários arquivos. **Arquivos previstos:** continua com o total. |
+| `run.ps1 next` · `Test-FichaTooBig` | O teto de 6 conta receitas: a série com critério conta 1, mais os arquivos fora dela. Sem critério, não é série. A série acima de `quality.seriesMax` (30) pede a divisão da série ou um **Comandos implicados:**. |
+| `plan.ps1` regra 41 (`série`) | O plano traz a **Série:** com a receita e o critério por comando; a lista fechada tem todos os arquivos da série (R7). |
+| dev | Aplica a receita em blocos de até 6 arquivos e roda o critério a cada bloco; o arquivo que não cabe na receita é 🔺 GAP. |
+
+**Por quê:** no S9 do garden, o teto de 6 partiu 24 migrações da mesma receita em 5 Tasks (T-157 a T-161); cada uma pagou de novo o plano, o dev, o `verify` e o fechamento. O custo que o teto evita (o plano que cresce mais rápido que a Task) vem de decisões por arquivo; a receita repetida não tem decisão nova por arquivo. O critério por comando é a trava para a série não virar porta larga.
+
+**Quem passa a ser cobrado de forma diferente:** o Arquiteto da quebra declara a série com o critério, em vez de partir a Task; o do plano escreve a receita uma vez. O dev aplica em blocos e roda o critério a cada um.
+
+**Conflitos:** a v3.53.2 (teto de 6 por Task) segue com o mesmo valor; muda o que se conta. A regra 22 (30 KB) segue: o plano com série não repete o passo por arquivo. A R7 (lista fechada) não muda.
+
+**Como saberemos que funcionou (no próximo sprint do garden):** a mudança repetida de mais de 6 arquivos sai numa Task com série, não em várias; o custo total dessas Tasks (plano + dev + verify) cai pela metade em relação às Tasks partidas; nenhuma série reprova no portão por arquivo fora da receita.
+
+**Projeto antigo:** nada a fazer. Ficha sem **Série:** segue igual.
+
+**Evidência (R19):** `run-all-tests.ps1 -Suites check -Only 'v3\.77\.0|v3\.76\.0|v3\.53|v3\.57\.7|v3\.75\.0|v3\.67\.11|v3\.60\.0'` → 303 casos · 0 falharam · `-Full` → 1633 casos · 0 falharam · FIM exit=0 · C3 ok (R17 bloco v3.77 com 3327 bytes, 3 entradas vivas)
+
+**Pendente do stakeholder:** nada.
+
+### Addendum v3.77.1 — o quadro separa o plano pronto do plano por fazer, e o link do plano vai à coluna pelo `next` (SM) — 14/12/2026
+
+**Instrução:** (stakeholder, 14/12/2026) relato do S9 do garden ("108 sendo planejadas, 98 com plano"); depois, "sim" ao conserto proposto.
+**Classificação:** instrumento (`kanban.ps1`, `team-view.ps1`, `plain.ps1`, `lib.ps1`, `run.ps1 next`) · regra (`sprint-run.md`: o 🟦 em duas etapas; o link do plano é do `next`, não da sessão).
+**Por quê:** a marca 🟦 vale do disparo do plano até o dev começar, e o quadro a chamava só de "Sendo planejadas": 98 planos prontos e 10 nunca escritos apareciam juntos. A coluna Plano ficava em "a escrever" porque o link era passo à mão da sessão, que os planos em grupo (v3.76) multiplicaram. A marca não muda, para o Registro de transições e o R24 seguirem iguais.
+
+---
+
 ## v3.76 — Os planos que leem o mesmo código saem de um Arquiteto só: o grupo cresce até o contexto que ele ocupa, e a falta de ficha deixa de mandar a História inteira (SM + Arquiteto) — 14/12/2026
 
 **Instrução:** (stakeholder, 14/12/2026) "Não seria possível uma organização das fichas encontrando todas as que são semelhantes e assim o teto fica variável pelo contexto da tarefa"; depois, "aprovo D1 a D6 pela recomendação, comece pela entrega A". Plano em `melhorias/plano-lote-de-planos.md`, Entrega A.
