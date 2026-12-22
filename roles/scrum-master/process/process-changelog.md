@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.78`](process-changelog-archive.md) | O quadro para quem acompanha: o Agora dentro do Resumo, o burndown pelo Registro e as decisões pendentes pela mesma lista do aviso (SM) — 15/12/2026 |
 | [`v3.77`](process-changelog-archive.md) | A mesma mudança em vários arquivos é uma Task só: a série conta uma receita no teto de 6, com critério que um comando confere (Arquiteto + Dev) — 14/12/2026 · *com addendum v3.77.1* |
 | [`v3.76`](process-changelog-archive.md) | Os planos que leem o mesmo código saem de um Arquiteto só: o grupo cresce até o contexto que ele ocupa, e a falta de ficha deixa de mandar a História inteira (SM + Arquiteto) — 14/12/2026 |
 | [`v3.75`](process-changelog-archive.md) | A Task dividida herda o plano: o run grava o plano filho pelos passos da Base e o Arquiteto só o ajusta (SM + Arquiteto) — 13/12/2026 |
@@ -119,6 +120,25 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 ---
 
+## v3.81 — As invariantes do run: o next só manda o que o start aceita, o script grava o estado que confere, o bloqueio é dado e o que se repete sobe na 2ª vez (SM + Arquiteto) — 22/12/2026
+
+**Instrução:** (stakeholder, 21/12/2026) sobre o S9 do garden, parado com a T-132b mandada 4 vezes e recusada 4 vezes: "não entendi pq esses erros ainda acontecem com tanto já mexemos no plugin, avalie melhor profundamente". No formulário: D-1 não congelar, mas a atualização põe as Tarefas abertas no modelo novo; D-2 o script anota a dependência da decisão do GAP; D-3 2 vezes para tudo; D-4 o 🔴 que segura outra sobe na hora; D-5 tirar o pedido à sessão; D-6 uma versão só. Plano em `melhorias/plano-invariantes-do-run.md`.
+**Classificação:** instrumento (`run.ps1` `next`, `start` e `done`: `Get-StartRefusals`, `Invoke-StartGate`, `Invoke-VersionPass`, `Invoke-HoldingBlockStop`, `Register-Repeat`; `lib.ps1` `Add-BoardDeps`, `Get-KanbanLoopText`, `Get-BlockWaitIds`, `Get-HoldingBlocks`, `Get-PlanPrereqTasks`, `$script:NextLoopMax`; `mark.ps1` `-WaitsFor` e `-Decision`; `release.ps1` C3) · regra (`impasse-matrix.md` R-B e §5; modelo `implementation-plan.md`; `agents/task-runner.md`; `rituals/team-update.md`). Papéis movidos: 1 (a sessão deixa de acertar a coluna **Depende de**: o script grava).
+
+| Garantia | O que o script faz |
+|---|---|
+| I1 · o `next` só manda o que o `start` aceita | Uma função lista as recusas do `start` (bloqueada, replan, sobra, comandos, negado, dependência, exceções, tamanho); o `next` a chama antes do executor e leva cada recusa ao dono dela. |
+| I2 · o script grava o que confere | A dependência que o plano diz (§3, ou `**Depende de (decisão do GAP):** T-<n>`) vai ao **Depende de** pelo script. Nenhuma saída manda a sessão acertar arquivo que um script lê. |
+| I3 · o bloqueio é dado | `mark.ps1 -To blocked` pede `-Reason`; `-Cause outside` pede `-Decision`; `-Cause dependency -WaitsFor` grava a espera no quadro, sem 🔴. O 🔴 antigo "dependência: T-<n>" migra. |
+| I4 · a 2ª vez sobe | A mesma ação com o mesmo retrato sai uma vez (o retrato do `kanban.md` sem o relógio); o teto no mesmo ponto vai ao Arquiteto na 2ª e a 🔴 na 3ª; a mesma recusa do `start` depois da volta do dono → 🔴 `repeated`. |
+| I5 · o 🔴 que segura sobe na hora | O 🔴 no **Depende de** de outra Task vai ao degrau 1 no mesmo `next`; segue em 🔴 → porta única. |
+
+**Por quê:** cada versão desde a v3.70 fechou um caso, e o caso seguinte era o mesmo erro por outro caminho: o `next` e o `start` conferiam coisas diferentes, a sessão era dona de um estado que o script lia, o 🔴 aceitava qualquer motivo, e o detector de laço olhava um arquivo que o relógio muda. No garden, a T-132b repetiu 4 vezes, a T-159 ficou 🔴 por um motivo falso (o relatório tinha `### Parei no passo`), 9 Tasks esperaram por ela sem ninguém chamado e o teto voltou 6 vezes no mesmo ponto.
+
+**Quem passa a ser cobrado de forma diferente:** quem marca 🔴 com causa `outside` cita a decisão (`-Decision`). O Arquiteto escreve a espera nova da decisão do 🔺 GAP no campo fixo. A sessão não edita mais o **Depende de**. Cada entrada do CHANGELOG diz, em **Tarefas abertas:**, o que a versão muda para o sprint em curso.
+
+**Conflitos:** a v3.70.1 (R-B) sai de 2 repetições para 1 (D-3). A v3.80.0 (versão nova) passa a cobrir as 🟨 e a gravar a dependência pelo script, no lugar de pedi-la à sessão. A v3.73.0 (🔴 `repeated` depois de 2 idas ao dono) segue.
+
 ## v3.80 — A fila sem parada evitável: a dependência que o plano diz vai ao quadro, a exceção que o Arquiteto decide o script grava, e a mesma causa para a fila uma vez (SM + Arquiteto) — 19/12/2026
 
 **Instrução:** (stakeholder, 19/12/2026) sobre o S9 do garden, com 11 Tasks paradas ao mesmo tempo: "preciso saber se é por dependência de outras tarefas e se for por qual motivo não poderia ter sido melhor organizada a execução ordenando por dependência primeiro antes de executá-la?". No formulário, as seis recomendadas: D1 barrar o passo a passo e a sessão acerta o quadro; D2 o processo grava a exceção, sozinho; D3 o sub-ciclo é a mesma dívida; D4 conferir todos os planos e refazer juntos; D5 2 paradas da mesma causa; D6 uma versão só. Plano em `melhorias/plano-v3.80-fila-sem-parada-evitavel.md`.
@@ -175,54 +195,3 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 **Pendente do stakeholder:** nada.
 
 ---
-
-## v3.78 — O quadro para quem acompanha: o Agora dentro do Resumo, o burndown pelo Registro e as decisões pendentes pela mesma lista do aviso (SM) — 15/12/2026
-
-**Instrução:** (stakeholder, 15/12/2026) "Preciso conseguir ler o avanço do sprint, e agora está bem confuso": remover do `kanban.md` a Série e o Registro de transições; corrigir o gráfico do Burndown e remover a tabela abaixo dele; o Resumo e o Agora "melhor explicitados e atualizados para de maneira simples indicar o que está sendo trabalhado"; e o "Precisa de você: 15 decisões" com a seção "Decisões pendentes do stakeholder" vazia. No formulário: "Todas, com a tabela" e "Resumo com o agora".
-**Classificação:** instrumento (`kanban.ps1`; `lib.ps1` `Merge-SprintRecord`, `Get-DoneDates`, `Get-SprintSchedule`; `mark.ps1`; `plain.ps1` `Format-PlainNowLine`, `Format-PlainPendingTable`, `Get-PlainBlockInfo`, `Get-PlainBlockReason`; `hooks/common.ps1` `Write-NowSection`) · regra (modelo `kanban.md`; `sprint-backlog.md`). Papéis movidos: 1 (SM: não escreve mais a tabela "Decisões pendentes do stakeholder"; a pendência sobe pela §7, com `pending.ps1 add`).
-
-| Onde | O que muda |
-|---|---|
-| `kanban.md` · Resumo | A seção "## Agora" vira a linha **Agora**, em frase: a parte, a etapa, quem trabalha, fazendo o quê, desde quando e quem chamou. O hook a regrava a cada ação, com a hora do Resumo. A última parte pronta vai no Andamento. O **Parado** diz o motivo pela causa do bloqueio, quem destrava e desde quando. |
-| `kanban.md` · Burndown | Só o gráfico. O restante de cada dia vem do Registro de transições: a parte sai do restante no dia em que fica ✅. A tabela por dia sai. |
-| `kanban.md` · Série e Registro | Vão sempre ao `consumption.md` do sprint, também quando ele já tem as duas seções vazias do modelo. O `mark.ps1` faz o mesmo antes de gravar a transição. |
-| `kanban.md` · Controle | "Decisões pendentes do stakeholder" é gerada das pendências abertas do README §7, de qualquer sprint, a mesma conta do "Precisa de você". |
-
-**Por quê:** no S9 do garden, o burndown marcava 0 em todos os dias e saltava para 101,25 hoje. O modelo do `consumption.md` traz a Série vazia, então a linha 0 ficava no quadro e o `mark.ps1` gravava a partir da linha de separação da tabela. O Resumo (18:50) e o Agora (19:08) diziam horas diferentes, e o motivo da T-172 parada saía "os testes passaram do tempo máximo": "teto" casava dentro de "Arquiteto". O aviso pedia 15 decisões que a tabela não mostrava.
-
-**Quem passa a ser cobrado de forma diferente:** o SM não preenche mais a tabela de decisões pendentes. A pendência decidida ou superada sai da §7 com `pending.ps1 resolve`, senão continua contando.
-
-**Conflitos:** a v3.60 (Série e Registro no consumo) segue, agora sem exceção. A v3.57.1 (o Agora por ação, com horários fixos) segue, dentro do Resumo. A R24 não muda: o Registro continua sendo a fonte das transições.
-
-**Como saberemos que funcionou (no próximo sprint do garden):** o kanban não tem mais Série nem Registro depois da primeira rodada; o burndown cai no dia em que cada parte fica pronta; a linha Agora e a hora do Resumo mudam a cada ação; o número do "Precisa de você" é o número de linhas da tabela.
-
-**Projeto antigo:** nada a fazer. A próxima rodada regrava o quadro. As pendências antigas da §7 aparecem na tabela até serem resolvidas.
-
-**Evidência (R19):** `run-all-tests.ps1 -Only 'v3\.78\.0|v3\.54\.2|v3\.59\.0|v3\.57\.1|v3\.63\.0 I|v3\.60\.0'` → 292 casos · 1 falhou (a paridade da v3.62.0, intermitente: sozinha, 8 casos · 0 falharam) · `-Full` → 1647 casos · 0 falharam · FIM exit=0 · C3 ok
-
-**Pendente do stakeholder:** nada.
-
-### Addendum v3.78.1 — direto ao stakeholder só a pergunta que é dele: o comando pela mesma G14, o cenário pelo QA e a configuração sem mudança fora do formulário (SM + Arquiteto + QA) — 16/12/2026
-
-**Instrução:** (stakeholder, 16/12/2026) "Se o requisito é qualidade pq eu devo liberar comando de validar isso? Não seria próprio do processo essa autorização?"; "por qual motivo a escalada para o arquiteto e PO não resolveu?"; "Existem outros casos? Mantemos a via única de escalada sem puxadinhos?"; "pode fazer". Depois de liberar: "veja o que deu agora" (o segundo formulário).
-**Classificação:** instrumento (`hooks/pre-tool.ps1` modo biblioteca e `Get-RunListMisses`; `lib.ps1` `Get-PlanCommandGaps`, `Test-PluginScriptText`; `run.ps1 allow` e `done -Result env`; `plan.ps1`; `knowledge.ps1`) · regra (matriz de impasses §1 e §1d; `workflow-sprint.md`; modelo `retrospective.md`; modelo `implementation-plan.md`). Papéis movidos: 1 (QA: confere o começo do cenário antes do formulário do estado de partida).
-
-| Onde | O que muda |
-|---|---|
-| `commands` · regra 32 | O que falta se lê pela **mesma** `Test-CommandText` da G14 (o `pre-tool.ps1` em modo biblioteca), não por um corte próprio. O script do plugin nunca falta; a leitura entre parênteses (`(Get-Content … \| …).Count`) também não. |
-| `starting-state` | A rota espera o QA (`waitsFor qa`). Ajustou o `.scn`: o accept de novo, sem formulário. O cenário está certo: `impasse.ps1 ladder` e o formulário só com o estado de partida ou a prova por teste. |
-| fechamento · configuração | A contagem de reparos e os comandos que ficam em `runCommands` vão a **Configuração para acompanhar** no `lessons.md`, sem formulário. |
-
-**Por quê:** no S9 do garden, a T-144 declarou o `quality.ps1` do plugin. A conferência do plano o deu por faltante, o formulário pediu a liberação, o `run.ps1 allow` recusou gravá-lo (a G14 já o libera pelo caminho) e o formulário voltou dizendo que a autorização não ficou. O mesmo corte gravou `(Get-Content` e `ConvertFrom-Json).duplicates` no `runCommands` em 15/12. A porta única estava certa; a classificação antes dela, não. No S8, a proposta "27 reparos… não mexer agora (recomendado)" foi formulário.
-
-**Quem passa a ser cobrado de forma diferente:** o QA, no estado de partida, antes do stakeholder.
-
-**Conflitos:** a decisão de 06/12 (tipos diretos) segue: `commands`, `starting-state` e `configuration` continuam diretos; muda o que chega a eles. A v3.64.1 (script do plugin fora do `runCommands`) segue, agora com a mesma leitura na conferência do plano.
-
-**Como saberemos que funcionou (no próximo sprint do garden):** nenhum formulário de comandos para script do plugin ou leitura; o formulário de comandos só com comando novo do projeto; nenhum estado de partida no formulário sem a conclusão do QA; o formulário do fechamento sem a proposta "não mexer".
-
-**Projeto antigo:** o `runCommands` do garden tem `(Get-Content` e `ConvertFrom-Json).duplicates`, sobras do corte antigo; não liberam nada e podem sair quando o stakeholder quiser.
-
-**Evidência (R19):** os planos do S9 do garden pela conferência nova → nenhum com comando faltante (antes: T-144 e os de `(Get-Content … | …)`); `run-all-tests.ps1 -Only 'v3\.78\.1|v3\.55\.0|v3\.64\.1|v3\.54\.2|v3\.65\.14|G14|v3\.62\.2|v3\.70\.0'` → 777 casos · 1 falhou (a paridade PAR-11 da v3.62.0, intermitente: sozinha, 8 casos · 0 falharam) · `-Full` → 1653 casos · 4 falharam (v3.62.2 ×2, v3.67.1 ⚠️, verify mutation -Only: intermitentes de espera; sozinhos, 168 casos · 0 falharam) · C3 ok
-
-**Pendente do stakeholder:** o `plugin-update` quando o próprio stakeholder digitou `/team update` (confirmar de novo ou aplicar e resumir) — fora desta entrega.

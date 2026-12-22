@@ -13,6 +13,29 @@
 
 ---
 
+## v3.81.0 — 2026-12-22
+**Branch:** `feat/v3.81.0` a partir de `develop` (`3c07454`, com a v3.80.0) · **Origem:** o run do S9 do garden parado em 21/12 (a T-132b mandada 4 vezes e recusada 4 vezes; a T-159 em 🔴 por um motivo falso, segurando 9 Tasks) e a pergunta do stakeholder ("por que esses erros ainda acontecem com tanto que já mexemos no plugin?") · **Processo:** v3.81 (SM + Arquiteto) · **Plano:** `melhorias/plano-invariantes-do-run.md` (D-1 a D-6 de 21/12) · **Regra nova:** nenhuma (cinco garantias no lugar de regras pontuais)
+
+**O problema:**
+- A T-132b esperava a T-159, e só a decisão do 🔺 GAP no plano dizia. O `start` a recusava pela regra 42 e mandava "a sessão acrescenta" no quadro; a sessão não acrescentava, e o `next` a mandava de novo.
+- O detector de laço (v3.70.1) não disparou: o `kanban.md` muda a cada chamada (previsão "falta ~5,2 h · termina às 02:01", Rodadas, custo), e o retrato nunca se repetia. No `next-history.jsonl` do garden, a mesma chave saiu 8 vezes, cada uma com contagem 1.
+- A T-159 estava 🔴 porque "o parser não reconhece ## Parei no passo". Era falso: a regex lê a seção, e o relatório a tinha. O 🔴 com causa `outside` não pedia a decisão de ninguém.
+- As 9 Tasks que esperavam a T-159 viraram 🔴 "dependência: T-159 ainda parada". A classe delas era 'outro', e nenhuma parada as via. O teto de contexto voltou 6 vezes no mesmo ponto, sem limite.
+
+**O que entra (as cinco garantias):**
+- **I1 · o `next` só manda o que o `start` aceita** (`run.ps1` `Get-StartRefusals`, `Invoke-StartGate`): o `start` e o `next` leem a mesma lista de recusas (bloqueada, replan, sobra, comandos, negado, dependência, exceções, tamanho). Antes do executor, a recusa vai ao dono dela: a dependência o script grava, o tamanho vai à divisão, o resto ao Arquiteto em instância curta. A mesma recusa depois da volta do dono → 🔴 `repeated`.
+- **I2 · o script grava o estado que ele confere** (`lib.ps1` `Add-BoardDeps`): a dependência que o plano diz (§3 ou o campo novo `**Depende de (decisão do GAP):** T-<n>`, D-2) vai à coluna **Depende de** pelo script, no `next`, no `start` e no `mark`. Nenhuma PRÓXIMA AÇÃO manda a sessão acertar quadro, plano ou Bloqueios; um caso da suíte confere.
+- **I3 · o bloqueio é dado** (`mark.ps1`): `-To blocked` sem `-Reason` recusa; `-Cause outside` pede `-Decision` (quem concluiu que não é do time e onde); `-Cause dependency -WaitsFor T-<n>` grava a espera no quadro, e a Task não fica 🔴: a fila a segura até a outra fechar. O 🔴 antigo "dependência: T-<n>" migra sozinho no `next`.
+- **I4 · a mesma coisa duas vezes sobe** (D-3, `$script:NextLoopMax = 1`, `Get-KanbanLoopText`): a mesma ação com o mesmo retrato sai uma vez; a 2ª vai ao Arquiteto, a 3ª ao PO, a 4ª à porta única. O retrato do `kanban.md` é só o quadro e os Bloqueios, sem a previsão. O teto no mesmo ponto: 2ª vez → Arquiteto divide o passo, 3ª → 🔴 `repeated`.
+- **I5 · o 🔴 que segura outra Task sobe na hora** (D-4, `Get-HoldingBlocks`, `Invoke-HoldingBlockStop`): o `next` vai ao degrau 1 (PO + Arquiteto, "confira o motivo no disco") no mesmo instante; se segue em 🔴, vai à porta única (`impasse.ps1 ladder`, exit 3). Estado em `handoff/S<n>-segura.json`.
+- **A versão nova põe as Tasks abertas no modelo dela** (D-1, D-5, `Invoke-VersionPass`, era o `Invoke-PlanRecheck`): no primeiro `next` da versão, os planos ⬜, 🟦 e 🟨 passam pelo que o `start` recusaria; a dependência o script grava, o resto vai ao Arquiteto num pedido só. Sem congelar o sprint. O C3 (`release.ps1`) exige a linha **Tarefas abertas:** na entrada do CHANGELOG.
+- Textos de `gate.ps1`, `impasse.ps1`, `hooks/pre-tool.ps1`, `plan.ps1` e do loop do PO com `-Decision`; `impasse-matrix.md` (R-B e as linhas de dependência e de 🔴 que segura), modelo `implementation-plan.md`, `agents/task-runner.md`, `rituals/team-update.md`.
+
+**Tarefas abertas:** o primeiro `next` desta versão grava no **Depende de** a dependência que o plano de cada Task aberta diz (incluindo a 🟨), tira de 🔴 a Task que só esperava outra e leva ao degrau 1 a Task em 🔴 que segura outra. Planos com comando recusado vão ao Arquiteto num pedido só. Nada a fazer à mão.
+
+**No garden:** a T-132b ganha a T-159 no **Depende de** e sai da fila sem disparo; as 9 Tasks "dependência: T-159 ainda parada" voltam à fila com a espera no quadro; a T-159 vai ao degrau 1 com "confira o motivo no disco" (o relatório tem `### Parei no passo`).
+
+---
 ## v3.80.0 — 2026-12-19
 **Branch:** `feat/v3.80.0` a partir de `develop` (`6f98f23`, com a v3.79.0) · **Origem:** as 11 Tasks paradas ao mesmo tempo no S9 do garden e a pergunta do stakeholder ("por qual motivo não poderia ter sido melhor organizada a execução ordenando por dependência primeiro?") · **Processo:** v3.80 (SM + Arquiteto) · **Plano:** `melhorias/plano-v3.80-fila-sem-parada-evitavel.md` (D1–D6 de 19/12) · **Regras novas:** 42 e 43 do plano
 

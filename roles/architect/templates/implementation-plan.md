@@ -64,7 +64,7 @@ Salvo em `.team-project/sprints/<n>/plan/<T-ID>-<slug>.md` (sem sprint corrente,
 |---|---|---|---|
 | `<comando literal>` | Passo <n> / seção 7 | `<--version, --help ou equivalente>` | `<literal>` |
 
-**Pré-requisito que nasce em outra Task** (regra 42, v3.80.0): o T-ID dela vai em **Saída real** ou **Atende ao plano?** (`ausente hoje — nasce na T-<nnn>` · `sim, depois da T-<nnn>`) e no **Depende de** do quadro — a sessão acerta a coluna. A Task que não espera escreve `não: <o contorno>` em **Atende ao plano?**.
+**Pré-requisito que nasce em outra Task** (regra 42, v3.80.0): o T-ID dela vai em **Saída real** ou **Atende ao plano?** (`ausente hoje — nasce na T-<nnn>` · `sim, depois da T-<nnn>`) — o `run.ps1 next` grava a coluna **Depende de** do quadro antes do executor (v3.81.0), sem ninguém editar o quadro. A Task que não espera escreve `não: <o contorno>` em **Atende ao plano?**. A decisão do 🔺 GAP que passa a esperar outra Task diz isso num campo fixo, logo abaixo dela: `**Depende de (decisão do GAP):** T-<nnn>[, T-<nnn>]` — é a mesma espera da §3 (v3.81.0, D-2).
 
 **Parada incondicional.** Pré-requisito da primeira tabela **ausente** (não instalado, fora do caminho, medição falhando) ou fora da faixa ao iniciar o passo 1: o dev **para e abre 🔺 GAP** — não instala, não troca por equivalente, não segue.
 
