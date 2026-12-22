@@ -251,7 +251,7 @@ try {
     # o run.ps1 next respeita. No garden (S9, T-162) só o plano dizia, e o dev começou antes da T-155 e parou no passo 0.
     $pq = @(Get-PlanPrereqGaps $Root $path $text)
     if (-not (Get-PlanPrereqTasks $text).Count) { Add-Result 'dependência' 'n-a' 'a §3 não cita Task como origem de pré-requisito' }
-    elseif ($pq.Count) { Add-Result 'dependência' 'falhou' ("a §3 diz que o pré-requisito vem de $(($pq | ForEach-Object { $_.Id }) -join ', '), aberta(s) no quadro e fora de **Depende de:** da Task (nem pela cadeia) — a sessão acerta o quadro (coluna Depende de: $(@($pq | ForEach-Object { $_.Missing }) -join ', ')); a Task que não espera escreve 'não: <o contorno>' em Atende ao plano? (regra 42)") }
+    elseif ($pq.Count) { Add-Result 'dependência' 'falhou' ("a §3 diz que o pré-requisito vem de $(($pq | ForEach-Object { $_.Id }) -join ', '), aberta(s) no quadro e fora de **Depende de:** da Task (nem pela cadeia) — o run.ps1 next grava o quadro antes do executor, v3.81.0 (coluna Depende de: $(@($pq | ForEach-Object { $_.Missing }) -join ', ')); a Task que não espera escreve 'não: <o contorno>' em Atende ao plano? (regra 42)") }
     else { Add-Result 'dependência' 'ok' "as Tasks que a §3 cita estão fechadas ou em **Depende de:** (direta ou pela cadeia)" }
 
     # ---------- 43 · as exceções da régua que o plano prevê (v3.80.0, ajuste 2; D2) ----------

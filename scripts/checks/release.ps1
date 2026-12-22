@@ -59,6 +59,13 @@ try {
     if ([System.Text.Encoding]::UTF8.GetByteCount($pc) + $bom -ne $disk) { $r17 += "leitura UTF-8 ($([System.Text.Encoding]::UTF8.GetByteCount($pc)) B) ≠ disco ($disk B): arquivo com encoding inesperado" }
     if ($r17.Count) { Add-Result 'R17' 'falhou' ($r17 -join '; ') } else { Add-Result 'R17' 'ok' $r17ok }
 
+    # ---------- tarefas (v3.81.0, D-1): a entrega diz o que muda para as Tasks de um sprint em curso ----------
+    # A atualização não congela o sprint: o primeiro next da versão nova põe as Tasks abertas no modelo dela. A entrada do
+    # CHANGELOG diz, na linha **Tarefas abertas:**, o que isso faz (ou "nada muda") — quem atualiza no meio do sprint lê ali.
+    $topBlk = [regex]::Match($ch, '(?ms)^## v\d+\.\d+\.\d+\s.*?(?=^## v\d|\z)')
+    if ($topBlk.Success -and $topBlk.Value -match '(?m)^\*\*Tarefas abertas:\*\*\s*\S') { Add-Result 'tarefas' 'ok' "a entrada v$v2 do CHANGELOG diz o que muda para as Tasks abertas" }
+    else { Add-Result 'tarefas' 'falhou' "a entrada v$v2 do CHANGELOG sem a linha **Tarefas abertas:** (o que a versão muda para as Tasks de um sprint em curso, ou 'nada muda')" }
+
     # ---------- .ps1 em UTF-8 com BOM (requisito: Windows PowerShell 5.1 lê .ps1 sem BOM como ANSI) ----------
     $ps1 = @(Get-ChildItem -LiteralPath $Root -Recurse -File -Filter '*.ps1' | Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' })
     $noBom = @()
@@ -198,7 +205,7 @@ try {
     else { Add-Result 'órfãos' 'ok' "$($templates.Count) modelos, todos referenciados" }
 
     Write-Results "C3 · entrega v$v1"
-    if (@($script:Results | Where-Object { $_.Regra -in 'R17', 'R18', 'ps1-5.1', 'ownership', 'impasses', 'porta' -and $_.Resultado -eq 'falhou' }).Count) { exit 1 }
+    if (@($script:Results | Where-Object { $_.Regra -in 'R17', 'R18', 'tarefas', 'ps1-5.1', 'ownership', 'impasses', 'porta' -and $_.Resultado -eq 'falhou' }).Count) { exit 1 }
     exit 0
 } catch {
     [Console]::Error.WriteLine("C3: erro — $($_.Exception.Message)")
