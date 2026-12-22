@@ -1538,7 +1538,7 @@ if ($r.Out -match 'Não fecham:[^\r\n]*F-001') { $fail++; Write-Output '---- F-0
 $rp = Join-Path $tmp 'fonte'
 Put $rp '.claude-plugin/plugin.json' '{ "name": "team", "version": "9.1.0" }'
 Put $rp 'README.md' "# Plugin`n`n> **Versão atual: v9.1.0** · x`n"
-Put $rp 'CHANGELOG.md' "# Changelog`n`n## v9.1.0 — 2026-10-02`n`nx`n"
+Put $rp 'CHANGELOG.md' "# Changelog`n`n## v9.1.0 — 2026-10-02`n`nx`n`n**Tarefas abertas:** nada muda.`n"
 Put $rp 'roles/scrum-master/process/process-changelog.md' "# Processo`n`n## v9.1 — Teste (SM) — 02/10/2026`n`ncurto`n`n---`n"
 Put $rp 'roles/scrum-master/templates/modelo.md' "# modelo`n"
 Put $rp 'roles/scrum-master/README.md' "usa templates/modelo.md`n"
@@ -1884,7 +1884,7 @@ $r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
 Check 'v3.71.0 M1: models.json com "developer" — a chave vence, sem escalonamento' @{ Code = $(if ($r.Code -eq 0 -and $r.Out -notmatch 'escalonamento') { 0 } else { 1 }); Out = $r.Out } 0 @()
 Remove-Item -LiteralPath (Join-Path $p '.team-project/models.json') -Force
 # v3.73.0: Task em 🔴 — o start recusa (exit 2) e manda devolver a linha 🔴 à sessão; mark -Reopen apaga o registro.
-$null = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'decidir a regra do lote', '-Cause', 'outside', '-Root', $p)
+$null = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'blocked', '-Reason', 'decidir a regra do lote', '-Cause', 'outside', '-Decision', 'D-1', '-Root', $p)
 $r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p)
 Check 'v3.73.0: start com a Task em 🔴 — recusa (exit 2), sem dev, e o executor devolve a linha 🔴 · a fila segue' $r 2 @('está em 🔴', 'T-041 🔴 bloqueada · a fila segue', '^(?![\s\S]*dispatch: developer)')
 $null = Invoke-Check 'mark.ps1' @('-Task', 'T-041', '-To', 'build', '-Reopen', 'resume', '-Root', $p)
@@ -2173,6 +2173,8 @@ Put $p '.team-project/.ask-route' ('{"rota":"ambiente","task":"T-041","motivo":"
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 $ar694 = if (Test-Path -LiteralPath (Join-Path $p '.team-project/.ask-route')) { 'rota=fica' } else { 'rota=apagada' }
 Check 'v3.69.4: next com a decisão do stakeholder sobre a mesma Task pendente → formulário e mark blocked; não constrói nem apaga a rota (antes: "superado: a fila andou")' @{ Code = $r.Code; Out = $r.Out + "`n$ar694" } 3 @('PRÓXIMA AÇÃO: formulário ao stakeholder antes de construir T-041', 'mark\.ps1 -Task T-041 -To blocked .* -Cause environment', 'rota=fica', '^(?![\s\S]*PRÓXIMA AÇÃO: construir)')
+# v3.81.0 (D-3): o next anterior já mandou 'construir T-041' com o mesmo estado — sem apagar o histórico, a 2ª vez é laço
+Remove-Item -LiteralPath (Join-Path $p '.team-project/next-history.jsonl') -Force -ErrorAction SilentlyContinue
 Put $p '.team-project/.ask-route' ('{"rota":"ambiente","task":"T-099","motivo":"outra","at":"' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '"}')
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p)
 Check 'v3.69.4: rota de OUTRA Task → a fila anda (construir T-041)' $r 0 @('PRÓXIMA AÇÃO: construir T-041')
@@ -5677,7 +5679,7 @@ $r = & $g63 $pg64
 Check 'v3.63.1: interrupção com janela do sistema (prova de ambiente) → reparo e retomada direto, sem diagnóstico' $r 0 @('reparar o alvo e repetir o aceite', '^(?![\s\S]*diagnosticar a falha)')
 $r = & $g63 $pg64
 $r2 = & $g63 $pg64
-Check 'v3.63.1 pedido 7 (v3.70.3: pela R-B, o contador próprio saiu): o mesmo result.json pedindo reparo de novo (o aceite não rodou depois) → na 3ª vez, o Arquiteto em vez de repetir' @{ Code = $r2.Code; Out = "1: $($r.Out)`n2: $($r2.Out)" } 0 @('1: [\s\S]*reparar o alvo e repetir o aceite', '2: [\s\S]*PRÓXIMA AÇÃO: laço: Arquiteto em instância nova — o next mandou a mesma ação 3 vezes[^\r\n]*reparar o alvo e repetir o aceite', '2: [\s\S]*contexto do laço \(o que o next mandaria de novo — não repita\): Agent: team:operator')
+Check 'v3.63.1 pedido 7 (v3.70.3: pela R-B; v3.81.0, D-3: o Arquiteto na 2ª, o PO na 3ª): o mesmo result.json pedindo reparo de novo (o aceite não rodou depois) → na 3ª vez, o PO em vez de repetir' @{ Code = $r2.Code; Out = "1: $($r.Out)`n2: $($r2.Out)" } 0 @('1: [\s\S]*reparar o alvo e repetir o aceite', '1: [\s\S]*PRÓXIMA AÇÃO: laço: Arquiteto em instância nova — o next mandou a mesma ação 2 vezes[^\r\n]*reparar o alvo e repetir o aceite', '2: [\s\S]*PRÓXIMA AÇÃO: laço: PO decide', '2: [\s\S]*contexto do laço \(o que o next mandaria de novo — não repita\): Agent: team:operator')
 # Alvo preso (pedidos 5 e 7): um accept.ps1 "órfão" de mentira (o nome do script conta: é o que o -Kill reconhece) e um processo de fora.
 $fk64 = Join-Path $tmp 'v3640-fake'; Put $fk64 'accept.ps1' "Start-Sleep -Seconds 90`n"
 $orf = Start-Process powershell -ArgumentList @('-NoProfile', '-File', (Join-Path $fk64 'accept.ps1')) -PassThru -WindowStyle Hidden
@@ -6276,6 +6278,8 @@ $r = & $g63 $pg10
 Check 'v3.65.12: o mesmo aceite recusado depois do Arquiteto → degrau 1 (porta única v3.70.0), e a fala sem build, cache, hash nem arquivo' $r 0 @('PRÓXIMA AÇÃO: degrau 1 — [^\r\n]*o Arquiteto já tratou a geração do app', 'PARA O STAKEHOLDER: Apareceu um problema técnico', '^(?![\s\S]*PARA O STAKEHOLDER:[^\r\n]*(apk|hash|cache|build|APK))')
 # Recusado de novo por um aceite novo (o operator repetiu o aceite): a 2ª recusa vai ao Arquiteto, a 3ª ao stakeholder.
 Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/sprints/1/gate.json') -Force -ErrorAction SilentlyContinue
+# v3.81.0 (D-3): no campo o operator reconstrói (outro APK, outra ação); aqui o APK é o mesmo — o histórico sai para a ação não contar como laço
+Remove-Item -LiteralPath (Join-Path $pg10 '.team-project/next-history.jsonl') -Force -ErrorAction SilentlyContinue
 & $st10 '2026-11-21 10:00:00'; $r = & $g63 $pg10
 Check 'v3.65.12: nova recusa, 1ª vez → operator reconstrói e repete o aceite' $r 0 @('team:operator', '^(?![\s\S]*team:architect)')
 & $st10 '2026-11-21 10:30:00'; $r = & $g63 $pg10
@@ -6754,7 +6758,7 @@ $r = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', '
 Check 'v3.68.2 F3: -To blocked -Reason sem -Cause e sem etiqueta do script — recusado, com as causas da matriz §1c' $r 2 @('pede -Cause <causa>', 'environment · ceiling · executor · plugin', 'Nada gravado')
 $r = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'a suíte andava e chegou ao teto de 40 min', '-Cause', 'ceiling', '-Root', $p682)
 Check 'v3.68.2 F3: -Cause ceiling → o dono é o Arquiteto, não sobe ao stakeholder; a coluna Degrau grava a causa e a versão' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($sb682, $utf8) } 0 @('T-041a \S+ → 🔴', '\| T-041a \| a suíte andava e chegou ao teto de 40 min \| Arquiteto desde \d{4}-\d\d-\d\d · causa ceiling · v\d+\.\d+\.\d+ \| Arquiteto \(o comando andava[^|]*não sobe ao stakeholder', '^(?![\s\S]*T-041a \| a suíte[^\r\n]*escalado ao stakeholder)')
-$r = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'decidir se a suíte fica sem rodar neste sprint', '-Cause', 'outside', '-Root', $p682)
+$r = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'decidir se a suíte fica sem rodar neste sprint', '-Cause', 'outside', '-Decision', 'D-1', '-Root', $p682)
 Check 'v3.68.2: Task já em 🔴 com -Reason ganha a linha da nova causa, sem trocar o marcador' @{ Code = $r.Code; Out = $r.Out + "`n" + [System.IO.File]::ReadAllText($sb682, $utf8) } 0 @('mark: T-041a segue 🔴 · nova causa \(outside → PO \+ Arquiteto \(degrau 1\)\)', '\| T-041a \| decidir se a suíte[^|]*\| par PO\+Arquiteto desde [^|]*causa outside')
 $o682 = & $lib63 "`$b = Get-BlockInfo '$(Join-Path $p682 '.team-project/sprints/1')'; 'C=' + `$b['T-041a'].Cause + ';V=' + `$b['T-041a'].Version; 'OLD=' + (Test-VersionBefore '' '3.68.2') + ';SAME=' + (Test-VersionBefore '3.68.2' '3.68.2') + ';BEFORE=' + (Test-VersionBefore '3.67.10' '3.68.2')"
 Check 'v3.68.2: Get-BlockInfo lê a causa e a versão da última linha; linha sem versão conta como anterior' @{ Code = 0; Out = $o682 } 0 @('C=outside;V=\d+\.\d+\.\d+', 'OLD=True;SAME=False;BEFORE=True')
@@ -7396,7 +7400,7 @@ Put $p701 '.team-project/README.md' "| | |`n|---|---|`n| **Sprint corrente** | *
 Put $p701 '.team-project/sprints/1/sprint-backlog.md' "# SB`n"
 $lp701 = { param($act) & $lib63 "`$script:NextLoopRoot = '$p701'; 'O=' + ((Convert-RunOutLine '$act') -join ' §§ '); 'A=' + ((Convert-RunOutLine '  Agent: team:operator') -join ''); 'SAY=' + (Get-HeldSayText); `$ar = Get-AskRoute '$p701'; 'R=' + [string]`$ar.rota + '|wf=' + [string]`$ar.waitsFor" }
 $o701 = @(for ($i = 1; $i -le 5; $i++) { "#${i}: " + (((& $lp701 "PRÓXIMA AÇÃO: validação do sprint 1 — reparar o alvo e repetir o aceite (operator) — desde 2026-12-07 10:0$i, pid 424$i, app apk:731dfab5b3f$i") -join ' ¦ ') -replace '\r?\n', ' ¦ ') })
-Check 'v3.70.1 R-B: a mesma ação com o mesmo estado (horas, PID e hash à parte) sai 2 vezes; a 3ª vai ao Arquiteto, a 4ª ao PO, a 5ª à porta única — e o disparo original vira contexto' @{ Code = 0; Out = ($o701 -join "`n") } 0 @('(?m)^#1: O=PRÓXIMA AÇÃO: validação do sprint 1', '(?m)^#2: O=PRÓXIMA AÇÃO: validação do sprint 1', '(?m)^#3: O=PRÓXIMA AÇÃO: laço: Arquiteto em instância nova — o next mandou a mesma ação 3 vezes[^\r\n]*team:architect[^\r\n]*/arc question — laço de S1[^\r\n]*A=  contexto do laço \(o que o next mandaria de novo — não repita\): Agent: team:operator[^\r\n]*SAY=Um passo se repetiu sem avançar\. O arquiteto', '(?m)^#4: O=PRÓXIMA AÇÃO: laço: PO decide[^\r\n]*team:product-owner[^\r\n]*mark\.ps1 -Task <ID> -To blocked[^\r\n]*SAY=Um passo se repetiu sem avançar, mesmo depois do arquiteto', '(?m)^#5: O=PRÓXIMA AÇÃO: degrau 1 — /arc question[^\r\n]*nem depois do Arquiteto e do PO[^\r\n]*R=sem-avanco\|wf=ladder', '(?m)^#1:(?![^\r\n]*contexto do laço)')
+Check 'v3.70.1 R-B: a mesma ação com o mesmo estado (horas, PID e hash à parte) sai 1 vez (v3.81.0, D-3); a 2ª vai ao Arquiteto, a 3ª ao PO, a 4ª à porta única — e o disparo original vira contexto' @{ Code = 0; Out = ($o701 -join "`n") } 0 @('(?m)^#1: O=PRÓXIMA AÇÃO: validação do sprint 1', '(?m)^#2: O=PRÓXIMA AÇÃO: laço: Arquiteto em instância nova — o next mandou a mesma ação 2 vezes[^\r\n]*team:architect[^\r\n]*/arc question — laço de S1[^\r\n]*A=  contexto do laço \(o que o next mandaria de novo — não repita\): Agent: team:operator[^\r\n]*SAY=Um passo se repetiu sem avançar\. O arquiteto', '(?m)^#3: O=PRÓXIMA AÇÃO: laço: PO decide[^\r\n]*team:product-owner[^\r\n]*mark\.ps1 -Task <ID> -To blocked[^\r\n]*SAY=Um passo se repetiu sem avançar, mesmo depois do arquiteto', '(?m)^#4: O=PRÓXIMA AÇÃO: degrau 1 — /arc question[^\r\n]*nem depois do Arquiteto e do PO[^\r\n]*R=sem-avanco\|wf=ladder', '(?m)^#1:(?![^\r\n]*contexto do laço)')
 # o estado que muda (o resultado do aceite regravado) zera a contagem; o volátil (run-log, .next-verdict) não
 $null = & $lib63 "Set-AskRoute '$p701' '' -Because 't'"
 Put $p701 '.team-project/sprints/1/accept/S1/result.json' '{"verdict":"PASSOU"}'
@@ -7480,7 +7484,7 @@ Put $p704l '.team-project/sprints/9/sprint-backlog.md' "# SB`n"
 $res704 = { param($i, $verdict, $pct) Put $p704l '.team-project/quality/S9/T-141/result.md' "# Qualidade · T-141 · 2026-12-11 10:0$i`n`n| Q6 | $verdict | 1: a/d.ts:1 f (complexidade 14) · $pct % · 1$i.$i s |`n"; Put $p704l ".team-project/runs/20261211-10000$i-quality-42$i.json" "{`"id`":`"20261211-10000$i-quality-42$i`",`"pid`":42$i,`"desde`":`"2026-12-11 10:0$i:00`"}" }
 $lp704 = { param($act) & $lib63 "`$script:NextLoopRoot = '$p704l'; 'O=' + ((Convert-RunOutLine '$act') -join ' §§ ')" }
 $o704l = @(for ($i = 1; $i -le 3; $i++) { & $res704 $i 'falhou' '80'; "#${i}: " + (((& $lp704 "PRÓXIMA AÇÃO: T-141 — o QA mede a régua de novo (quality.ps1 -Id T-141) — desde 2026-12-11 10:0$i") -join ' ¦ ') -replace '\r?\n', ' ¦ ') })
-Check 'v3.70.4 R-B: a medição que reprova igual (runs/ novo, hora e duração à parte) conta como repetição — a 3ª vai ao Arquiteto' @{ Code = 0; Out = ($o704l -join "`n") } 0 @('(?m)^#1: O=PRÓXIMA AÇÃO: T-141', '(?m)^#2: O=PRÓXIMA AÇÃO: T-141', '(?m)^#3: O=PRÓXIMA AÇÃO: laço: Arquiteto em instância nova')
+Check 'v3.70.4 R-B: a medição que reprova igual (runs/ novo, hora e duração à parte) conta como repetição — a 2ª vai ao Arquiteto (v3.81.0, D-3)' @{ Code = 0; Out = ($o704l -join "`n") } 0 @('(?m)^#1: O=PRÓXIMA AÇÃO: T-141', '(?m)^#2: O=PRÓXIMA AÇÃO: laço: Arquiteto em instância nova')
 $o704s = & $lib63 "`$r = '$p704l/.team-project/quality/S9/T-141/result.md'; `$a = Get-NextLoopState '$p704l'; [IO.File]::WriteAllText(`$r, [IO.File]::ReadAllText(`$r).Replace('80 %', '81 %')); `$b = Get-NextLoopState '$p704l'; [IO.File]::WriteAllText(`$r, [IO.File]::ReadAllText(`$r).Replace('falhou', 'ok')); `$c = Get-NextLoopState '$p704l'; 'PCT=' + (`$a -ne `$b) + ' RES=' + (`$b -ne `$c)"
 Check 'v3.70.4 R-B: o que a rodada achou continua mudando o retrato — o percentual e o resultado' @{ Code = 0; Out = $o704s } 0 @('PCT=True RES=True')
 
@@ -7504,14 +7508,13 @@ Check 'v3.80.0 regra 42: "não: <o contorno>" em Atende ao plano? diz que a Task
 Edit-File $sb80 "| $($e.qa) T-041 |" "| $($e.ok) T-041 |"
 Check 'v3.80.0 regra 42: a Task citada já fechou (✅) → ok' (& $pd80 'T-042-o.md') 0 @('dependência\s*\|\s*ok\s*\|')
 Edit-File $sb80 "| $($e.ok) T-041 |" "| $($e.qa) T-041 |"
-# o next de uma versão nova confere os planos que ainda não começaram: só dependência → a sessão acerta o quadro, sem agente
-$r = Invoke-Check 'run.ps1' @('next', '-Root', $p80)
-$md80 = Join-Path $p80 '.team-project/sprints/1/handoff'
-$mdT80 = (@(Get-ChildItem -LiteralPath $md80 -Filter 'S1-planos-v*.md' -ErrorAction SilentlyContinue) | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $utf8) }) -join "`n"
-Check 'v3.80.0 ajuste 3: versão nova → o next confere os planos que não começaram; só dependência → a sessão acrescenta Depende de (sem agente) e a lista fica em handoff/S<n>-planos-v<versão>.md' @{ Code = $r.Code; Out = $r.Out + "`nMD=$mdT80" } 0 @('PRÓXIMA AÇÃO: a sessão acrescenta no quadro', 'T-042 ← T-041', '^(?![\s\S]*PRÓXIMA AÇÃO:[^\r\n]*\r?\n\s*subagent_type)', 'MD=[\s\S]*## T-042', '^(?![\s\S]*## T-043)', '^(?![\s\S]*## T-044)')
+# o next de uma versão nova confere os planos das Tasks abertas: só dependência → o script grava o quadro, sem agente (v3.81.0)
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p80)
 $sbT80 = [System.IO.File]::ReadAllText($sb80, $utf8)
-Check 'v3.80.0 ajuste 3: o mesmo plano reprovado igual depois da volta da sessão → 🔴 causa repeated, e a fila segue' @{ Code = $r.Code; Out = $r.Out + "`nSB=$sbT80" } 0 @('T-042: plano reprovado igual depois da volta da sessão → 🔴', 'SB=[\s\S]*\| 🔴 T-042 \|', '^(?![\s\S]*PRÓXIMA AÇÃO: a sessão acrescenta)')
+Check 'v3.81.0 (I2; era o ajuste 3 da v3.80.0): versão nova → a dependência que o plano diz o script grava no Depende de do quadro, sem agente e sem pedir à sessão' @{ Code = $r.Code; Out = $r.Out + "`nSB=$sbT80" } 0 @('quadro: Depende de gravado pelo script \(versão nova v[\d.]+\) — T-042 ← T-041', '^(?![\s\S]*a sessão acrescenta)', 'SB=[\s\S]* T-042 \| Outra \| 1 \| dev \| T-041 \|', '^(?![\s\S]*SB=[\s\S]* T-043 \| Cadeia \| 1 \| dev \| T-041a, )')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p80)
+$sbT80 = [System.IO.File]::ReadAllText($sb80, $utf8)
+Check 'v3.81.0 (I2): a dependência gravada não vira 🔴 — a T-042 espera a T-041 na fila' @{ Code = $r.Code; Out = $r.Out + "`nSB=$sbT80" } 0 @('^(?![\s\S]*plano reprovado igual)', '^(?![\s\S]*\| 🔴 T-042 \|)')
 # o comando que o run nunca libera (decisão do plano) → o Arquiteto corrige todos num pedido só
 $p80r = Join-Path $tmp 'v3800-recheck'; New-Project $p80r
 $sb80r = Join-Path $p80r '.team-project/sprints/1/sprint-backlog.md'
@@ -7520,9 +7523,9 @@ Edit-File $sb80r "| $($e.todo) T-041a |" ("| $($e.todo) T-045 | Comando | 1 | de
 Put $p80r '.team-project/sprints/1/plan/T-041a-x.md' "# Plano`n"
 Put $p80r '.team-project/sprints/1/plan/T-045-c.md' "# Plano de Implementação — T-045 Comando`n`n**Decisão do GAP T-045 (2026-12-18):** devolver o arquivo com ``git restore src/a.ts`` e seguir.`n**Origem:** processo`n**Lição:** plugin`n"
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p80r)
-Check 'v3.80.0 ajuste 3 (D4): plano que o start recusaria por comando → Arquiteto num pedido só, antes de qualquer dev' $r 0 @('PRÓXIMA AÇÃO: 1 plano\(s\) que ainda não começaram o start da versão nova', 'team:architect', '/arc question', 'S1-planos-v[\d.]+\.md', '^(?![\s\S]*T-041a \()', '^(?![\s\S]*team:task-runner)')
+Check 'v3.80.0 ajuste 3 (D4): plano que o start recusaria por comando → Arquiteto num pedido só, antes de qualquer dev' $r 0 @('PRÓXIMA AÇÃO: 1 plano\(s\) de Tasks abertas que o start da versão nova \(v[\d.]+\) recusaria', 'team:architect', '/arc question', 'S1-planos-v[\d.]+\.md', '^(?![\s\S]*T-041a \()', '^(?![\s\S]*team:task-runner)')
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p80r)
-Check 'v3.80.0 ajuste 3: o Arquiteto voltou e o plano reprova igual → 🔴 (degrau 1); o pedido não se repete' $r 0 @('T-045: plano reprovado igual depois da volta do Arquiteto → 🔴', '^(?![\s\S]*PRÓXIMA AÇÃO: 1 plano\(s\) que ainda não começaram)')
+Check 'v3.80.0 ajuste 3: o Arquiteto voltou e o plano reprova igual → 🔴 (degrau 1); o pedido não se repete' $r 0 @('T-045: plano reprovado igual depois da volta do Arquiteto → 🔴', '^(?![\s\S]*PRÓXIMA AÇÃO: 1 plano\(s\) de Tasks abertas)')
 # ----- ajuste 2 (regra 43 e start): a exceção da régua prevista no plano, gravada pelo start -----
 $p80s = Join-Path $tmp 'v3800-start'; New-Project $p80s
 $sb80s = Join-Path $p80s '.team-project/sprints/1/sprint-backlog.md'
@@ -7533,7 +7536,7 @@ Edit-File $pl80s '| .NET 8 | dotnet --version | 8.0.401 | — | sim |' "| .NET 8
 Put $p80s 'src/a.ts' "export const a = 1`n"
 $ErrorActionPreference = 'Continue'; & git -C $p80s init -q 2>$null; Put $p80s '.gitignore' ".team-project/`n"; & git -C $p80s config user.email t@t; & git -C $p80s config user.name t; & git -C $p80s add -A 2>$null; & git -C $p80s commit -qm i 2>$null; $ErrorActionPreference = 'Stop'
 $r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041', '-Root', $p80s)
-Check 'v3.80.0 ajuste 1: run.ps1 start recusa o dev quando a §3 diz que o pré-requisito vem de Task aberta fora de Depende de (⏸ dependência)' $r 2 @('a §3 do plano da T-041 diz que o pré-requisito vem de T-041a', 'T-041\s+⏸\s+dependência:\s+T-041a', '^(?![\s\S]*dispatch: developer)')
+Check 'v3.80.0 ajuste 1: run.ps1 start recusa o dev quando a §3 diz que o pré-requisito vem de Task aberta fora de Depende de (⏸ dependência)' $r 2 @('o plano da T-041 diz que o pré-requisito vem de T-041a', 'acrescentou T-041a na coluna Depende de', 'T-041\s+⏸\s+dependência:\s+T-041a', '^(?![\s\S]*dispatch: developer)')
 Edit-File $pl80s "`n| tipo ``Variante`` | grep -r Variante src | ausente hoje — nasce na T-041a | — | sim, depois da T-041a |" ''
 Put $p80s '.team-project/product-owner/product-backlog.md' "# Product Backlog`n`n## Débito técnico`n`n| DT | O quê |`n|---|---|`n| DT-005 | ciclo antigo entre a e b |`n"
 Put $p80s '.team-project/architect/decisions/S1.md' "# Decisões do sprint 1`n`n## D-2 — O ciclo antigo fica sob o DT-005`n**Vale para:** T-041`n**Origem:** processo`n**Lição:** projeto`nA Task move o arquivo sem import novo.`n"
@@ -7581,10 +7584,10 @@ Edit-File $sb80b "| $($e.qa) T-041 |" "| $($e.ok) T-041 |"
 Edit-File $sb80b '](plan/) |' '](plan/T-041a-x.md) |'
 Edit-File $sb80b "| $($e.todo) T-041a |" ("| $red80 T-046 | Régua um | 1 | dev | — | [``plan/T-046-r.md``](plan/T-046-r.md) | — | — | teste |`n| $red80 T-047 | Régua dois | 1 | dev | — | [``plan/T-047-r.md``](plan/T-047-r.md) | — | — | teste |`n| $red80 T-048 | Espera | 1 | dev | — | [``plan/T-048-e.md``](plan/T-048-e.md) | — | — | teste |`n| $($e.todo) T-041a |")
 foreach ($f in 'T-041a-x', 'T-046-r', 'T-047-r', 'T-048-e') { Put $p80b ".team-project/sprints/1/plan/$f.md" "# Plano`n" }
-$bl80 = { param([string]$w47) Edit-File $sb80b '| 1 | T-041a | dependência | par PO+Arquiteto desde 2026-09-02 | PO | 2026-09-02 |' ("| 1 | T-041a | dependência | par PO+Arquiteto desde 2026-09-02 | PO | 2026-09-02 |`n| 2 | T-046 | a régua reprova a Q1 na aresta antiga (DT-003) | causa repeated · v$pv80 | Arquiteto | 2026-12-18 |`n| 3 | T-047 | $w47 | causa repeated · v$pv80 | Arquiteto | 2026-12-18 |`n| 4 | T-048 | depende da T-046, que não fechou | causa repeated · v$pv80 | sessão | 2026-12-18 |") }
+$bl80 = { param([string]$w47) Edit-File $sb80b '| 1 | T-041a | dependência | par PO+Arquiteto desde 2026-09-02 | PO | 2026-09-02 |' ("| 1 | T-041a | dependência | par PO+Arquiteto desde 2026-09-02 | PO | 2026-09-02 |`n| 2 | T-046 | a régua reprova a Q1 na aresta antiga (DT-003) | causa repeated · v$pv80 | Arquiteto | 2026-12-18 |`n| 3 | T-047 | $w47 | causa repeated · v$pv80 | Arquiteto | 2026-12-18 |`n| 4 | T-048 | falta o dado do PO | causa repeated · v$pv80 | PO | 2026-12-18 |") }
 & $bl80 'recusado pelo run.ps1 start: o plano manda git checkout'
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p80b)
-Check 'v3.80.0 ajuste 4: 🔴 de classes diferentes (e a dependência, que não conta) não param a fila — a Task nova abre' $r 0 @('^(?![\s\S]*mesma causa)', 'run\.ps1 start -Task T-041a')
+Check 'v3.80.0 ajuste 4: 🔴 de classes diferentes (e o que nenhuma classe reconhece) não param a fila — a Task nova abre' $r 0 @('^(?![\s\S]*mesma causa)', 'run\.ps1 start -Task T-041a')
 Edit-File $sb80b '| 3 | T-047 | recusado pelo run.ps1 start: o plano manda git checkout |' '| 3 | T-047 | o ciclo antigo voltou: a régua reprova a Q1 na aresta (DT-003) |'
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p80b)
 Check 'v3.80.0 ajuste 4 (D5): 2 🔴 da mesma classe (régua:Q1) → a fila não abre Task nova; degrau 1 numa instância para todas' $r 0 @('PRÓXIMA AÇÃO: 2 Tasks paradas pela mesma causa \(régua:Q1\) — T-046, T-047\.', 'team:architect', "- exceção: DT-<nnn> · Q1", '^(?![\s\S]*run\.ps1 start -Task T-041a)', '^(?![\s\S]*T-048)')
@@ -7594,6 +7597,90 @@ Check 'v3.80.0 ajuste 4: a Task já em construção segue, mesmo com 2 🔴 da m
 Edit-File $sb80b "| $($e.build) T-041a |" "| $($e.todo) T-041a |"
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $p80b)
 Check 'v3.80.0 ajuste 4 (D5): a mesma causa depois do degrau 1 → um formulário ao stakeholder para todas (impasse.ps1 ladder), exit 3' $r 3 @('as Tasks T-046, T-047 seguem paradas pela mesma causa \(régua:Q1\) depois do degrau 1', 'impasse\.ps1 ladder', '^(?![\s\S]*run\.ps1 start -Task T-041a)')
+# ======================= v3.81.0 · invariantes do run =======================
+# Garden S9 (21/12): o next mandou construir a T-132b 4 vezes e o start a recusou 4 vezes pela regra 42 — a espera estava no
+# plano e não no quadro, e o quadro era da sessão. A T-159, 🔴 com um motivo falso, segurou 9 Tasks sem ninguém do time ser
+# chamado, e voltou 6 vezes pelo teto de contexto. Cada caso abaixo confere uma garantia, não um incidente.
+$red81 = [char]::ConvertFromUtf32(0x1F534)
+$pv81 = (Get-Content -Raw -Encoding UTF8 (Join-Path $checks '..\..\.claude-plugin\plugin.json') | ConvertFrom-Json).version
+$pl81 = { param([string]$Id, [string]$Atende) "# Plano de Implementação — $Id x`n`n## 3. Ambiente medido e comandos validados`n`n| Pré-requisito | Comando de medição | Saída real (recortada) | Log bruto | Atende ao plano? |`n|---|---|---|---|---|`n| tipo ``Exportador`` | grep -r Exportador src | ausente hoje — nasce na T-041 | — | $Atende |`n" }
+# o caso T-132b: Task em 🟨, a espera só no plano, a Task esperada em 🔴
+$new81 = { param([string]$Dir, [switch]$SkipVersionPass)
+    New-Project $Dir
+    $sb = Join-Path $Dir '.team-project/sprints/1/sprint-backlog.md'
+    Edit-File $sb "| $($e.qa) T-041 |" "| $red81 T-041 |"
+    Edit-File $sb "| $($e.todo) T-041a | Variante | 1 | dev | T-041 | [``plan/T-041a-x.md``](plan/) |" "| $($e.build) T-041a | Variante | 1 | dev | — | [``plan/T-041a-x.md``](plan/T-041a-x.md) |"
+    Edit-File $sb '| 1 | T-041a | dependência | par PO+Arquiteto desde 2026-09-02 | PO | 2026-09-02 |' "| 1 | T-041 | o passo 2 parou no teto de contexto | causa design · v$pv81 | Arquiteto | 2026-12-21 |"
+    Put $Dir '.team-project/sprints/1/plan/T-041a-x.md' (& $pl81 'T-041a' 'sim, depois da T-041')
+    if ($SkipVersionPass) { Put $Dir ".team-project/sprints/1/handoff/S1-planos-v$pv81.json" "{`"version`":`"$pv81`",`"checked`":0,`"failed`":[]}" }
+    return $sb
+}
+$p81 = Join-Path $tmp 'v3810-gate'; $sb81 = & $new81 $p81 -SkipVersionPass
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p81)
+$sbT81 = [System.IO.File]::ReadAllText($sb81, $utf8)
+Check 'v3.81.0 I1/I2: Task em 🟨 cujo plano espera outra aberta → o next não dispara o executor (o start a recusaria); o script grava o Depende de e a fila é recalculada' @{ Code = $r.Code; Out = $r.Out + "`nSB=$sbT81" } 0 @('quadro: a T-041a espera T-041 \(o plano diz\) — Depende de gravado pelo script', '^(?![\s\S]*team:task-runner)', '^(?![\s\S]*a sessão acrescenta)', "SB=[\s\S]*\| $($e.build) T-041a \| Variante \| 1 \| dev \| T-041 \|")
+Check 'v3.81.0 I5: o 🔴 que segura outra Task vai ao degrau 1 no mesmo next, sem esperar o portão nem outro 🔴 da mesma classe' $r 0 @('PRÓXIMA AÇÃO: a T-041 está em 🔴 e segura 1 Task\(s\) — T-041a\. Degrau 1', 'team:architect', 'confira o motivo no disco', '-Reopen resume')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p81)
+Check 'v3.81.0 I5: o mesmo 🔴 segurando depois do degrau 1 → porta única (impasse.ps1 ladder), exit 3' $r 3 @('a T-041 segue em 🔴 depois do degrau 1 e segura T-041a', 'impasse\.ps1 ladder')
+# a passagem da versão nova (§5, D-1): inclui a Task em construção, e a dependência o script grava
+$p81v = Join-Path $tmp 'v3810-versao'; $sb81v = & $new81 $p81v
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p81v)
+$sbT81v = [System.IO.File]::ReadAllText($sb81v, $utf8)
+Check 'v3.81.0 D-1: a versão nova confere também a Task em construção e grava a dependência que o plano diz' @{ Code = $r.Code; Out = $r.Out + "`nSB=$sbT81v" } 0 @('quadro: Depende de gravado pelo script \(versão nova v[\d.]+\) — T-041a ← T-041', "SB=[\s\S]*\| $($e.build) T-041a \| Variante \| 1 \| dev \| T-041 \|", '^(?![\s\S]*team:task-runner)')
+# I1 com recusa que pede o Arquiteto (comando que o run nunca libera); a mesma recusa depois da volta → 🔴 (I4)
+$p81c = Join-Path $tmp 'v3810-cmd'; $sb81c = & $new81 $p81c -SkipVersionPass
+Edit-File $sb81c "| $red81 T-041 |" "| $($e.ok) T-041 |"
+Put $p81c '.team-project/sprints/1/plan/T-041a-x.md' "# Plano de Implementação — T-041a x`n`n**Decisão do GAP T-041a (2026-12-18):** devolver o arquivo com ``git restore src/a.ts`` e seguir.`n**Origem:** processo`n**Lição:** plugin`n"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p81c)
+Check 'v3.81.0 I1: o plano que o start recusaria por comando → Arquiteto antes do executor, não o executor' $r 0 @('PRÓXIMA AÇÃO: a T-041a não começa — o run\.ps1 start a recusaria \(comandos\)', 'team:architect', '/arc question', '^(?![\s\S]*team:task-runner)')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p81c)
+$sbT81c = [System.IO.File]::ReadAllText($sb81c, $utf8)
+Check 'v3.81.0 I4: a mesma recusa na 2ª vez → 🔴 causa repeated, sem pedir de novo ao Arquiteto' @{ Code = $r.Code; Out = $r.Out + "`nSB=$sbT81c" } 0 @('T-041a: a mesma recusa depois da volta do dono → 🔴 causa repeated', "SB=[\s\S]*\| $red81 T-041a \|", '^(?![\s\S]*PRÓXIMA AÇÃO: a T-041a não começa)')
+# I1 sobre todas as recusas que o start conhece: a lista de recusas do start sai da mesma função que o next chama
+$run81 = [System.IO.File]::ReadAllText((Join-Path $checks 'run.ps1'), $utf8)
+$startBody81 = $run81.Substring($run81.IndexOf("if (`$Action -eq 'start') {"))
+$startBody81 = $startBody81.Substring(0, $startBody81.IndexOf('$rxS = $srS.Rx'))
+$fnRules81 = @([regex]::Matches($run81.Substring($run81.IndexOf('function Get-StartRefusals'), 4000), "& \`$add '([^']+)'") | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+$caseRules81 = @([regex]::Matches($startBody81, "(?m)^\s+'([^']+)' \{") | ForEach-Object { $_.Groups[1].Value })
+Check 'v3.81.0 I1: o start não confere nada por conta própria — cada recusa de plano dele é uma regra da Get-StartRefusals (a mesma do next)' @{ Code = 0; Out = "FN=$($fnRules81 -join ',')`nSTART=$($caseRules81 -join ',')`nOWN=$(@($caseRules81 | Where-Object { $fnRules81 -notcontains $_ }).Count)`nDIRECT=$([regex]::Matches($startBody81, 'Get-PlanPrereqGaps|Get-DecisionCommandGaps|Get-PlanRulerExceptions|Get-OversizedPlan|Get-ReplanState|Get-LeftoverState').Count)`nNEXT=$($run81.Contains('$sgx = Invoke-StartGate $next'))" } 0 @('OWN=0', 'DIRECT=0', 'NEXT=True', 'FN=bloqueada,replan,sobra,comandos,negado,dependência,exceções,tamanho')
+# I2 (estático): nenhuma saída do run.ps1 manda a sessão acertar arquivo que um script lê para decidir
+$sess81 = @([regex]::Matches($run81, '(?m)^[^#\r\n]*(Out|WriteLine)\b[^\r\n]*a sessão (acrescenta|acerta|corrige|atualiza|edita|escreve)[^\r\n]*') | ForEach-Object { $_.Value })
+$sessG81 = @([regex]::Matches($run81, '(?m)^[^#\r\n]*(Out|WriteLine)\b[^\r\n]*a sessão grava em (?!\.team-project/guards\.json)[^\r\n]*') | ForEach-Object { $_.Value })
+Check 'v3.81.0 I2: nenhuma PRÓXIMA AÇÃO manda a sessão acertar quadro, plano ou Bloqueios (só o guards.json, que é do stakeholder)' @{ Code = 0; Out = "N=$($sess81.Count + $sessG81.Count)`n$($sess81 -join "`n")" } 0 @('^N=0')
+# I3: o bloqueio é dado
+$p81m = Join-Path $tmp 'v3810-mark'; New-Project $p81m
+$sb81m = Join-Path $p81m '.team-project/sprints/1/sprint-backlog.md'
+Edit-File $sb81m "| $($e.todo) T-041a | Variante | 1 | dev | T-041 |" "| $($e.todo) T-041a | Variante | 1 | dev | — |"
+$r1 = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Root', $p81m)
+$r2 = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'o parser não reconhece o relatório', '-Cause', 'outside', '-Root', $p81m)
+$r3 = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'espera outra', '-Cause', 'dependency', '-Root', $p81m)
+Check 'v3.81.0 I3: -To blocked sem motivo, outside sem a decisão e dependency sem a Task esperada → exit 2, nada gravado' @{ Code = 0; Out = "1=$($r1.Code) $($r1.Out)`n2=$($r2.Code) $($r2.Out)`n3=$($r3.Code) $($r3.Out)`nSB=$([System.IO.File]::ReadAllText($sb81m, $utf8))" } 0 @('1=2 [\s\S]*pede -Reason', '2=2 [\s\S]*-Cause outside pede -Decision', '3=2 [\s\S]*-Cause dependency pede -WaitsFor', "SB=[\s\S]*\| $($e.todo) T-041a \| Variante \| 1 \| dev \| — \|")
+$r = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'espera a T-041', '-Cause', 'dependency', '-WaitsFor', 'T-041', '-Root', $p81m)
+Check 'v3.81.0 I3: -Cause dependency -WaitsFor → a espera vai ao Depende de e a Task não fica 🔴' @{ Code = $r.Code; Out = $r.Out + "`nSB=$([System.IO.File]::ReadAllText($sb81m, $utf8))" } 0 @('mark: T-041a espera T-041 — Depende de no quadro \(\+T-041\); não fica 🔴', "SB=[\s\S]*\| $($e.todo) T-041a \| Variante \| 1 \| dev \| T-041 \|")
+$r = Invoke-Check 'mark.ps1' @('-Task', 'T-041a', '-To', 'blocked', '-Reason', 'decidir o escopo com o stakeholder', '-Cause', 'outside', '-Decision', 'D-3 (degrau 1: não é do time)', '-Root', $p81m)
+Check 'v3.81.0 I3: -Cause outside com a decisão citada → 🔴 e a decisão no motivo' @{ Code = $r.Code; Out = $r.Out + "`nSB=$([System.IO.File]::ReadAllText($sb81m, $utf8))" } 0 @('SB=[\s\S]*decidir o escopo com o stakeholder \(decisão: D-3 \(degrau 1: não é do time\)\)')
+# a migração: o 🔴 antigo que só esperava outra Task vai ao quadro e volta à fila
+$p81g = Join-Path $tmp 'v3810-migra'; New-Project $p81g
+$sb81g = Join-Path $p81g '.team-project/sprints/1/sprint-backlog.md'
+Edit-File $sb81g "| $($e.todo) T-041a | Variante | 1 | dev | T-041 | [``plan/T-041a-x.md``](plan/) |" "| $red81 T-041a | Variante | 1 | dev | — | [``plan/T-041a-x.md``](plan/T-041a-x.md) |"
+Edit-File $sb81g '| 1 | T-041a | dependência | par PO+Arquiteto desde 2026-09-02 | PO | 2026-09-02 |' "| 1 | T-041a | dependência: T-041 ainda parada (teto, PO + Arquiteto) | par PO+Arquiteto desde 2026-12-21 · causa outside · v$pv81 | PO + Arquiteto | 2026-12-21 |"
+Put $p81g '.team-project/sprints/1/plan/T-041a-x.md' "# Plano`n"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $p81g)
+Check 'v3.81.0 I3 (migração): o 🔴 "dependência: T-041 ainda parada" vai ao Depende de e sai de 🔴' @{ Code = $r.Code; Out = $r.Out + "`nSB=$([System.IO.File]::ReadAllText($sb81g, $utf8))" } 0 @('mark: T-041a espera T-041', '^(?![\s\S]*SB=[\s\S]*\| 🔴 T-041a \|)', 'SB=[\s\S]*T-041a \| Variante \| 1 \| dev \| T-041 \|')
+# I4: o teto no mesmo ponto
+$p81t = Join-Path $tmp 'v3810-teto'; $sb81t = & $new81 $p81t -SkipVersionPass
+Edit-File $sb81t "| $red81 T-041 |" "| $($e.ok) T-041 |"
+Put $p81t '.team-project/sprints/1/delivery/T-041a.md' "# Relatório`n`n## Entrega — T-041a (teto)`n`n### Parei no passo`n`n**Passo:** 2 de 4 — blocos 1 e 2 movidos; faltam 3 e 4.`n`n### O que já está provado`n`n- nada`n"
+$t1 = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041a', '-Result', 'teto', '-Root', $p81t)
+$t2 = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041a', '-Result', 'teto', '-Root', $p81t)
+$t3 = Invoke-Check 'run.ps1' @('done', '-Task', 'T-041a', '-Result', 'teto', '-Root', $p81t)
+Check 'v3.81.0 I4 (teto): 1ª vez → dev novo pelo cartão; 2ª no mesmo ponto → Arquiteto muda o caminho; 3ª → 🔴 causa repeated' @{ Code = 0; Out = "1: $($t1.Out)`n2: $($t2.Out)`n3: $($t3.Out)`nSB=$([System.IO.File]::ReadAllText($sb81t, $utf8))" } 0 @('1: [\s\S]*dev em instância NOVA', '2: [\s\S]*TETO de contexto de novo no mesmo ponto[\s\S]*team:architect[\s\S]*divida o passo', '3: [\s\S]*TETO de contexto pela 3ª vez no mesmo ponto[\s\S]*🔴 causa repeated', "SB=[\s\S]*\| $red81 T-041a \|")
+# I4 (o laço geral): o kanban.md regravado pelo relógio não muda o retrato
+$o81k = & $lib63 "`$a = '# K`n`n## Resumo`n- Prazo: faltam ~22,2 dias`n`n## Kanban`n| T | x |`n- T-1 · falta ~5,2 h · termina por volta de 22/12 às 02:01`n`n## Controle`n### Bloqueios e riscos abertos`n| 1 | T-1 | x |`n`n## Rodadas`n| T-1 | US`$ 3,71 |`n'; `$b = `$a.Replace('22,2 dias', '22,1 dias').Replace('~5,2 h · termina por volta de 22/12 às 02:01', '~5,0 h · termina por volta de 22/12 às 02:20').Replace('3,71', '4,10'); `$c = `$a.Replace('| 1 | T-1 | x |', '| 1 | T-1 | y |'); 'SAME=' + ((Get-KanbanLoopText `$a) -eq (Get-KanbanLoopText `$b)) + ' BLOCK=' + ((Get-KanbanLoopText `$a) -ne (Get-KanbanLoopText `$c)) + ' MAX=' + `$script:NextLoopMax"
+Check 'v3.81.0 I4: o retrato do laço ignora o Resumo, as Rodadas e a previsão do kanban.md (relógio) e enxerga os Bloqueios; a 2ª vez já sobe (D-3)' @{ Code = 0; Out = $o81k } 0 @('SAME=True BLOCK=True MAX=1')
+# D-2: o campo fixo da decisão do GAP
+$o81d = & $lib63 "(Get-PlanPrereqTasks '# P`n`n**Decisão do GAP T-132b (2026-12-21):** opção A.`n**Depende de (decisão do GAP):** T-159, T-203`n' 'T-132b') -join ','"
+Check 'v3.81.0 D-2: "**Depende de (decisão do GAP):** T-…" no plano é espera, como a §3' @{ Code = 0; Out = $o81d } 0 @('^T-159,T-203$')
 # ==== fim dos casos ====
 try { Stop-Process -Id $script:watchdog.Id -Force -ErrorAction SilentlyContinue } catch { }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

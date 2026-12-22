@@ -16,6 +16,9 @@
 #        next a reabre uma vez depois de uma atualização. Sem -Cause, só os motivos com etiqueta do script ("prova no alvo
 #        pendente", "estado de partida", "configuração do alvo"); antes, "ambiente" no texto bastava para o stakeholder ser o
 #        dono, e cinco Tasks de prazo de suíte subiram a ele como ambiente.
+#        v3.81.0 (I3): -To blocked sem -Reason recusa. -Cause outside pede -Decision (quem concluiu que não é do time). -Cause
+#        dependency -WaitsFor <T-ID> não vira 🔴: a espera vai ao "Depende de" do quadro (a fila já a respeita) e a Task que
+#        estava em 🔴 volta pelo -Reopen resume.
 #   -Reopen (v3.64.2, sprint 6 do projeto piloto, Q-S6e): obrigatório para tirar a Task de 🔴, salvo as duas reaberturas
 #        que já têm dono ("prova no alvo pendente", que o run.ps1 next reabre, e "estado de partida", que volta a 🟪):
 #        · resume — retoma como está: o stakeholder reparou fora do repositório (máquina, emulador, configuração dele) ou o
@@ -37,6 +40,7 @@ param(
     [string]$Cause = '',
     [ValidateSet('', 'resume', 'replan')][string]$Reopen = '',
     [string]$Decision = '',
+    [string]$WaitsFor = '',   # v3.81.0 (I3): com -Cause dependency, a(s) Task(s) de que esta espera — vão ao Depende de do quadro
     [string]$Root = (Get-Location).Path
 )
 
@@ -74,9 +78,18 @@ try {
     if (-not $target) { [Console]::Error.WriteLine("mark: -To '$To' desconhecido — use todo, plan, build, qa ou blocked."); exit 2 }
     if ($Reason -and $target -ne $red) { [Console]::Error.WriteLine('mark: -Reason só vale com -To blocked (é a linha de Bloqueios da Task).'); exit 2 }
     if ($Cause -and -not $Reason) { [Console]::Error.WriteLine('mark: -Cause vai com -Reason (é a causa da linha de Bloqueios).'); exit 2 }
+    # v3.81.0 (I3): o 🔴 é dado — sem motivo nem causa, nada é gravado (antes, -To blocked sozinho deixava a Task em 🔴 sem linha
+    # em Bloqueios, e ninguém sabia quem destrava).
+    if ($target -eq $red -and -not $supersede -and -not $Reason.Trim()) { [Console]::Error.WriteLine('mark: -To blocked pede -Reason "<o que parou, com a evidência>" e -Cause <causa> (impasse-matrix.md §1c). Nada gravado.'); exit 2 }
+    $czIn = $Cause.Trim().ToLowerInvariant()
+    # v3.81.0 (I3, D-2): a espera por outra Task não é 🔴 — é Depende de no quadro, que a fila já respeita.
+    if ($czIn -eq 'dependency' -and -not ($WaitsFor -match $script:TaskIdRe)) { [Console]::Error.WriteLine('mark: -Cause dependency pede -WaitsFor <T-ID[, T-ID]> — a Task de que esta espera. Nada gravado.'); exit 2 }
+    # v3.81.0 (I3; garden S9, T-159): "fora do time" sem a decisão que o diz era diagnóstico solto ("o parser não reconhece…",
+    # falso) copiado em 9 linhas de Bloqueios. A causa outside cita a decisão (D-<k>, a volta do degrau 1, o que o dono concluiu).
+    if ($czIn -eq 'outside' -and -not $Decision.Trim()) { [Console]::Error.WriteLine('mark: -Cause outside pede -Decision "<quem concluiu que não é do time e onde: D-<k>, a volta do degrau 1>" — sem ela é diagnóstico, não decisão. Nada gravado.'); exit 2 }
     # v3.68.2: a causa do bloqueio é campo (matriz §1c), não palavra no motivo.
     $bc = $null
-    if ($Reason -and -not $supersede) {
+    if ($Reason -and -not $supersede -and $czIn -ne 'dependency') {
         $mxB = Get-ImpasseMatrix $Root
         $cz = $Cause.Trim().ToLowerInvariant()
         if (-not $cz) {
@@ -101,6 +114,26 @@ try {
     # continua no kanban.md.
     $bdPath = Get-RecordPath $S
     foreach ($p in $boardPath, $bdPath) { if (-not (Test-Path -LiteralPath $p)) { [Console]::Error.WriteLine("mark: $p não existe."); exit 2 } }
+    # v3.81.0 (I3, D-2): -Cause dependency → a espera vai ao Depende de do quadro e a Task não fica 🔴; a que já estava em 🔴
+    # (quadro antigo) volta à fila pelo -Reopen resume. A fila a segura até a outra fechar.
+    if ($czIn -eq 'dependency') {
+        $bt = @(Get-SprintTasks $S); $me = @($bt | Where-Object { $_.Id -eq $Task }) | Select-Object -First 1
+        if (-not $me) { [Console]::Error.WriteLine("mark: $Task não está no quadro ($boardPath)."); exit 2 }
+        $wIds = @([regex]::Matches($WaitsFor, $script:TaskIdRe) | ForEach-Object { $_.Value } | Where-Object { $_ -ne $Task } | Select-Object -Unique)
+        $unk = @($wIds | Where-Object { $i0 = $_; -not @($bt | Where-Object { $_.Id -eq $i0 }).Count })
+        if ($unk.Count) { [Console]::Error.WriteLine("mark: -WaitsFor $($unk -join ', ') não está no quadro do sprint — a espera é por Task do quadro. Nada gravado."); exit 2 }
+        $wOpen = @($wIds | Where-Object { $i0 = $_; @($bt | Where-Object { $_.Id -eq $i0 -and $_.Mark -ne $E.Done }).Count })
+        if (-not $wOpen.Count) { [Console]::Error.WriteLine("mark: $($wIds -join ', ') já fechou (✅) — não há o que esperar; o que parou a $Task é outra causa. Nada gravado."); exit 2 }
+        $added = @(Add-BoardDeps $S $Task $wOpen)
+        $msg = "mark: $Task espera $($wOpen -join ', ') — $(if ($added.Count) { "Depende de no quadro (+$($added -join ', '))" } else { 'já estava em Depende de' }); não fica 🔴: a fila a segura até $(if ($wOpen.Count -eq 1) { 'ela fechar' } else { 'elas fecharem' })"
+        if ($me.Mark -eq $red) {
+            $toR = if (Test-Path -LiteralPath (Join-Path $S "delivery/$Task.md")) { 'build' } else { 'plan' }
+            $rr = & powershell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Task $Task -To $toR -Reopen resume -By $(if ($By) { $By } else { 'SM' }) -Root $Root 2>&1 | Out-String
+            $msg += "; $((($rr -split "`r?`n") | Where-Object { $_ -match '^mark:' } | Select-Object -First 1) -replace '^mark:\s*', 'saiu de 🔴: ')"
+        }
+        [Console]::Out.WriteLine($msg)
+        exit 0
+    }
     $idPat = Get-IdPattern $Task
     $now = Get-Date -Format 'yyyy-MM-dd HH:mm'
     # v3.52.1 (garden item 15): a transição aponta a última rodada de agente medida para esta Task (papel · agente · hora do
@@ -253,6 +286,7 @@ try {
             $hd = @(Split-Row $tl[$hs] | ForEach-Object { Clean-Cell $_ })
             $k = 0; for ($i = $hs + 1; $i -le $be; $i++) { $c0 = Clean-Cell (Split-Row $tl[$i])[0]; if ($c0 -match '^\d+$' -and [int]$c0 -gt $k) { $k = [int]$c0 } }
             $day = Get-Date -Format 'yyyy-MM-dd'; $why = (($Reason -replace '\|', '/') -replace '\s+', ' ').Trim()
+            if ($bc.Cause -eq 'outside' -and $Decision.Trim()) { $why += " (decisão: $((($Decision -replace '\|', '/') -replace '\s+', ' ').Trim()))" }   # v3.81.0 (I3)
             # v3.68.2 (F3): o dono e o degrau vêm da causa (matriz §1c), não de palavra-chave no motivo.
             $startSt = $bc.Cause -eq 'starting-state'   # v3.54.2: o next não reabre; o stakeholder decide
             # v3.64.1 (sprint 6 do projeto piloto, Q-S6e): o next só reabre sozinho a linha com a etiqueta da prova no alvo

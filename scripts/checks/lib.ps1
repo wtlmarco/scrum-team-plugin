@@ -2226,7 +2226,8 @@ function Update-HeldRunLog {
 # estado que uma ação deveria mudar (os arquivos do .team-project, fora os voláteis, e o código do projeto). A mesma chave
 # com o mesmo retrato sai no máximo $NextLoopMax vezes; a seguinte sobe um degrau: Arquiteto, depois PO, depois a porta única
 # (R-A, v3.70.0). Histórico em .team-project/next-history.jsonl. Os contadores antigos ficam até a v3.70.3.
-$script:NextLoopMax = 2
+# v3.81.0 (D-3, I4): a mesma ação com o mesmo retrato sai uma vez; a 2ª sobe (era 2: só a 3ª subia).
+$script:NextLoopMax = 1
 $script:NextLoopRoot = ''
 $script:NextLoopHeld = $null
 function Get-NextLoopKey([string]$Action) {
@@ -2268,6 +2269,16 @@ function ConvertTo-NextLoopStableText([string]$T) {
     $t = [regex]::Replace($t, '(?i)\b\d+(?:[.,]\d+)?\s*(ms|s|seg|min)\b', '<d>')
     return $t
 }
+# v3.81.0 (I4; garden S9, T-132b): o kanban.md é quase todo vista regravada pelo script — o Resumo traz a previsão pelo relógio
+# ("falta ~5,2 h", "termina às 02:01") e as Rodadas, o custo que cresce a cada agente. O retrato mudava a cada next e o laço
+# não contou nenhuma das 8 repetições do disparo. Do kanban.md só contam o quadro (## Kanban) e os Bloqueios.
+function Get-KanbanLoopText([string]$Text) {
+    $kb = Get-Section $Text '^##\s+Kanban\s*$'
+    $bk = Get-Section $Text '^#{2,3}\s+Bloqueios e riscos abertos'
+    # a previsão de cada Task em construção ("· falta ~5,2 h · termina por volta de 22/12 às 02:01") também é relógio
+    $kb = [regex]::Replace([string]$kb, '(?m)\s*·\s*falta\s*~[^\r\n]*', '')
+    return "$kb`n$bk"
+}
 function Get-NextLoopState([string]$Root) {
     $tp = Join-Path $Root '.team-project'
     $sb = New-Object System.Text.StringBuilder
@@ -2277,7 +2288,7 @@ function Get-NextLoopState([string]$Root) {
             $rel = $f.FullName.Substring($tp.Length)
             # .md e .json pelo conteúdo (o next regrava quadro e resumo com o mesmo texto); o resto pelo tamanho e pela hora
             # v3.70.4: sem os carimbos de hora da rodada (ConvertTo-NextLoopStableText)
-            $v = if ($f.Extension -in '.md', '.json', '.scn', '.txt' -and $f.Length -le 524288) { $tx = $null; try { $tx = [System.IO.File]::ReadAllText($f.FullName) } catch { }; if ($null -ne $tx) { Get-TextHash (ConvertTo-NextLoopStableText $tx) } else { Get-FileHash12 $f.FullName } } else { "$($f.Length)@$($f.LastWriteTimeUtc.Ticks)" }
+            $v = if ($f.Extension -in '.md', '.json', '.scn', '.txt' -and $f.Length -le 524288) { $tx = $null; try { $tx = [System.IO.File]::ReadAllText($f.FullName) } catch { }; if ($null -ne $tx) { if ($f.Name -eq 'kanban.md') { $tx = Get-KanbanLoopText $tx }; Get-TextHash (ConvertTo-NextLoopStableText $tx) } else { Get-FileHash12 $f.FullName } } else { "$($f.Length)@$($f.LastWriteTimeUtc.Ticks)" }
             [void]$sb.Append("$rel=$v;")
         }
     }
@@ -2342,7 +2353,7 @@ function Get-NextLoopLines($Lp) {
     return @(
         "PRÓXIMA AÇÃO: laço: PO decide — a mesma ação $($Lp.Count) vezes sem mudar o estado, mesmo depois do Arquiteto (v3.70.1, R-B): $act",
         "  $(& $agent 'product-owner')",
-        "  prompt: `"/po — laço$of (v3.70.1): o run.ps1 next mandou '$act' $($Lp.Count) vezes e nada mudou, nem depois do Arquiteto. Leia o run-log do sprint e decida o caminho da parte: seguir por outro caminho (diga qual, e o Arquiteto o executa), bloquear ($plugin/mark.ps1 -Task <ID> -To blocked -Reason `"<motivo>`" -Cause outside — a fila segue) ou tirar do sprint. Volte em até 10 linhas.`"",
+        "  prompt: `"/po — laço$of (v3.70.1): o run.ps1 next mandou '$act' $($Lp.Count) vezes e nada mudou, nem depois do Arquiteto. Leia o run-log do sprint e decida o caminho da parte: seguir por outro caminho (diga qual, e o Arquiteto o executa), bloquear ($plugin/mark.ps1 -Task <ID> -To blocked -Reason `"<motivo>`" -Cause outside -Decision `"<o que você decidiu e por quê>`" — a fila segue) ou tirar do sprint. Volte em até 10 linhas.`"",
         '  depois: run.ps1 next')
 }
 # O que o next ia imprimir depois de um laço vira contexto (nada é disparado de novo); a fala segue pelo Say.
@@ -5376,9 +5387,14 @@ function Get-ApiDocRoutes([string]$Text) {
 # colunas "Saída real" ou "Atende ao plano?" da tabela de pré-requisitos ("ausente hoje — nasce na T-155", "sim, depois da
 # T-155"). No garden (S9, T-162) o plano dizia isso, o cartão só citava a T-143 e o dev parou no passo 0.
 function Get-PlanPrereqTasks([string]$PlanText, [string]$Self = '') {
-    $s3 = Get-Section $PlanText '^##\s+3\.'
-    if (-not $s3) { return @() }
     $ids = New-Object System.Collections.ArrayList
+    # v3.81.0 (D-2): a decisão do 🔺 GAP que faz a Task esperar outra tem campo fixo, em qualquer parte do plano —
+    # "**Depende de (decisão do GAP):** T-159, T-203". No garden (S9, T-132b) a espera estava só na prosa da decisão.
+    foreach ($dm in [regex]::Matches($PlanText, '(?m)^\*\*Depende de \(decis[ãa]o do GAP\):\*\*([^\r\n]*)')) {
+        foreach ($m in [regex]::Matches($dm.Groups[1].Value, $script:TaskIdRe)) { if ($m.Value -ne $Self -and -not $ids.Contains($m.Value)) { [void]$ids.Add($m.Value) } }
+    }
+    $s3 = Get-Section $PlanText '^##\s+3\.'
+    if (-not $s3) { return @($ids) }
     foreach ($t in (Get-Tables $s3)) {
         if ((Find-Col $t 'Pré-requisito') -lt 0) { continue }
         $ai = Find-Col $t 'Atende'
@@ -5392,6 +5408,36 @@ function Get-PlanPrereqTasks([string]$PlanText, [string]$Self = '') {
         }
     }
     return @($ids)
+}
+# v3.81.0 (I2, D-2): acrescenta $Ids na coluna "Depende de" da linha da Task no quadro (sprint-backlog.md) — o script grava a
+# espera que ele mesmo vai conferir; antes ele mandava "a sessão acrescenta" e, quando ela não acrescentava, o next repetia o
+# disparo (garden S9, T-132b, 4 vezes). Devolve os IDs acrescentados (vazio = nada mudou).
+function Add-BoardDeps([string]$SprintDir, [string]$TaskId, [string[]]$Ids) {
+    $add = @($Ids | Where-Object { $_ -and $_ -ne $TaskId } | Select-Object -Unique)
+    if (-not $add.Count) { return @() }
+    $bp = Join-Path $SprintDir 'sprint-backlog.md'
+    if (-not (Test-Path -LiteralPath $bp)) { return @() }
+    $lk = Enter-FileLock $bp
+    try {
+        $bl = @((Read-Text $bp) -split "`r?`n"); $col = -1; $done = @()
+        for ($i = 0; $i -lt $bl.Count; $i++) {
+            $ln = [string]$bl[$i]
+            if (-not $ln.TrimStart().StartsWith('|')) { $col = -1; continue }
+            $parts = $ln -split '(?<!\\)\|'
+            if ($parts.Count -lt 2) { continue }
+            if ((Clean-Cell $parts[1]) -eq 'ID') { $col = -1; for ($k = 1; $k -lt $parts.Count; $k++) { if ((Clean-Cell $parts[$k]) -match '^Depende') { $col = $k; break } }; continue }
+            if ($col -lt 0 -or $col -ge $parts.Count -or $parts[1] -match '~~' -or $parts[1] -notmatch "(?<![\w-])$([regex]::Escape($TaskId))(?![\w-])") { continue }
+            $cur = Clean-Cell $parts[$col]
+            $have = @([regex]::Matches($cur, $script:TaskIdRe) | ForEach-Object { $_.Value })
+            $new = @($add | Where-Object { $have -notcontains $_ })
+            if (-not $new.Count) { continue }
+            $val = if ($have.Count) { "$($cur.Trim()), $($new -join ', ')" } else { $new -join ', ' }
+            $parts[$col] = " $val "
+            $bl[$i] = $parts -join '|'; $done = $new
+        }
+        if ($done.Count) { [System.IO.File]::WriteAllText($bp, ($bl -join "`n"), (New-Object System.Text.UTF8Encoding($false))) }
+        return @($done)
+    } finally { Exit-FileLock $lk $bp }
 }
 # As que faltam em "Depende de" da Task do plano: abertas no quadro (não ✅) e fora da cadeia de dependências dela (a direta
 # e a das Tasks de que ela depende, que o next também respeita). ID que não é Task do quadro (DT, cenário, decisão) não conta;
@@ -5490,7 +5536,7 @@ function Test-RulerExcRecorded([string]$Root, $Item) {
 function Get-BlockClass([string]$Why) {
     $w = [string]$Why
     if ($w.IndexOf($script:TargetPendingTag, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return 'alvo' }
-    if ($w -match '(?i)\bdepende\s+d[aeo]s?\s+T-\d+|ordem da fila|espera outra parte') { return 'dependência' }
+    if ($w -match '(?i)\bdepende\s+d[aeo]s?\s+T-\d+|ordem da fila|espera outra parte|^\W*depend[êe]ncia\s*:\s*T-\d+') { return 'dependência' }
     $q = [regex]::Match($w, '\bQ(\d+)\b')
     if ($q.Success -and $w -match '(?i)r[ée]gua|exce[çc][ãa]o|quality|\bDT-\d+|baseline') { return "régua:Q$($q.Groups[1].Value)" }
     if ($w -match '(?i)recusado pelo run\.ps1 start|que o run nunca libera|\bG14\b|git checkout') { return 'comando-recusado' }
@@ -5509,4 +5555,26 @@ function Get-SameCauseBlocks($Tasks, [string]$SprintDir, [int]$Min = 2) {
         $by[$c] += $t.Id
     }
     return @($by.Keys | Where-Object { @($by[$_]).Count -ge $Min } | Sort-Object { -@($by[$_]).Count } | ForEach-Object { [pscustomobject]@{ Class = $_; Ids = @($by[$_]) } })
+}
+# v3.81.0 (E3): as Tasks de que o motivo de um 🔴 de dependência diz esperar ("dependência: T-159 ainda parada", "depende da
+# T-155"). Só para levar ao quadro os 🔴 antigos: desde a v3.81.0 a dependência não vira 🔴 (mark.ps1 -Cause dependency).
+function Get-BlockWaitIds([string]$Why, [string]$Self = '') {
+    if ((Get-BlockClass $Why) -ne 'dependência') { return @() }
+    return @([regex]::Matches([string]$Why, '\bT-\d+[a-z]?\b') | ForEach-Object { $_.Value } | Where-Object { $_ -ne $Self } | Select-Object -Unique)
+}
+# v3.81.0 (I5, D-4): o 🔴 que segura outra Task — uma aberta com ele em "Depende de" (direto). @( @{ Id; Held; Why; Cause } ),
+# o que segura mais primeiro. No garden (S9) a T-159 ficou 🔴 desde a manhã segurando 9 Tasks e ninguém do time foi chamado:
+# a parada por mesma causa (D5) só conta 2 🔴 da mesma classe, e o 🔴 sozinho esperava o portão do fim do sprint.
+function Get-HoldingBlocks($Tasks, [string]$SprintDir) {
+    $red = [char]::ConvertFromUtf32(0x1F534)
+    $bi = Get-BlockInfo $SprintDir
+    $open = @($Tasks | Where-Object { $_.Mark -ne $script:E.Done })
+    $out = @()
+    foreach ($r in @($Tasks | Where-Object { $_.Mark -eq $red })) {
+        $held = @($open | Where-Object { $_.Id -ne $r.Id -and @($_.Deps) -contains $r.Id } | ForEach-Object { $_.Id })
+        if (-not $held.Count) { continue }
+        $info = if ($bi.ContainsKey($r.Id)) { $bi[$r.Id] } else { $null }
+        $out += [pscustomobject]@{ Id = $r.Id; Held = $held; Why = $(if ($info) { [string]$info.Why } else { '' }); Cause = $(if ($info) { [string]$info.Cause } else { '' }) }
+    }
+    return @($out | Sort-Object { -@($_.Held).Count })
 }

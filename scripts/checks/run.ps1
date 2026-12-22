@@ -363,94 +363,184 @@ function Write-BlockLadder($T, [string]$S, [string]$n, [string]$Sig, [string]$Tr
     Out "  executor: não dispare dev nem outro dono. Devolva à sessão a linha `"$($T.Id) 🔴 bloqueada: o mesmo bloqueio depois da resposta do dono · a fila segue`"."
     Say "$(Get-RunLabel $T.Id) parou no mesmo ponto depois de o time já ter tentado resolver; ela fica de lado e o resto segue. Se o arquiteto e o dono do produto não destravarem, trago a decisão para você."
 }
-# v3.80.0 (ajuste 3): o que o run.ps1 start recusaria no plano da Task — a mesma leitura dele, sem disparar nada: comando que
-# o run nunca libera (lista e decisões), comando negado pelo stakeholder, dependência da §3 fora da fila (regra 42) e
-# exceção da régua fora do formato (regra 43). O plano acima do teto fica fora: o next já o divide antes do start (v3.75.0).
-# As outras linhas do plan.ps1 não param o dev e ficam fora:
-# no garden (S9), 59 de 82 planos reprovavam a ficha (regra 28) porque as fichas vieram depois deles, nada a ver com a versão.
-# @{ Id; Plan; Fails = @( '<regra>: <motivo>' ); Rules }
+# v3.81.0 (I1, E1): a conferência única de "pode construir" — o run.ps1 start, o next antes de disparar o executor e a passagem
+# da versão nova chamam esta mesma função. No garden (S9, T-132b) o start recusava pela regra 42 e o next, que conferia outra
+# lista, mandava construir a mesma Task de novo (4 vezes, até a pausa). Antes desta versão ela já existia com o nome, mas só a
+# passagem da versão nova a usava; o start repetia cada conferência por conta própria.
+# Cada recusa: @{ Rule; Owner; Text; Data }, na ordem em que o start as diz:
+#   bloqueada (🔴 · esperar) · replan (Arquiteto emenda) · sobra (SM) · comandos (Arquiteto) · negado (Arquiteto, pelo formulário
+#   de comandos) · dependência (o script grava no quadro) · exceções (Arquiteto) · tamanho (Arquiteto, ou a divisão antes do dev).
+# $null quando a Task não tem plano. Fails/Rules: as linhas de plano (comandos, negado, dependência, exceções), como na v3.80.0.
 function Get-StartRefusals($T) {
+    $items = New-Object System.Collections.ArrayList
+    $add = { param($r, $o, $t, $d = $null) [void]$items.Add([pscustomobject]@{ Rule = $r; Owner = $o; Text = $t; Data = $d }) }
     $pf = Get-PlanFull $T $S
     if (-not $pf) { return $null }
-    $txt = Read-Text $pf; $fails = @(); $rules = @()
+    if ($T.Mark -eq $redMk) {
+        $bkS = Get-BlockLines $S
+        & $add 'bloqueada' 'esperar' $(if ($bkS.ContainsKey($T.Id)) { Get-PlainReason ([string]@($bkS[$T.Id])[-1]) } else { 'sem linha em Bloqueios' })
+    }
+    $rpS = Get-ReplanState $T $S
+    if ($rpS -and -not $rpS.Amended) { & $add 'replan' 'architect' "decisão para replanejar em .team-project/sprints/$n/handoff/$($T.Id)-replan.md, plano ainda não emendado" $rpS }
+    $loS = Get-LeftoverState $S $T.Id
+    if ($loS) { & $add 'sobra' 'scrum-master' "sobra sem dono na área ($((@($loS.Files) | Select-Object -First 3) -join ', ')$(if (@($loS.Files).Count -gt 3) { '…' }))" $loS }
+    $txt = Read-Text $pf
     $cg = Get-PlanCommandGaps $Root $txt
     $cmd = @(@(Get-DecisionCommandGaps $Root $pf $txt) + @($cg.Forbidden))
-    if ($cmd.Count) { $fails += "comandos: comando que o run nunca libera — $($cmd -join '; ')"; $rules += 'comandos' }
-    # o negado pelo stakeholder que o plano da Task usa (o DeniedForT do Get-CommandStop, só deste plano)
+    if ($cmd.Count) { & $add 'comandos' 'architect' ($cmd -join '; ') }
     $dn = @($cg.Missing | Where-Object { @((Get-AskedCommands $S).denied) -contains $_ })
-    if ($dn.Count) { $fails += "comandos: comando negado pelo stakeholder — $($dn -join '; ')"; if ($rules -notcontains 'comandos') { $rules += 'comandos' } }
-    $pq =@(Get-PlanPrereqGaps $Root $pf $txt $script:tasks)
-    if ($pq.Count) { $fails += "dependência: a §3 diz que o pré-requisito vem de $((@($pq | ForEach-Object { $_.Missing }) | Select-Object -Unique) -join ', '), fora de Depende de (regra 42)"; $rules += 'dependência' }
+    if ($dn.Count) { & $add 'negado' 'architect' ($dn -join '; ') }
+    $pq = @(Get-PlanPrereqGaps $Root $pf $txt $script:tasks)
+    if ($pq.Count) { $miss = @(@($pq | ForEach-Object { $_.Missing }) | Select-Object -Unique); & $add 'dependência' 'script' ($miss -join ', ') $miss }
     $rx = Get-PlanRulerExceptions $Root $pf $txt
-    if (@($rx.Issues).Count) { $fails += "exceções: $(@($rx.Issues) -join '; ') (regra 43)"; $rules += 'exceções' }
-    return [pscustomobject]@{ Id = $T.Id; Plan = $pf; Fails = $fails; Rules = $rules }
+    if (@($rx.Issues).Count) { & $add 'exceções' 'architect' (@($rx.Issues) -join '; ') }
+    $big = Get-OversizedPlan $T
+    if ($big) { & $add 'tamanho' $(if (Test-Path -LiteralPath (Join-Path $S "delivery/$($T.Id).md")) { 'architect' } else { 'split' }) "o plano tem $($big.Kb) KB (teto $($script:PlanMaxKb) KB, regra 22)" $big }
+    $label = @{ 'comandos' = 'comandos: comando que o run nunca libera'; 'negado' = 'comandos: comando negado pelo stakeholder'; 'dependência' = 'dependência: a §3 diz que o pré-requisito vem de'; 'exceções' = 'exceções:' }
+    $planRules = @($items | Where-Object { $label.ContainsKey($_.Rule) })
+    $fails = @($planRules | ForEach-Object { if ($_.Rule -eq 'dependência') { "$($label[$_.Rule]) $($_.Text), fora de Depende de (regra 42)" } elseif ($_.Rule -eq 'exceções') { "exceções: $($_.Text) (regra 43)" } else { "$($label[$_.Rule]) — $($_.Text)" } })
+    $rules = @($planRules | ForEach-Object { if ($_.Rule -eq 'negado') { 'comandos' } else { $_.Rule } } | Select-Object -Unique)
+    return [pscustomobject]@{ Id = $T.Id; Plan = $pf; Items = @($items); Fails = $fails; Rules = $rules; Rx = $rx }
 }
-# v3.80.0 (ajuste 3, D4): na primeira chamada numa versão nova, os planos que ainda não começaram (⬜/🟦 com plano, sem relatório
-# do dev) passam pelo que o start desta versão recusa (Get-StartRefusals); depois, só os recusados. Só a 'dependência' (regra
-# 42) → a sessão acerta o quadro; outra recusa → o Arquiteto corrige todos num pedido só. A mesma recusa depois da volta → 🔴
-# causa repeated (degrau 1). O estado fica em handoff/S<n>-planos-v<versão>.json; a lista, em .md ao lado. Devolve o exit do
+# v3.81.0 (I4): a mesma recusa, o mesmo teto — a repetição da Task por tipo, com a assinatura do resultado. Devolve quantas vezes
+# seguidas a mesma assinatura veio (1 = primeira). Estado em handoff/<ID>-repeticoes.json.
+function Register-Repeat([string]$Id, [string]$Kind, [string]$Sig) {
+    $dir = Join-Path $S 'handoff'; New-Item -ItemType Directory -Force $dir | Out-Null
+    $p = Join-Path $dir "$Id-repeticoes.json"
+    $st = [ordered]@{}
+    if (Test-Path -LiteralPath $p) { try { $j = Read-Text $p | ConvertFrom-Json; foreach ($pp in $j.PSObject.Properties) { $st[$pp.Name] = $pp.Value } } catch { } }
+    $h = Get-TextHash ([string]$Sig)
+    $c = if ($st.Contains($Kind) -and [string]$st[$Kind].sig -eq $h) { [int]$st[$Kind].count + 1 } else { 1 }
+    $st[$Kind] = [ordered]@{ sig = $h; count = $c; at = (Get-Date -Format 'yyyy-MM-dd HH:mm'); what = $(if ($Sig.Length -gt 200) { $Sig.Substring(0, 200) + '…' } else { $Sig }) }
+    [System.IO.File]::WriteAllText($p, ($st | ConvertTo-Json -Depth 4), $utf8)
+    return $c
+}
+function Clear-Repeat([string]$Id, [string]$Kind) {
+    $p = Join-Path $S "handoff/$Id-repeticoes.json"
+    if (-not (Test-Path -LiteralPath $p)) { return }
+    $st = [ordered]@{}; try { $j = Read-Text $p | ConvertFrom-Json; foreach ($pp in $j.PSObject.Properties) { if ($pp.Name -ne $Kind) { $st[$pp.Name] = $pp.Value } } } catch { }
+    [System.IO.File]::WriteAllText($p, ($st | ConvertTo-Json -Depth 4), $utf8)
+}
+# A saída de um next filho (a fila recalculada depois de o script acertar o quadro) vai direto ao console: pelo Out ela passaria
+# de novo pelo laço (R-B) e a mesma PRÓXIMA AÇÃO contaria duas vezes.
+function Invoke-NextAgain {
+    $rr = Invoke-Child 'run.ps1' @('next', '-Root', $Root)
+    [Console]::Out.Write($rr.Out)
+    return $rr.Code
+}
+# v3.81.0 (I1, I2, I4): antes de disparar o executor, a mesma conferência do start. A dependência que o plano diz o script grava
+# no quadro e a fila é recalculada; o que pede o Arquiteto vai a ele em vez do executor; a mesma recusa depois da volta dele →
+# 🔴 causa repeated, e quem ela segura leva ao degrau 1 (I5). Devolve o exit do next quando age, $null para disparar.
+function Invoke-StartGate($T) {
+    $sr = Get-StartRefusals $T
+    if (-not $sr) { return $null }
+    # o 🔴 não chega aqui (a fila não o escolhe) e o comando negado é da parada de comandos, logo depois desta conferência
+    $its = @($sr.Items | Where-Object { $_.Rule -notin 'bloqueada', 'negado' })
+    if (-not $its.Count) { Clear-Repeat $T.Id 'start'; return $null }
+    $dep = @($its | Where-Object { $_.Rule -eq 'dependência' }) | Select-Object -First 1
+    if ($dep) {
+        $ad = @(Add-BoardDeps $S $T.Id @($dep.Data))
+        if ($ad.Count) {
+            Add-RunLog $S $n $T.Id "a §3 do plano diz que a Task espera $($ad -join ', ') → Depende de gravado pelo script; o executor não é disparado (v3.81.0, I1/I2)" 'plan.ps1 regra 42' "sprints/$n/$($T.Plan)"
+            Out "  quadro: a $($T.Id) espera $($ad -join ', ') (o plano diz) — Depende de gravado pelo script (v3.81.0); a fila segue sem ela"
+            return (Invoke-NextAgain)
+        }
+    }
+    $it = @($its | Where-Object { $_.Rule -ne 'dependência' }) | Select-Object -First 1
+    if (-not $it) { $it = $dep }
+    if ($it.Rule -eq 'tamanho' -and $it.Owner -eq 'split') { Write-SplitAction $T $T.Story (Get-Ficha $Root $n $T.Id) $it.Data; return 0 }
+    $sig = "$($it.Rule): $($it.Text)"
+    $short = (($it.Text -replace '\|', '/') -replace '\s+', ' ').Trim(); if ($short.Length -gt 220) { $short = $short.Substring(0, 220) + '…' }
+    if ((Register-Repeat $T.Id 'start' $sig) -ge 2) {
+        $mk = Invoke-Child 'mark.ps1' @('-Task', $T.Id, '-To', 'blocked', '-Reason', "o start recusaria de novo, igual, depois da volta do dono ($($it.Rule)): $short", '-Cause', 'repeated', '-By', 'run.ps1 next (v3.81.0, I4)', '-Root', $Root)
+        Add-RunLog $S $n $T.Id "a mesma recusa do start depois da volta do dono ($($it.Rule)) → 🔴 causa repeated; a fila segue e, se ela segura outra Task, o degrau 1 vem já (v3.81.0, I4/I5)" $short "sprints/$n/$($T.Plan)"
+        Out "  $($T.Id): a mesma recusa depois da volta do dono → 🔴 causa repeated (v3.81.0, I4)$(if ($mk.Code -ne 0) { " — o mark.ps1 recusou: $(($mk.Out -replace '\s+', ' ').Trim())" })"
+        if ($mk.Code -ne 0) { return 3 }
+        return (Invoke-NextAgain)
+    }
+    $planRel = ".team-project/sprints/$n/$($T.Plan)"
+    $ask = switch ($it.Rule) {
+        'comandos' { "o plano $planRel (ou uma decisão que vale para ele) manda comando que o run nunca libera: $short. Reescreva sem o comando. O trabalho alheio nunca se descarta — o commit da Task leva só a área dela (run.ps1) e a sobra vai ao SM. Rode $plugin/plan.ps1 -Plan $planRel até comandos ok." }
+        'exceções' { "a exceção da régua que o plano $planRel prevê não pode ser gravada: $short. Corrija as linhas '- exceção:'. Rode $plugin/plan.ps1 -Plan $planRel até exceções ok." }
+        'tamanho' { "o plano $planRel passou do teto ($short) com a construção começada: a Task não se divide. Substitua no plano o texto que a decisão do 🔺 GAP derrubou (passo, premissa, teste ou arquivo superado) pela decisão — não a acrescente ao lado e não corte o que segue valendo. Rode $plugin/plan.ps1 -Plan $planRel até tamanho ok." }
+        'replan' { "a $($T.Id) tem decisão para replanejar (.team-project/sprints/$n/handoff/$($T.Id)-replan.md) e o plano $planRel ainda não foi emendado. Emende o plano pela decisão (Edit, delta) e rode $plugin/plan.ps1 -Plan $planRel." }
+        default { "a $($T.Id) não começa: $short. Resolva o que impede e diga na volta o que fez." }
+    }
+    if ($it.Rule -eq 'sobra') {
+        Out "PRÓXIMA AÇÃO: a $($T.Id) não começa — $short; o SM decide o dono (v3.79.0) antes do executor (v3.81.0)"
+        Out "  $(Get-AgentLine 'scrum-master')"
+        Out "  prompt: `"/sm — alteração sem dono na área da $($T.Id) (.team-project/sprints/$n/handoff/$($T.Id)-sobra.json). Descubra de quem é pelo git log e pelo run-log e grave com $plugin/run.ps1 leftover -Task $($T.Id) -Owner <T-ID da dona | chore> -By SM. Volte em até 5 linhas.`""
+        Out '  depois: run.ps1 next'
+        return 0
+    }
+    Add-RunLog $S $n $T.Id "o start recusaria ($($it.Rule)) → Arquiteto antes do executor (v3.81.0, I1)" $short "sprints/$n/$($T.Plan)"
+    Out "PRÓXIMA AÇÃO: a $($T.Id) não começa — o run.ps1 start a recusaria ($($it.Rule)): $short. Arquiteto em instância curta antes do executor (v3.81.0)"
+    Out "  $(Get-AgentLine 'architect')"
+    Out "  prompt: `"/arc question — $ask Volte em até 5 linhas.`""
+    Out '  depois: run.ps1 next (a mesma recusa depois da sua volta vai a 🔴 e ao degrau 1)'
+    Say "$(Get-RunLabel $T.Id) precisa de um ajuste no plano antes de começar; o arquiteto faz agora."
+    return 0
+}
+# v3.81.0 (§5 do plano, D-1/D-5; era o Invoke-PlanRecheck da v3.80.0): a versão nova põe as Tasks abertas no modelo dela. Na
+# primeira chamada numa versão nova, toda Task aberta com plano (⬜, 🟦 e — novo — 🟨, a que já está em construção) passa pela
+# mesma Get-StartRefusals do start; depois, só as recusadas. A dependência o script grava no quadro (I2: antes a sessão
+# acertava); o que pede decisão (comando, exceção) vai ao Arquiteto num pedido só, antes de qualquer dev; a mesma recusa depois
+# da volta dele → 🔴 causa repeated. Estado em handoff/S<n>-planos-v<versão>.json; a lista, em .md ao lado. Devolve o exit do
 # next quando há ação, $null para seguir.
-function Invoke-PlanRecheck([string]$Ver) {
+function Invoke-VersionPass([string]$Ver) {
     if (-not $Ver) { return $null }
     $sf = Join-Path $S "handoff/S$n-planos-v$Ver.json"; $mf = Join-Path $S "handoff/S$n-planos-v$Ver.md"
     New-Item -ItemType Directory -Force (Join-Path $S 'handoff') | Out-Null
     $st = $null; if (Test-Path -LiteralPath $sf) { try { $st = Read-Text $sf | ConvertFrom-Json } catch { $st = $null } }
     if ($st -and -not @($st.failed).Count) { return $null }
-    $live = { param($t) $t.PlanReady -and ($t.Mark -eq $todoMk -or $t.Mark -eq $E.Plan) -and -not (Test-SddTask $t) -and -not (Test-Path -LiteralPath (Join-Path $S "delivery/$($t.Id).md")) }
+    $live = { param($t) $t.PlanReady -and ($t.Mark -eq $todoMk -or $t.Mark -eq $E.Plan -or $t.Mark -eq $E.Build) -and -not (Test-SddTask $t) }
     $ids = if ($st) { @($st.failed | ForEach-Object { [string]$_.id }) } else { @($script:tasks | ForEach-Object { $_.Id }) }
     $cand = @($script:tasks | Where-Object { $ids -contains $_.Id -and (& $live $_) })
     $res = @($cand | ForEach-Object { Get-StartRefusals $_ } | Where-Object { $_ })
-    $bad = @($res | Where-Object { @($_.Fails).Count })
+    # 1 · a dependência que o plano diz: o script grava (I2)
+    $depFixed = @()
+    foreach ($r in $res) {
+        foreach ($it in @($r.Items | Where-Object { $_.Rule -eq 'dependência' })) { $ad = @(Add-BoardDeps $S $r.Id @($it.Data)); if ($ad.Count) { $depFixed += "$($r.Id) ← $($ad -join ', ')" } }
+    }
+    if ($depFixed.Count) {
+        Add-RunLog $S $n "S$n" "versão nova (v$Ver): $($depFixed.Count) Task(s) com a dependência que o plano diz fora do quadro → Depende de gravado pelo script (v3.81.0, I2)" ($depFixed -join '; ') "sprints/$n/sprint-backlog.md"
+        Out "  quadro: Depende de gravado pelo script (versão nova v$Ver) — $(@($depFixed | Select-Object -First 8) -join '; ')$(if ($depFixed.Count -gt 8) { " e mais $($depFixed.Count - 8)" })"
+        $script:tasks = @(Get-SprintTasks $S)
+    }
+    # 2 · o que pede decisão: o Arquiteto, num pedido só
+    $arcRules = @('comandos', 'negado', 'exceções')
+    $bad = @($res | ForEach-Object { $r = $_; $f = @($r.Items | Where-Object { $arcRules -contains $_.Rule }); if ($f.Count) { [pscustomobject]@{ Id = $r.Id; Fails = @($f | ForEach-Object { "$($_.Rule): $($_.Text)" }); Rules = @($f | ForEach-Object { $_.Rule } | Select-Object -Unique) } } })
     $sig = { param($set) (@($set | ForEach-Object { "$($_.Id): $((@($_.Fails) | Sort-Object) -join ' · ')" }) -join ' || ') }
-    $depOnly = @($bad | Where-Object { @($_.Rules | Where-Object { $_ -ne 'dependência' }).Count -eq 0 })
-    $arcSet = @($bad | Where-Object { @($_.Rules | Where-Object { $_ -ne 'dependência' }).Count -gt 0 })
-    $sigDep = & $sig $depOnly; $sigArc = & $sig $arcSet
-    $prevDep = if ($st -and $st.PSObject.Properties['sentDep']) { [string]$st.sentDep } else { '' }
+    $sigArc = & $sig $bad
     $prevArc = if ($st -and $st.PSObject.Properties['sentArc']) { [string]$st.sentArc } else { '' }
-    if (-not $st) { Add-RunLog $S $n "S$n" "versão nova do plugin (v$Ver): $($res.Count) plano(s) que ainda não começaram conferidos pelo que o start recusa — $($bad.Count) recusado(s) (v3.80.0)" $(if ($bad.Count) { (@($bad | ForEach-Object { "$($_.Id) ($($_.Rules -join ', '))" }) | Select-Object -First 12) -join '; ' } else { 'nenhum recusado' }) "sprints/$n/handoff/S$n-planos-v$Ver.json" }
-    # A mesma reprovação depois da volta de quem corrige: a Task vai a 🔴 (degrau 1) e a fila segue sem ela.
+    if (-not $st) { Add-RunLog $S $n "S$n" "versão nova do plugin (v$Ver): $($res.Count) Task(s) abertas conferidas pelo que o start recusa — $($bad.Count) ao Arquiteto, $($depFixed.Count) dependência(s) gravada(s) (v3.81.0)" $(if ($bad.Count) { (@($bad | ForEach-Object { "$($_.Id) ($($_.Rules -join ', '))" }) | Select-Object -First 12) -join '; ' } else { 'nenhuma recusa que peça decisão' }) "sprints/$n/handoff/S$n-planos-v$Ver.json" }
+    # A mesma reprovação depois da volta do Arquiteto: a Task vai a 🔴 (degrau 1) e a fila segue sem ela.
     $held = @()
-    foreach ($grp in @(@{ Set = $arcSet; Sig = $sigArc; Prev = $prevArc; Who = 'do Arquiteto' }, @{ Set = $depOnly; Sig = $sigDep; Prev = $prevDep; Who = 'da sessão' })) {
-        if (-not @($grp.Set).Count -or $grp.Sig -ne $grp.Prev) { continue }
-        foreach ($b in @($grp.Set)) {
+    if ($bad.Count -and $sigArc -eq $prevArc) {
+        foreach ($b in $bad) {
             $w = (((@($b.Fails) | Select-Object -First 2) -join ' · ') -replace '\|', '/' -replace '\s+', ' ').Trim(); if ($w.Length -gt 200) { $w = $w.Substring(0, 200) + '…' }
-            $mk = Invoke-Child 'mark.ps1' @('-Task', $b.Id, '-To', 'blocked', '-Reason', "plano reprovado na versão nova do plugin (v$Ver) depois da volta $($grp.Who): $w", '-Cause', 'repeated', '-By', 'run.ps1 next (v3.80.0)', '-Root', $Root)
-            Add-RunLog $S $n $b.Id "plano reprovado igual depois da volta $($grp.Who) (versão nova v$Ver) → 🔴 causa repeated; a fila segue e o portão leva ao degrau 1" $w "sprints/$n/handoff/S$n-planos-v$Ver.md"
-            Out "  $($b.Id): plano reprovado igual depois da volta $($grp.Who) → 🔴 (degrau 1)$(if ($mk.Code -ne 0) { " — o mark.ps1 recusou: $(($mk.Out -replace '\s+', ' ').Trim())" })"
+            $mk = Invoke-Child 'mark.ps1' @('-Task', $b.Id, '-To', 'blocked', '-Reason', "plano reprovado na versão nova do plugin (v$Ver) depois da volta do Arquiteto: $w", '-Cause', 'repeated', '-By', 'run.ps1 next (v3.80.0)', '-Root', $Root)
+            Add-RunLog $S $n $b.Id "plano reprovado igual depois da volta do Arquiteto (versão nova v$Ver) → 🔴 causa repeated; a fila segue e o degrau 1 vem pelo que ela segura (I5) ou pelo portão" $w "sprints/$n/handoff/S$n-planos-v$Ver.md"
+            Out "  $($b.Id): plano reprovado igual depois da volta do Arquiteto → 🔴 (degrau 1)$(if ($mk.Code -ne 0) { " — o mark.ps1 recusou: $(($mk.Out -replace '\s+', ' ').Trim())" })"
             $held += $b.Id
         }
+        $script:tasks = @(Get-SprintTasks $S)
     }
-    $depOnly = @($depOnly | Where-Object { $held -notcontains $_.Id }); $arcSet = @($arcSet | Where-Object { $held -notcontains $_.Id })
-    $left = @(@($depOnly) + @($arcSet))
-    $state = [ordered]@{ version = $Ver; at = (Get-Date -Format 'yyyy-MM-dd HH:mm'); checked = $(if ($st) { [int]$st.checked } else { $res.Count }); failed = @($left | ForEach-Object { [ordered]@{ id = $_.Id; rules = @($_.Rules) } }); sentDep = $prevDep; sentArc = $prevArc }
-    if ($held.Count) { $script:tasks = @(Get-SprintTasks $S) }
+    $left = @($bad | Where-Object { $held -notcontains $_.Id })
+    $state = [ordered]@{ version = $Ver; at = (Get-Date -Format 'yyyy-MM-dd HH:mm'); checked = $(if ($st) { [int]$st.checked } else { $res.Count }); failed = @($left | ForEach-Object { [ordered]@{ id = $_.Id; rules = @($_.Rules) } }); sentArc = $prevArc }
     if (-not $left.Count) { [System.IO.File]::WriteAllText($sf, ($state | ConvertTo-Json -Depth 5), $utf8); return $null }
-    $md = @("# Planos reprovados na versão nova do plugin (v$Ver) — sprint $n", '', "> Gerado pelo run.ps1 next em $($state.at) (v3.80.0, ajuste 3). Os planos abaixo ainda não começaram e o run.ps1 start desta versão os recusaria (o dev não começa).", '')
+    $md = @("# Planos que a versão nova do plugin (v$Ver) recusaria — sprint $n", '', "> Gerado pelo run.ps1 next em $($state.at) (v3.81.0). As Tasks abaixo estão abertas e o run.ps1 start desta versão as recusaria (o dev não começa). A dependência que o plano diz o script já gravou no quadro.", '')
     foreach ($b in $left) { $md += "## $($b.Id) — ``.team-project/sprints/$n/$((@($script:tasks | Where-Object { $_.Id -eq $b.Id }) | Select-Object -First 1).Plan)``"; $md += ''; foreach ($f in @($b.Fails)) { $md += "- $f" }; $md += '' }
     [System.IO.File]::WriteAllText($mf, (($md -join "`n") + "`n"), $utf8)
     $mRel = ".team-project/sprints/$n/handoff/S$n-planos-v$Ver.md"
-    if ($depOnly.Count -and $sigDep -ne $prevDep) {
-        $state.sentDep = $sigDep; [System.IO.File]::WriteAllText($sf, ($state | ConvertTo-Json -Depth 5), $utf8)
-        $lines = @(foreach ($b in $depOnly) { $tb = @($script:tasks | Where-Object { $_.Id -eq $b.Id }) | Select-Object -First 1; $pp = Join-Path $S $tb.Plan; $miss = @(Get-PlanPrereqGaps $Root $pp (Read-Text $pp) | ForEach-Object { $_.Missing }) | Select-Object -Unique; "$($b.Id) ← $($miss -join ', ')" })
-        Add-RunLog $S $n "S$n" "versão nova (v$Ver): $($depOnly.Count) plano(s) com dependência da §3 fora do quadro → a sessão acerta Depende de (D1)" ($lines -join '; ') $mRel
-        Out "PRÓXIMA AÇÃO: a sessão acrescenta no quadro (.team-project/sprints/$n/sprint-backlog.md), na coluna Depende de, a dependência que a §3 do plano de cada Task diz (v3.80.0, regra 42) — sem agente; não mude outra coluna:"
-        foreach ($l in $lines) { Out "  - $l" }
-        Out '  depois: run.ps1 next (ele confere de novo só esses planos)'
-        Say 'A versão nova do time achou partes que dependem de outras sem isso estar marcado na lista; acerto a ordem antes de seguir.'
-        return 0
-    }
-    if ($arcSet.Count -and $sigArc -ne $prevArc) {
-        $state.sentArc = $sigArc; [System.IO.File]::WriteAllText($sf, ($state | ConvertTo-Json -Depth 5), $utf8)
-        Add-RunLog $S $n "S$n" "versão nova (v$Ver): $($arcSet.Count) plano(s) que o start recusaria → Arquiteto corrige todos num pedido só (D4)" ((@($arcSet | ForEach-Object { "$($_.Id) ($($_.Rules -join ', '))" }) | Select-Object -First 12) -join '; ') $mRel
-        Out "PRÓXIMA AÇÃO: $($arcSet.Count) plano(s) que ainda não começaram o start da versão nova (v$Ver) recusaria — Arquiteto (instância nova) corrige todos num pedido só, antes de qualquer dev (v3.80.0, D4)"
-        Out "  $(Get-AgentLine 'architect')"
-        Out "  prompt: `"/arc question — o run.ps1 start da versão nova do plugin (v$Ver) recusaria os planos listados em $mRel (o motivo de cada um está lá). Corrija cada plano só no que recusa, com o Edit (delta, sem desfazer decisão nem reescrever o plano), e rode $plugin/plan.ps1 -Plan <plano> em cada um até as linhas da lista (comandos, exceções) saírem ok — o que mais o plan.ps1 apontar não é deste pedido. Linha 'dependência' (regra 42) é do quadro: não mude o plano por ela — diga na volta a Task e a dependência, e a sessão acerta o Depende de. Volte em até 15 linhas, uma por plano.`""
-        Out '  depois: run.ps1 next (ele confere de novo só esses planos)'
-        Say "A versão nova do time mudou regras de planejamento; o arquiteto vai ajustar de uma vez $(if ($arcSet.Count -eq 1) { 'o plano que ainda não começou' } else { "os $($arcSet.Count) planos que ainda não começaram" })."
-        return 0
-    }
-    [System.IO.File]::WriteAllText($sf, ($state | ConvertTo-Json -Depth 5), $utf8)
-    return $null
+    $state.sentArc = $sigArc; [System.IO.File]::WriteAllText($sf, ($state | ConvertTo-Json -Depth 5), $utf8)
+    Add-RunLog $S $n "S$n" "versão nova (v$Ver): $($left.Count) plano(s) que o start recusaria → Arquiteto corrige todos num pedido só (D4)" ((@($left | ForEach-Object { "$($_.Id) ($($_.Rules -join ', '))" }) | Select-Object -First 12) -join '; ') $mRel
+    Out "PRÓXIMA AÇÃO: $($left.Count) plano(s) de Tasks abertas que o start da versão nova (v$Ver) recusaria — Arquiteto (instância nova) corrige todos num pedido só, antes de qualquer dev (v3.81.0)"
+    Out "  $(Get-AgentLine 'architect')"
+    Out "  prompt: `"/arc question — o run.ps1 start da versão nova do plugin (v$Ver) recusaria os planos listados em $mRel (o motivo de cada um está lá). Corrija cada plano só no que recusa, com o Edit (delta, sem desfazer decisão nem reescrever o plano; Task em construção segue pelo cartão), e rode $plugin/plan.ps1 -Plan <plano> em cada um até as linhas da lista (comandos, exceções) saírem ok — o que mais o plan.ps1 apontar não é deste pedido. Volte em até 15 linhas, uma por plano.`""
+    Out '  depois: run.ps1 next (ele confere de novo só esses planos)'
+    Say "A versão nova do time mudou regras de planejamento; o arquiteto vai ajustar de uma vez $(if ($left.Count -eq 1) { 'o plano que ela recusaria' } else { "os $($left.Count) planos que ela recusaria" })."
+    return 0
 }
 # v3.80.0 (ajuste 4, D5): 2 ou mais 🔴 abertos da mesma classe (Get-BlockClass) param a abertura de Task nova — no S9 do
 # garden, a régua parou 5 Tasks pela Q1 antes de alguém perguntar, e cada Task aberta pela metade deixou um commit de
@@ -493,8 +583,47 @@ function Invoke-SameCauseStop {
     Say "Várias partes seguem paradas pelo mesmo motivo; vou te fazer uma pergunta só, que destrava todas."
     return 3
 }
+# v3.81.0 (I5, D-4): o 🔴 que segura outra Task vai ao degrau 1 (PO + Arquiteto) no mesmo next, sem esperar o portão nem um
+# segundo 🔴 da mesma classe. No garden (S9) a T-159 ficou 🔴 desde a manhã segurando 9 Tasks, com um motivo falso ("o parser
+# não reconhece…"), e ninguém do time foi chamado. A 1ª vez do mesmo 🔴 com o mesmo motivo vai ao degrau 1; a 2ª, à porta única
+# (impasse.ps1 ladder → um formulário); depois a rota espera o stakeholder e a fila segue com o que puder. Estado em
+# handoff/S<n>-segura.json. Devolve o exit do next quando para, $null para seguir.
+function Invoke-HoldingBlockStop {
+    $hb = @(Get-HoldingBlocks $script:tasks $S)
+    if (-not $hb.Count) { return $null }
+    $sf = Join-Path $S "handoff/S$n-segura.json"
+    New-Item -ItemType Directory -Force (Join-Path $S 'handoff') | Out-Null
+    $st = @{}; if (Test-Path -LiteralPath $sf) { try { $j = Read-Text $sf | ConvertFrom-Json; foreach ($p in $j.PSObject.Properties) { $st[$p.Name] = [int]$p.Value } } catch { } }
+    foreach ($h in $hb) {
+        $key = "$($h.Id) · $(Get-TextHash $h.Why)"
+        $sent = if ($st.ContainsKey($key)) { $st[$key] } else { 0 }
+        if ($sent -ge 2) { continue }
+        $st[$key] = $sent + 1
+        [System.IO.File]::WriteAllText($sf, ($st | ConvertTo-Json -Depth 3), $utf8)
+        $held = @($h.Held) -join ', '
+        $why = (($h.Why -replace '\s+', ' ').Trim()); if ($why.Length -gt 220) { $why = $why.Substring(0, 220) + '…' }
+        if (-not $why) { $why = 'sem linha em Bloqueios' }
+        if ($sent -lt 1) {
+            Add-RunLog $S $n $h.Id "🔴 segurando $(@($h.Held).Count) Task(s) ($held) → degrau 1 (PO + Arquiteto) agora, não no portão (v3.81.0, I5)" $why "sprints/$n/kanban.md (Bloqueios)"
+            Out "PRÓXIMA AÇÃO: a $($h.Id) está em 🔴 e segura $(@($h.Held).Count) Task(s) — $held. Degrau 1 (PO + Arquiteto) agora, numa instância (v3.81.0, I5)."
+            Out "  $(Get-AgentLine 'architect')"
+            Out "  prompt: `"/arc question — a $($h.Id) está em 🔴 ($why$(if ($h.Cause) { "; causa $($h.Cause)" })) e segura $held. Antes de decidir, confira o motivo no disco: .team-project/sprints/$n/kanban.md (Bloqueios), sprints/$n/delivery/$($h.Id).md (seção mais recente), o plano e o run-log — o motivo gravado pode estar errado. Decida uma vez: (a) o time destrava — diga o que muda (plano: Edit, delta, e plan.ps1; comando que a G14 recusou: declare-o em ### Comandos da Task; passo grande demais: divida-o) e rode $plugin/mark.ps1 -Task $($h.Id) -To build -Reopen resume (ou -Reopen replan -Decision `"<a decisão>`"); (b) o que for de produto é do PO: diga 'PO: <a pergunta>' e pare; (c) se não é do time, não emende plano: diga 'stakeholder: <a pergunta em linguagem simples>' na primeira linha. Volte em até 10 linhas.`""
+            Out '  depois: run.ps1 next (a volta que começa por stakeholder: leva à porta única no next seguinte)'
+            Say "$(Get-RunLabel $h.Id) está parada e segura outras partes; o arquiteto e o dono do produto vão resolver agora."
+            return 0
+        }
+        Set-AskRoute $Root 'bloqueio' $h.Id "a $($h.Id) segue em 🔴 segurando $held depois do degrau 1: $why" -WaitsFor 'ladder'
+        Add-RunLog $S $n $h.Id "o mesmo 🔴 seguiu depois do degrau 1, segurando $held → porta única ao stakeholder (v3.81.0, I5)" $why "sprints/$n/kanban.md (Bloqueios)"
+        Out "PRÓXIMA AÇÃO: a $($h.Id) segue em 🔴 depois do degrau 1 e segura $held — UM formulário ao stakeholder (R22). Ele decide o que o time não pôde."
+        Out "  1. $plugin/impasse.ps1 ladder -Summary `"<o que PO e Arquiteto concluíram>`" -Text `"<a pergunta em linguagem simples, com um exemplo do produto>`" (a G24 recusa o formulário antes)"
+        Out "  2. respondido: aplique a decisão ($plugin/mark.ps1 -Task $($h.Id) -To build -Reopen resume | replan -Decision `"…`") e run.ps1 next"
+        Say "$(Get-RunLabel $h.Id) segue parada e segura outras partes; vou te fazer uma pergunta só para destravar."
+        return 3
+    }
+    return $null
+}
 # v3.73.0 (parte C do plano): a saída do dono que conclui que a decisão não é do time — a mesma que o portão oferece.
-function Get-NotTeamExit([string]$Id) { return "A régua que reprova uma aresta ou um ciclo que a Task não criou (D-1: sem import novo) e que um DT do Product Backlog já cobre não é decisão de fora: escreva no plano '- exceção: DT-<nnn> · Q<nn> · ``<aresta a → b | ciclo a ↔ b>`` — D-<k>' (§2a, ### Exceções da régua) — o run.ps1 start a grava antes do dev; nunca mande a sessão ou o SM rodar o quality.ps1 -Debt (v3.80.0). Se o que resta não é decisão do time (régua do projeto sem DT, risco a aceitar, escopo, configuração do stakeholder), não emende o plano: rode $plugin/mark.ps1 -Task $Id -To blocked -Reason `"<o que precisa ser decidido, em linguagem simples>`" -Cause outside (vai ao degrau 1 e, sem solução, ao stakeholder) e diga isso na primeira linha da volta." }
+function Get-NotTeamExit([string]$Id) { return "A régua que reprova uma aresta ou um ciclo que a Task não criou (D-1: sem import novo) e que um DT do Product Backlog já cobre não é decisão de fora: escreva no plano '- exceção: DT-<nnn> · Q<nn> · ``<aresta a → b | ciclo a ↔ b>`` — D-<k>' (§2a, ### Exceções da régua) — o run.ps1 start a grava antes do dev; nunca mande a sessão ou o SM rodar o quality.ps1 -Debt (v3.80.0). Se o que resta não é decisão do time (régua do projeto sem DT, risco a aceitar, escopo, configuração do stakeholder), não emende o plano: rode $plugin/mark.ps1 -Task $Id -To blocked -Reason `"<o que precisa ser decidido, em linguagem simples>`" -Cause outside -Decision `"<D-k ou o que você concluiu e por quê>`" (vai ao degrau 1 e, sem solução, ao stakeholder) e diga isso na primeira linha da volta." }
 # v3.65.14 (A · garden S6, Q-S6e: 6 quedas de ambiente seguidas, cada uma com reparo e dev novo — parte era o verify full
 # que estourava o prazo do Karma, defeito da prova e não do alvo). A queda não conta para o escalonamento (R27), mas a partir
 # de guards.json → run.envDropsBeforeDiagnosis (padrão 3) no bloco o operator diagnostica AMBIENTE × PROVA antes de outro dev.
@@ -1403,58 +1532,57 @@ try {
         if (-not $T) { [Console]::Error.WriteLine('run start pede -Task.'); exit 2 }
         if (Test-SddTask $T) { [Console]::Error.WriteLine("run: $($T.Id) é a Task do SDD (Trilha sdd) — não vai ao dev; a consolidação dos documentos vivos a executa depois do portão do QA (run.ps1 next)."); exit 2 }
         $pf = Get-PlanFull $T $S; if (-not $pf) { [Console]::Error.WriteLine("run: $($T.Id) sem plano — o preparo da construção vem antes (run.ps1 next)."); exit 2 }
-        # v3.73.0 (garden S9, T-130): a Task em 🔴 espera o dono da causa (o portão, o degrau 1) — o dev não começa sobre ela. O
-        # dono que concluiu "não é do time" (mark.ps1 -Cause outside) ou a subida do registro do bloqueio a puseram lá.
-        if ($T.Mark -eq $redMk) {
-            $bkS = Get-BlockLines $S; $whyS = if ($bkS.ContainsKey($T.Id)) { Get-PlainReason ([string]@($bkS[$T.Id])[-1]) } else { 'sem linha em Bloqueios' }
-            [Console]::Error.WriteLine("run start: $($T.Id) está em 🔴 ($whyS) — o dev não começa. Executor: devolva à sessão `"$($T.Id) 🔴 bloqueada · a fila segue`"; ela sai de 🔴 pelo dono da causa (o portão a leva a ele) com mark.ps1 -Reopen resume | replan.")
-            exit 2
-        }
-        # v3.64.2: a decisão do stakeholder que muda o plano espera o Arquiteto — o dev não começa sobre o plano de antes.
-        $rpS = Get-ReplanState $T $S
-        if ($rpS -and -not $rpS.Amended) { [Console]::Error.WriteLine("run start: $($T.Id) tem decisão do stakeholder para replanejar (.team-project/sprints/$n/handoff/$($T.Id)-replan.md) e o plano ainda não foi emendado depois dela — o dev não começa. Executor: devolva à sessão `"$($T.Id) ⏸ replanejar`"; o run.ps1 next dispara o Arquiteto."); exit 2 }
-        # v3.79.0 (Contrato 2, D3): sobra sem dono na área da Task espera a decisão — o dev não começa sobre código de outro.
-        $loS = Get-LeftoverState $S $T.Id
-        if ($loS) { [Console]::Error.WriteLine("run start: $($T.Id) tem sobra sem dono na área dela ($((@($loS.Files) | Select-Object -First 3) -join ', ')$(if (@($loS.Files).Count -gt 3) { '…' })) esperando decisão (.team-project/sprints/$n/handoff/$($T.Id)-sobra.json) — o dev não começa. Executor: devolva à sessão `"$($T.Id) ⏸ sobra na área → SM`"; o run.ps1 next a leva ao SM."); exit 2 }
-        # v3.79.0 (Contrato 3): a decisão que o dev segue não manda comando que a G14 nega (garden S9: "git checkout --" na D-18).
-        $dgS = @(Get-DecisionCommandGaps $Root $pf (Read-Text $pf)); $fgS = @((Get-PlanCommandGaps $Root (Read-Text $pf)).Forbidden)
-        if ($dgS.Count -or $fgS.Count) {
-            $fbTxt = (@($dgS) + @($fgS)) -join '; '
-            Add-RunLog $S $n $T.Id 'start recusado: o plano ou a decisão manda comando que o run nunca libera → Arquiteto' $fbTxt "sprints/$n/$($T.Plan)"
-            [Console]::Error.WriteLine("run start: o plano da $($T.Id) (ou uma decisão que vale para ela) manda comando que o run nunca libera — $fbTxt. O dev não começa: a G14 o negaria no meio da construção. Arquiteto em instância curta (/arc question) com o prompt `"Reescreva sem o comando: $fbTxt. O trabalho alheio nunca se descarta — o commit da Task leva só a área dela (run.ps1) e a sobra vai ao SM. Rode plan.ps1 -Plan <plano> até comandos ok. Volte em até 5 linhas.`"; depois run.ps1 start -Task $($T.Id) de novo.")
-            exit 2
-        }
-        # v3.80.0 (ajuste 1; garden S9, T-162): o pré-requisito que a §3 do plano diz vir de outra Task ainda aberta, fora da
-        # cadeia de "Depende de" — o dev pararia no passo 0. O quadro é da sessão (D1): ela acerta a coluna e a fila espera.
-        $pqS = @(Get-PlanPrereqGaps $Root $pf (Read-Text $pf))
-        if ($pqS.Count) {
-            $pqTxt = (@($pqS | ForEach-Object { $_.Missing }) | Select-Object -Unique) -join ', '
-            Add-RunLog $S $n $T.Id "start recusado: a §3 do plano diz que o pré-requisito vem de $pqTxt, aberta(s) e fora de Depende de → a sessão acerta o quadro (v3.80.0)" 'plan.ps1 regra 42' "sprints/$n/$($T.Plan)"
-            [Console]::Error.WriteLine("run start: a §3 do plano da $($T.Id) diz que o pré-requisito vem de $pqTxt, que ainda não fechou(aram) e não está(ão) em Depende de — o dev não começa: pararia no primeiro passo. Executor: devolva à sessão `"$($T.Id) ⏸ dependência: $pqTxt`"; a sessão acrescenta $pqTxt na coluna Depende de da $($T.Id) no quadro e roda run.ps1 next (a fila segue pela ordem certa).")
-            exit 2
-        }
-        # v3.80.0 (ajuste 2): a exceção da régua que o plano prevê ('- exceção: DT · Q · `chave` — D-<k>') precisa estar
-        # certa antes do dev — gravá-la é o último passo do start, depois de toda recusa (abaixo).
-        $rxS = Get-PlanRulerExceptions $Root $pf (Read-Text $pf)
-        if (@($rxS.Issues).Count) {
-            $rxTxt = @($rxS.Issues) -join '; '
-            Add-RunLog $S $n $T.Id 'start recusado: exceção da régua fora do formato → Arquiteto (v3.80.0)' $rxTxt "sprints/$n/$($T.Plan)"
-            [Console]::Error.WriteLine("run start: a exceção da régua que o plano da $($T.Id) prevê não pode ser gravada — $rxTxt. O dev não começa: a régua reprovaria no verify full. Arquiteto em instância curta (/arc question) com o prompt `"Corrija as linhas '- exceção:' do plano: $rxTxt. Rode plan.ps1 -Plan <plano> até exceções ok. Volte em até 5 linhas.`"; depois run.ps1 start -Task $($T.Id) de novo.")
-            exit 2
-        }
-        # v3.54.1 (carta do sprint 5 do garden, item 2): plano acima do teto não vai ao dev. Na T-063 a decisão do 🔺 GAP levou o
-        # plano a 30,1 KB e o dev seguiu com o plan.ps1 reprovado — a divisão (regra 22) só olhava Task antes da construção.
-        # Com construção começada (relatório em delivery/), a Task não se divide: o código dela está no meio; o Arquiteto troca
-        # o trecho que a decisão derrubou. Antes da construção, a divisão do run.ps1 next.
-        $bigS = Get-OversizedPlan $T
-        if ($bigS) {
-            if (Test-Path -LiteralPath (Join-Path $S "delivery/$($T.Id).md")) {
-                [Console]::Error.WriteLine("run start: o plano da $($T.Id) tem $($bigS.Kb) KB (teto $($script:PlanMaxKb) KB, regra 22) — o dev não começa com o plano reprovado. A construção já começou, então a Task não se divide: Arquiteto em instância curta (/arc question) com o prompt `"O plano $($bigS.Rel) passou do teto com a decisão do 🔺 GAP. Substitua no plano o texto que a decisão derrubou (passo, premissa, teste ou arquivo superado) pela decisão — não a acrescente ao lado e não corte o que segue valendo. Rode plan.ps1 -Plan <plano> até tamanho ok. Volte em até 5 linhas.`"; depois run.ps1 start -Task $($T.Id) de novo.")
-            } else {
-                [Console]::Error.WriteLine("run start: o plano da $($T.Id) tem $($bigS.Kb) KB (teto $($script:PlanMaxKb) KB, regra 22): Task grande — vai à divisão antes do dev. Rode run.ps1 next (ele dá o prompt do Arquiteto).")
+        # v3.81.0 (I1): as recusas de plano e de estado vêm da Get-StartRefusals — a mesma que o next roda antes de disparar o
+        # executor e a passagem da versão nova. Aqui só se diz cada uma (as mensagens das versões que as criaram).
+        $srS = Get-StartRefusals $T
+        foreach ($it in @($srS.Items)) {
+            switch ($it.Rule) {
+                # v3.73.0 (garden S9, T-130): a Task em 🔴 espera o dono da causa (o portão, o degrau 1) — o dev não começa sobre ela.
+                'bloqueada' { [Console]::Error.WriteLine("run start: $($T.Id) está em 🔴 ($($it.Text)) — o dev não começa. Executor: devolva à sessão `"$($T.Id) 🔴 bloqueada · a fila segue`"; ela sai de 🔴 pelo dono da causa (o portão a leva a ele) com mark.ps1 -Reopen resume | replan."); exit 2 }
+                # v3.64.2: a decisão do stakeholder que muda o plano espera o Arquiteto — o dev não começa sobre o plano de antes.
+                'replan' { [Console]::Error.WriteLine("run start: $($T.Id) tem decisão do stakeholder para replanejar (.team-project/sprints/$n/handoff/$($T.Id)-replan.md) e o plano ainda não foi emendado depois dela — o dev não começa. Executor: devolva à sessão `"$($T.Id) ⏸ replanejar`"; o run.ps1 next dispara o Arquiteto."); exit 2 }
+                # v3.79.0 (Contrato 2, D3): sobra sem dono na área da Task espera a decisão — o dev não começa sobre código de outro.
+                'sobra' { $loS = $it.Data; [Console]::Error.WriteLine("run start: $($T.Id) tem sobra sem dono na área dela ($((@($loS.Files) | Select-Object -First 3) -join ', ')$(if (@($loS.Files).Count -gt 3) { '…' })) esperando decisão (.team-project/sprints/$n/handoff/$($T.Id)-sobra.json) — o dev não começa. Executor: devolva à sessão `"$($T.Id) ⏸ sobra na área → SM`"; o run.ps1 next a leva ao SM."); exit 2 }
+                # v3.79.0 (Contrato 3): a decisão que o dev segue não manda comando que a G14 nega (garden S9: "git checkout --" na D-18).
+                'comandos' {
+                    $fbTxt = $it.Text
+                    Add-RunLog $S $n $T.Id 'start recusado: o plano ou a decisão manda comando que o run nunca libera → Arquiteto' $fbTxt "sprints/$n/$($T.Plan)"
+                    [Console]::Error.WriteLine("run start: o plano da $($T.Id) (ou uma decisão que vale para ela) manda comando que o run nunca libera — $fbTxt. O dev não começa: a G14 o negaria no meio da construção. Arquiteto em instância curta (/arc question) com o prompt `"Reescreva sem o comando: $fbTxt. O trabalho alheio nunca se descarta — o commit da Task leva só a área dela (run.ps1) e a sobra vai ao SM. Rode plan.ps1 -Plan <plano> até comandos ok. Volte em até 5 linhas.`"; depois run.ps1 start -Task $($T.Id) de novo.")
+                    exit 2
+                }
+                # v3.80.0 (ajuste 1; garden S9, T-162): o pré-requisito que o plano diz vir de outra Task ainda aberta, fora da
+                # cadeia de "Depende de" — o dev pararia no passo 0. v3.81.0 (I2): o script grava no quadro (antes a sessão
+                # acrescentava, e quando não acrescentava o next repetia o disparo).
+                'dependência' {
+                    $pqTxt = $it.Text
+                    $ad = @(Add-BoardDeps $S $T.Id @($it.Data))
+                    Add-RunLog $S $n $T.Id "start recusado: o plano diz que a Task espera $pqTxt, aberta(s) → Depende de $(if ($ad.Count) { 'gravado pelo script' } else { 'já no quadro' }) (v3.81.0)" 'plan.ps1 regra 42' "sprints/$n/$($T.Plan)"
+                    [Console]::Error.WriteLine("run start: o plano da $($T.Id) diz que o pré-requisito vem de $pqTxt, que ainda não fechou(aram) — o dev não começa: pararia no primeiro passo. $(if ($ad.Count) { "O script acrescentou $($ad -join ', ') na coluna Depende de do quadro." }) Executor: devolva à sessão `"$($T.Id) ⏸ dependência: $pqTxt`"; a sessão roda run.ps1 next (a fila segue pela ordem certa).")
+                    exit 2
+                }
+                # v3.80.0 (ajuste 2): a exceção da régua que o plano prevê precisa estar certa antes do dev — gravá-la é o último
+                # passo do start, depois de toda recusa (abaixo).
+                'exceções' {
+                    $rxTxt = $it.Text
+                    Add-RunLog $S $n $T.Id 'start recusado: exceção da régua fora do formato → Arquiteto (v3.80.0)' $rxTxt "sprints/$n/$($T.Plan)"
+                    [Console]::Error.WriteLine("run start: a exceção da régua que o plano da $($T.Id) prevê não pode ser gravada — $rxTxt. O dev não começa: a régua reprovaria no verify full. Arquiteto em instância curta (/arc question) com o prompt `"Corrija as linhas '- exceção:' do plano: $rxTxt. Rode plan.ps1 -Plan <plano> até exceções ok. Volte em até 5 linhas.`"; depois run.ps1 start -Task $($T.Id) de novo.")
+                    exit 2
+                }
+                # v3.54.1 (carta do sprint 5 do garden, item 2): plano acima do teto não vai ao dev. Com construção começada
+                # (relatório em delivery/), a Task não se divide: o Arquiteto troca o trecho que a decisão derrubou. Antes da
+                # construção, a divisão do run.ps1 next.
+                'tamanho' {
+                    $bigS = $it.Data
+                    if ($it.Owner -eq 'architect') {
+                        [Console]::Error.WriteLine("run start: o plano da $($T.Id) tem $($bigS.Kb) KB (teto $($script:PlanMaxKb) KB, regra 22) — o dev não começa com o plano reprovado. A construção já começou, então a Task não se divide: Arquiteto em instância curta (/arc question) com o prompt `"O plano $($bigS.Rel) passou do teto com a decisão do 🔺 GAP. Substitua no plano o texto que a decisão derrubou (passo, premissa, teste ou arquivo superado) pela decisão — não a acrescente ao lado e não corte o que segue valendo. Rode plan.ps1 -Plan <plano> até tamanho ok. Volte em até 5 linhas.`"; depois run.ps1 start -Task $($T.Id) de novo.")
+                    } else {
+                        [Console]::Error.WriteLine("run start: o plano da $($T.Id) tem $($bigS.Kb) KB (teto $($script:PlanMaxKb) KB, regra 22): Task grande — vai à divisão antes do dev. Rode run.ps1 next (ele dá o prompt do Arquiteto).")
+                    }
+                    exit 2
+                }
             }
-            exit 2
         }
+        $rxS = $srS.Rx
         # v3.53.1 (plugin-report do sprint 4 do garden, item 3): dev desta Task ainda vivo (processo hospedeiro vivo e sinal de
         # vida há menos de 20 min) — outra instância poria dois devs no mesmo alvo físico.
         # v3.55.0 (F2): comando do plano que a G14 não libera → a parada única (formulário) vem antes do primeiro dev; negado
@@ -2021,6 +2149,28 @@ try {
         # retomada. Não é falha de papel nem de ambiente — não conta para o escalonamento; a instância nova segue pelo cartão.
         if ($Result -eq 'teto') {
             $stop = Get-StopStep $S $T.Id
+            # v3.81.0 (I4, D-3; garden S9, T-159: 6 tetos, 4 em 9 min, 2 de 5 blocos movidos): o teto não sobe o modelo do dev
+            # (R27), mas conta para a repetição — o mesmo ponto de retomada pela 2ª vez vai ao Arquiteto mudar o caminho (outra
+            # instância pararia igual); pela 3ª, 🔴 causa repeated, e o degrau 1 vem pelo que ela segura (I5) ou pelo portão.
+            $stopK = if ($stop) { $stop } else { '(sem ### Parei no passo)' }
+            $tc = Register-Repeat $T.Id 'teto' $stopK
+            $stopTxt = (($stopK -replace '\|', '/') -replace '\s+', ' ').Trim(); if ($stopTxt.Length -gt 200) { $stopTxt = $stopTxt.Substring(0, 200) + '…' }
+            if ($tc -ge 3) {
+                $mk = Invoke-Child 'mark.ps1' @('-Task', $T.Id, '-To', 'blocked', '-Reason', "teto de contexto do dev $tc vezes no mesmo ponto, mesmo depois do Arquiteto: $stopTxt", '-Cause', 'repeated', '-By', 'run.ps1 done (v3.81.0, I4)', '-Root', $Root)
+                Add-RunLog $S $n $T.Id "teto de contexto pela ${tc}ª vez no mesmo ponto → 🔴 causa repeated (v3.81.0, I4)" $stopTxt "sprints/$n/delivery/$($T.Id).md"
+                Out "run: $($T.Id) parou no TETO de contexto pela ${tc}ª vez no mesmo ponto ($stopTxt), mesmo depois do Arquiteto — outra instância pararia igual: 🔴 causa repeated (v3.81.0)$(if ($mk.Code -ne 0) { " — o mark.ps1 recusou: $(($mk.Out -replace '\s+', ' ').Trim())" })."
+                Out "  executor: não dispare dev. Devolva à sessão a linha `"$($T.Id) 🔴 bloqueada: teto no mesmo ponto · a fila segue`"."
+                exit 0
+            }
+            if ($tc -eq 2) {
+                Add-RunLog $S $n $T.Id 'teto de contexto de novo no mesmo ponto → Arquiteto muda o caminho antes do dev novo (v3.81.0, I4)' $stopTxt "sprints/$n/delivery/$($T.Id).md"
+                Out "run: $($T.Id) parou no TETO de contexto de novo no mesmo ponto ($stopTxt) — outra instância pararia igual. Arquiteto em instância curta antes do dev (v3.81.0):"
+                Out "  $(Get-AgentLine 'architect')"
+                Out "  prompt: `"/arc question — a $($T.Id) parou duas vezes no teto de contexto do dev no mesmo ponto: $stopTxt (.team-project/sprints/$n/delivery/$($T.Id).md, seção mais recente: ### Parei no passo e o que a instância diz que foi recusado). Mude o caminho, não repita: divida o passo em passos menores no plano (Edit, delta), ou troque o jeito de fazer por um comando que faça a mudança mecânica de uma vez (declare-o em ### Comandos da Task, para a G14 liberar). Rode $plugin/plan.ps1 -Plan .team-project/sprints/$n/$($T.Plan). Volte em até 5 linhas.`""
+                Out "  depois: run.ps1 start -Task $($T.Id) (o dev novo segue o plano emendado pelo cartão) e run.ps1 done de novo"
+                Say "$(Get-RunLabel $T.Id) é grande demais para o desenvolvedor fazer de uma vez naquele ponto; o arquiteto vai quebrar o passo antes de seguir."
+                exit 0
+            }
             Add-RunLog $S $n $T.Id 'teto de contexto do dev (G23) → dev em instância nova pelo cartão' 'a instância passou de guards.json → devContextCap; não conta para o escalonamento' "sprints/$n/delivery/$($T.Id).md"
             if (-not $stop) { Out "run: $($T.Id) — o dev voltou por TETO mas o delivery/$($T.Id).md não tem ### Parei no passo na seção mais recente: a instância nova recomeça do último verify. Siga:" }
             else { Out "run: $($T.Id) parou no TETO de contexto (G23), com o ponto de retomada gravado: $stop" }
@@ -2401,6 +2551,21 @@ try {
     # depois do /team update e subiram ao stakeholder): a Task que parou numa versão anterior do plugin (a coluna Degrau grava
     # "causa … · v<versão>"; linha sem versão é anterior à v3.68.2) volta uma vez a 🟨, pelo cartão. Parada de novo, a linha nova
     # leva a versão atual e ela não volta outra vez. A "prova no alvo pendente" tem a reabertura dela (o alvo de volta).
+    # v3.81.0 (I3, migração; garden S9): o 🔴 que só esperava outra Task ("dependência: T-159 ainda parada") vai ao Depende de do
+    # quadro e volta à fila — a espera não é bloqueio, e a fila já a respeita. Antes ficava em 🔴, fora da fila e da parada por
+    # mesma causa, até o portão do fim do sprint.
+    $biD = Get-BlockInfo $S; $depRe = @()
+    foreach ($rd in @($tasks | Where-Object { $_.Mark -eq $redMk })) {
+        if (-not $biD.ContainsKey($rd.Id)) { continue }
+        $wi = @(Get-BlockWaitIds $biD[$rd.Id].Why $rd.Id | Where-Object { $w0 = $_; @($tasks | Where-Object { $_.Id -eq $w0 -and $_.Mark -ne $E.Done }).Count })
+        if (-not $wi.Count) { continue }
+        $mr = Invoke-Child 'mark.ps1' @('-Task', $rd.Id, '-To', 'blocked', '-Reason', "espera $($wi -join ', ')", '-Cause', 'dependency', '-WaitsFor', ($wi -join ','), '-By', 'run.ps1 next (v3.81.0)', '-Root', $Root)
+        if ($mr.Code -ne 0) { continue }
+        $depRe += $rd.Id
+        Out "  $((($mr.Out -split "`r?`n") | Where-Object { $_ -match '^mark:' } | Select-Object -First 1))"
+        Add-RunLog $S $n $rd.Id "🔴 que só esperava $($wi -join ', ') → Depende de no quadro e de volta à fila (v3.81.0, I3)" (($biD[$rd.Id].Why -replace '\s+', ' ').Trim()) "sprints/$n/sprint-backlog.md"
+    }
+    if ($depRe.Count) { $tasks = @(Get-SprintTasks $S) }
     $curV = Get-PluginVersion
     if ($curV) {
         $biU = Get-BlockInfo $S
@@ -2421,9 +2586,9 @@ try {
             $tasks = @(Get-SprintTasks $S)
             $script:RunNews += "Retomei $(if ($reop.Count -eq 1) { 'uma parte que tinha parado' } else { "$($reop.Count) partes que tinham parado" }) antes da versão nova do time — a versão nova pode já resolver o que as parou; se pararem de novo, sigo pelo dono da causa. "
         }
-        # v3.80.0 (ajuste 3, D4; garden S9, T-147 e T-150): na primeira chamada numa versão nova, todo plano que ainda não começou
-        # passa pelo que o start desta versão recusa — antes, o plano velho só reprovava no start, um por Task, com o dev já a caminho.
-        $pcx = Invoke-PlanRecheck $curV
+        # v3.80.0 (ajuste 3, D4; garden S9, T-147 e T-150): na primeira chamada numa versão nova, todo plano aberto passa pelo
+        # que o start desta versão recusa. v3.81.0 (D-1): inclui a Task em construção, e a dependência o script grava.
+        $pcx = Invoke-VersionPass $curV
         if ($null -ne $pcx) { exit $pcx }
     }
     # v3.68.2 (F6; garden S8, pendência 234): a pendência que uma rota do run gravou na §7 vence quando as Tasks dela saem de 🔴.
@@ -2468,7 +2633,7 @@ try {
             Out '  depois: run.ps1 next'
             exit 0
         }
-        $mk = Invoke-Child 'mark.ps1' @('-Task', $lt.Id, '-To', 'blocked', '-Reason', "alteração sem dono na área da Task ($liTxt): o SM não achou o dono", '-Cause', 'outside', '-By', 'sessão (run.ps1 next — sobra na área)', '-Root', $Root)
+        $mk = Invoke-Child 'mark.ps1' @('-Task', $lt.Id, '-To', 'blocked', '-Reason', "alteração sem dono na área da Task ($liTxt): o SM não achou o dono", '-Cause', 'outside', '-Decision', 'o SM voltou sem dono para a sobra (run.ps1 next, v3.79.0 D3)', '-By', 'sessão (run.ps1 next — sobra na área)', '-Root', $Root)
         Add-RunLog $S $n $lt.Id 'sobra na área seguiu depois do SM → 🔴 causa outside (degrau 1; sem solução, o stakeholder)' $liTxt "sprints/$n/handoff/$($lt.Id)-sobra.json"
         Out "  $($lt.Id): a sobra na área seguiu depois do SM → 🔴 (degrau 1: PO + Arquiteto; o portão a leva a eles)$(if ($mk.Code -ne 0) { " — o mark.ps1 recusou: $(($mk.Out -replace '\s+', ' ').Trim())" })"
         $tasks = @(Get-SprintTasks $S)
@@ -2660,7 +2825,7 @@ try {
             Out "PRÓXIMA AÇÃO: plano de correção do portão — $(($noPlan | ForEach-Object { $_.Id }) -join ', ') (Arquiteto)"
             Say 'A revisão final pediu ajustes; o arquiteto está planejando as correções.'
             Out "  $(Get-AgentLine 'architect')"
-            Out "  prompt: `"Escreva o plano de correção de $(($noPlan | ForEach-Object { $_.Id }) -join ', ') em .team-project/sprints/$n/plan/<ID>-correcao.md (template fix-plan ou o plano enxuto), a partir dos achados 'Volta para: dev' de .team-project/sprints/$n/validation.md: **Arquivos tocados:** com os arquivos dos achados, teste de regressão por achado. O ✅ das Tasks originais não muda (R25). Rode plan.ps1 e corrija até passar; a sessão atualiza a coluna Plano do quadro. Volte em até 15 linhas.`""
+            Out "  prompt: `"Escreva o plano de correção de $(($noPlan | ForEach-Object { $_.Id }) -join ', ') em .team-project/sprints/$n/plan/<ID>-correcao.md (template fix-plan ou o plano enxuto), a partir dos achados 'Volta para: dev' de .team-project/sprints/$n/validation.md: **Arquivos tocados:** com os arquivos dos achados, teste de regressão por achado. O ✅ das Tasks originais não muda (R25). Rode plan.ps1 e corrija até passar; o run.ps1 next grava o link na coluna Plano do quadro (v3.81.0). Volte em até 15 linhas.`""
             Out "  depois: plan.ps1 -Plan <caminho> e run.ps1 next (o executor de Task conduz a correção)"
             exit 0
         }
@@ -2908,6 +3073,8 @@ try {
     if ($next) {
         # v3.80.0 (ajuste 4, D5): a Task nova só abre sem 2 ou mais 🔴 da mesma causa; a que já está em construção segue.
         if (-not $cur) { $scx = Invoke-SameCauseStop; if ($null -ne $scx) { exit $scx } }
+        # v3.81.0 (I5, D-4): o 🔴 que segura outra Task leva ao degrau 1 antes de abrir Task nova.
+        if (-not $cur) { $hbx = Invoke-HoldingBlockStop; if ($null -ne $hbx) { exit $hbx } }
         # v3.53.1 (plugin-report do sprint 4 do garden, item 3): executor ou dev desta Task ainda vivo — de outra sessão aberta
         # no mesmo projeto, ou desta, antes do aviso de volta. Redisparar punha dois devs no mesmo emulador.
         # v3.63.0 (Q-S6d do piloto, 17/11): o registro sem sinal de vida da Task sai do .active-agents com uma linha — antes o next
@@ -2944,6 +3111,8 @@ try {
             Set-NextVerdict $Root 'esperar' $next.Id "comando: $($wN.Text)"
             exit 3
         }
+        # v3.81.0 (I1): a mesma conferência do run.ps1 start, antes do executor — o next só dispara o que o start aceita.
+        $sgx = Invoke-StartGate $next; if ($null -ne $sgx) { exit $sgx }
         # v3.55.0 (F2): a parada única dos comandos dos planos da História, antes do primeiro dev. Dispara a sessão, não o executor.
         $csN = Get-CommandStop $next $tasks $S
         if ($csN.DeniedForT.Count) {
@@ -2999,6 +3168,8 @@ try {
     }
     if ($gapWait.Count -or @(Get-ExternalPending).Count) { Write-ExternalWait }
     if ($open.Count) {
+        # v3.81.0 (I5): sem Task elegível, o 🔴 que segura as outras vai ao degrau 1 pelo nome, antes da rota genérica.
+        $hbx = Invoke-HoldingBlockStop; if ($null -ne $hbx) { exit $hbx }
         Out "PRÓXIMA AÇÃO: nenhuma Task elegível — $(($open | ForEach-Object { "$($_.Id) espera $((& $blockers $_) -join ',')" }) -join '; '). Bloqueio sobe pelo degrau 1 (R22)."
         Say 'Nada pode avançar agora: o que falta depende de partes que estão paradas. O dono do produto e o arquiteto vão tentar destravar; se não conseguirem, trago a decisão para você.'
         # v3.58.3 (G24): fila esgotada — o formulário de bloqueio passa a caber, DEPOIS do par PO + Arquiteto (R25 c).
@@ -3115,7 +3286,7 @@ try {
             $pend = @(@($cp.Arch | Where-Object { @($dc.arch_gaps) -contains $_ }) + @($cp.Req | Where-Object { $dc.base.ContainsKey($_) -and (Get-DocHash $_) -eq [string]$dc.base[$_] }))
             if ($pend.Count) {
                 if ($st.Mark -ne $redMk) {
-                    $mk = Invoke-Child 'mark.ps1' @('-Task', $st.Id, '-To', 'blocked', '-Reason', "SDD não aplicado na consolidação: $($pend -join ', ')", '-Cause', 'outside', '-By', 'sessão (run.ps1 next — Task do SDD)', '-Root', $Root)
+                    $mk = Invoke-Child 'mark.ps1' @('-Task', $st.Id, '-To', 'blocked', '-Reason', "SDD não aplicado na consolidação: $($pend -join ', ')", '-Cause', 'outside', '-Decision', 'a consolidação voltou sem aplicar o SDD (run.ps1 next)', '-By', 'sessão (run.ps1 next — Task do SDD)', '-Root', $Root)
                     if ($mk.Code -eq 0) { Out "  $((($mk.Out -split "`r?`n") | Where-Object { $_ -match '^mark:' } | Select-Object -First 1))" }
                 }
                 $docGaps += "Task do SDD $($st.Id) com documento não aplicado: $($pend -join ', ')"
