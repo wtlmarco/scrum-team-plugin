@@ -13,6 +13,21 @@
 
 ---
 
+## v3.81.1 — 2026-12-27
+**Branch:** `fix/v3.81.1` a partir de `develop` (`e3760df`, com a v3.81.0) · **Origem:** a preparação do benchmark (plano da virada §7, item 2d, achado em 08/12 e decidido pelo stakeholder em 27/12: corrigir e remontar) · **Processo:** não (`PATCH`) · **Regra nova:** não
+
+**O problema:** na varredura de import (`quality-lib.ps1`, sem ferramenta de arestas), o `import com.app.R` que o Android gera não acha arquivo `R.kt` e cai para o pacote (`com/app`), virando aresta para um arquivo qualquer dele. No app Android quase toda tela importa o `R`, e o arquivo do pacote raiz (a `MainActivity`) importa a tela: o portão acusava um ciclo que não existe na Q27 e podia acusar violação de anel na Q1. O mesmo valia para `R.string`, `R.*`, `BuildConfig` e `Manifest`.
+
+**O que entra:**
+- `Get-QmAndroidGenerated` (`quality-lib.ps1`): nos arquivos `.kt`, `.kts` e `.java`, o import com um segmento `R`, ou que termina em `BuildConfig` ou `Manifest`, só vira aresta se existir um arquivo com esse nome exato (o `R.kt` de verdade continua valendo); nunca cai para o pacote. O `android.R` também não vira aresta.
+- Caso novo na suíte (`v3.81.1: varredura do Kotlin`): sem a correção, a aresta falsa `Tela.kt → MainActivity.kt` aparece.
+
+**Tarefas abertas:** nenhuma mudança de estado; a medida seguinte do portão ou do `verify full` já sai sem a aresta falsa. Nada a fazer à mão.
+
+**No garden:** sem efeito (Angular/TypeScript; a varredura do JS/TS não muda).
+
+---
+
 ## v3.81.0 — 2026-12-22
 **Branch:** `feat/v3.81.0` a partir de `develop` (`3c07454`, com a v3.80.0) · **Origem:** o run do S9 do garden parado em 21/12 (a T-132b mandada 4 vezes e recusada 4 vezes; a T-159 em 🔴 por um motivo falso, segurando 9 Tasks) e a pergunta do stakeholder ("por que esses erros ainda acontecem com tanto que já mexemos no plugin?") · **Processo:** v3.81 (SM + Arquiteto) · **Plano:** `melhorias/plano-invariantes-do-run.md` (D-1 a D-6 de 21/12) · **Regra nova:** nenhuma (cinco garantias no lugar de regras pontuais)
 
