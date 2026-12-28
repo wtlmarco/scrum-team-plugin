@@ -4541,6 +4541,17 @@ $fnj = (@($mj.files) | ForEach-Object { $f = $_; @($f.functions) | Where-Object 
 $edj = (@($mj.edges) | ForEach-Object { "$($_.from)>$($_.to)" }) -join ' ; '
 Check 'v3.69.3: conversores roslyn-metrics (todos os XML da pasta; genérico conta 1 parâmetro; método sem File fora), pmd-cpd (aviso antes do XML; caminho absoluto) e jdeps (classe interna e o pacote do JDK)' @{ Code = $r.Code; Out = "$($r.Out)`nFN=$fnj`nED=$edj" } 0 @('Q28 aviso: .*src/main/java/com/app/vendas/Pedido\.java:10-51 ⇄ src/main/java/com/app/estoque/Saldo\.java:3-44 \(42 linhas\)', 'Q6 aviso: .*Pedido\.java:12 Calcular \(complexidade 14, 60 linhas\)', 'Q26 ok: .*arestas por jdeps', 'Q27 aviso: .*ciclo estoque ↔ vendas', 'FN=.*Pedido\.java:Calcular:14:60:3', 'Saldo\.java:Somar:2:3:1', '^(?![\s\S]*SemArquivo)', 'ED=src/main/java/com/app/vendas/Pedido\.java>src/main/java/com/app/estoque/Saldo\.java ; src/main/java/com/app/estoque/SaldoKt\.java>src/main/java/com/app/vendas/Pedido\.java$')
 
+# v3.81.1: o R, o BuildConfig e o Manifest gerados pelo Android não caem para o pacote (aresta falsa, ciclo falso na Q27).
+$pk = Join-Path $tmp 'quality-kotlin-r'; New-Project $pk
+Put $pk 'src/main/java/com/app/sol/MainActivity.kt' "package com.app.sol`nimport com.app.sol.ui.Tela`nclass MainActivity`n"
+Put $pk 'src/main/java/com/app/sol/ui/Tela.kt' "package com.app.sol.ui`nimport com.app.sol.R`nimport com.app.sol.R.string`nimport com.app.sol.R.*`nimport com.app.sol.BuildConfig`nimport com.app.sol.Manifest`nimport android.R`nimport com.app.sol.dados.Repo`nclass Tela`n"
+Put $pk 'src/main/java/com/app/sol/dados/Repo.kt' "package com.app.sol.dados`nimport com.app.outro.R`nclass Repo`n"
+Put $pk 'src/main/java/com/app/outro/R.kt' "package com.app.outro`nobject R`n"
+Put $pk '.team-project/guards.json' '{}'
+$r = Invoke-Check 'quality.ps1' @('-Id', 'S1', '-Measure', '-Root', $pk)
+$mk = [System.IO.File]::ReadAllText((Join-Path $pk '.team-project/quality/1/S1/measure.json'), $utf8) | ConvertFrom-Json
+Check 'v3.81.1: varredura do Kotlin — import do R, R.string, R.*, BuildConfig e Manifest gerados não vira aresta para o pacote; R.kt de verdade vira' @{ Code = $r.Code; Out = "$($r.Out)`nED=" + ((@($mk.edges) | ForEach-Object { "$($_.from)>$($_.to)" } | Sort-Object) -join ' ; ') } 0 @('ED=src/main/java/com/app/sol/dados/Repo\.kt>src/main/java/com/app/outro/R\.kt ; src/main/java/com/app/sol/MainActivity\.kt>src/main/java/com/app/sol/ui/Tela\.kt ; src/main/java/com/app/sol/ui/Tela\.kt>src/main/java/com/app/sol/dados/Repo\.kt$')
+
 $pg = Join-Path $tmp 'quality-go'; New-Project $pg
 Put $pg 'go.mod' "module github.com/acme/loja`n`ngo 1.22`n"
 Put $pg 'internal/cmd/main.go' "package main`n`nimport (`n  `"fmt`"`n  v `"github.com/acme/loja/internal/vendas`"`n)`n"

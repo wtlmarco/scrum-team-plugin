@@ -301,6 +301,20 @@ function Get-QmGoModule([string]$Root) {
     }
     return $null
 }
+# v3.81.1: o R, o BuildConfig e o Manifest que o build do Android gera (com.app.R, com.app.R.string, com.app.R.*,
+# com.app.BuildConfig) não são arquivo do projeto. Pela regra geral, o nome caía para o pacote (com/app) e virava uma aresta
+# falsa para um arquivo qualquer dele, o que dava ciclo falso na Q27 e violação falsa de anel na Q1 (achado da preparação do
+# benchmark, 08/12). Devolve $null quando o import não é desses; senão a chave do nome até o gerado (com/app/r), que só vale
+# se um arquivo com esse nome existir de verdade, sem cair para o pacote.
+function Get-QmAndroidGenerated([string]$Spec) {
+    $segs = @($Spec.Trim().Trim('.') -split '\.' | Where-Object { $_ })
+    for ($i = 1; $i -lt $segs.Count; $i++) {
+        if ($segs[$i] -ceq 'R' -or (($i -eq $segs.Count - 1) -and ($segs[$i] -ceq 'BuildConfig' -or $segs[$i] -ceq 'Manifest'))) {
+            return (($segs[0..$i] -join '/').ToLowerInvariant())
+        }
+    }
+    return $null
+}
 function Get-QmScanEdges([string]$Root, [string[]]$Files, $Q) {
     $ix = Get-QmPathIndex $Files; $set = $ix.Set; $suf = $ix.Suf; $dirs = $ix.Dirs
     $go = $null; if (@($Files | Where-Object { $_ -match '(?i)\.go$' }).Count) { $go = Get-QmGoModule $Root }
@@ -316,12 +330,14 @@ function Get-QmScanEdges([string]$Root, [string[]]$Files, $Q) {
         $scanned++
         $txt = [System.IO.File]::ReadAllText((Join-Path $Root $f))
         $dir = if ($f.Contains('/')) { $f.Substring(0, $f.LastIndexOf('/')) } else { '' }
+        $jvm = $f -match '(?i)\.(kt|kts|java)$'
         foreach ($ru in $rules) {
             foreach ($m in [regex]::Matches($txt, $ru.Re)) {
                 $spec = ''; for ($gi = 1; $gi -lt $m.Groups.Count; $gi++) { if ($m.Groups[$gi].Success -and $m.Groups[$gi].Value) { $spec = $m.Groups[$gi].Value; break } }
                 if (-not $spec) { continue }
                 $specs = if ($ru.Kind -eq 'gomod') { @([regex]::Matches($spec, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }) + @(if ($spec -notmatch '"') { $spec }) } else { @($spec) }
                 foreach ($sp in $specs) {
+                    if ($jvm) { $gen = Get-QmAndroidGenerated $sp; if ($null -ne $gen) { $to = $(if ($gen -and $suf.ContainsKey($gen)) { $suf[$gen] } else { '' }); if ($to -and $to -ne $f -and -not $seenE.ContainsKey("$f>$to")) { $seenE["$f>$to"] = 1; [void]$edges.Add([pscustomobject]@{ from = $f; to = $to }) }; continue } }
                     $to = if ($ru.Kind -eq 'gomod') { Resolve-QmGoImport $sp $go $dirs $suf } else { Resolve-QmImport $sp $dir $ru.Kind $set $suf $aliases }
                     if ($to -and $to -ne $f -and -not $seenE.ContainsKey("$f>$to")) { $seenE["$f>$to"] = 1; [void]$edges.Add([pscustomobject]@{ from = $f; to = $to }) }
                 }
