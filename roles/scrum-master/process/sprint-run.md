@@ -108,7 +108,7 @@ A linha `tamanho` do `plan.ps1` reprova o plano acima de 30 KB (as decisões de 
 
 **A máquina na revisão final.** Antes de medir, o código das Tasks não fechadas vai num checkpoint e o pendente que sobrar aparece na saída. A suíte que só existe reaproveitada por `inputs` (verify, item 7 C) é rodada de fato (`verify.ps1 -Mode full -Fresh`) antes da qualidade — a Q11 não aceita a reaproveitada.
 
-**No quadro e no consumo.** O `kanban.md` ganha a seção `## Validação do sprint` (rodada, situação, frentes e cada achado com a causa e quem resolve, em palavras simples), e o `/team-status` uma linha. No consumo, `S<n>` tem a unidade "validação do sprint" e `S<n>-F<k>` a "correção do portão"; a 2ª rodada do portão em diante é retrabalho, e o `consumption.md` traz a tabela "Por rodada do portão".
+**No quadro e no consumo.** O `kanban.md` ganha a seção `## Validação do sprint` (rodada, situação, frentes e cada achado com a causa, quem resolve e em que ponto está — a resolução do dono e a `Q-S<n>` que o cita —, em palavras simples), e o `/team-status` uma linha. No consumo, `S<n>` tem a unidade "validação do sprint" e `S<n>-F<k>` a "correção do portão"; a 2ª rodada do portão em diante é retrabalho, e o `consumption.md` traz a tabela "Por rodada do portão".
 
 **O ✅ das Tasks originais não muda** (R25: o `mark.ps1` não aceita ✅ → 🟨; retomada é Task nova). A `Q-S<n>` dá ao código alterado dono, plano, Registro de transições (R24) e commit próprios.
 ## Disparo e espera — dispare e encerre o turno; o aviso traz a volta
