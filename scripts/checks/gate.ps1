@@ -124,13 +124,7 @@ function Invoke-GateStep {
     $qsRows = @($tasks | Where-Object { $_.Id -match "^Q-S$n([a-z]?)$" })
     # v3.64.0 (item 8 B; sprint 6 do projeto piloto, 18/11): a correção que outra substituiu (o plano da nova declara
     # **Corrige:** <a antiga>) conta como encerrada — no piloto, a Q-S6d em 🔴, que a Q-S6e corrige, segurava o portão.
-    $supersededBy = @{}
-    foreach ($q in $qsRows) {
-        if (-not $q.Plan -or $q.Plan -match '^plan/?$') { continue }
-        $qp = Join-Path $S $q.Plan; if (-not (Test-Path -LiteralPath $qp -PathType Leaf)) { continue }
-        $cm = [regex]::Match((Read-Text $qp), '(?m)^\*\*Corrige:\*\*([^\r\n]*)')
-        if ($cm.Success) { foreach ($m in [regex]::Matches($cm.Groups[1].Value, "Q-S$n[a-z]?(?![\w-])")) { if ($m.Value -ne $q.Id) { $supersededBy[$m.Value] = $q.Id } } }
-    }
+    $supersededBy = Get-SupersededCorrections $S $n $qsRows   # v3.81.2: na lib.ps1, a mesma regra do quadro
     $redQ = [char]::ConvertFromUtf32(0x1F534)
     # O motivo do 🔴 de uma Task: a última linha dela em "Bloqueios e riscos abertos" (kanban.md, ou o quadro antigo).
     $blockWhy = {
@@ -531,32 +525,14 @@ function Invoke-GateStep {
     # fechada fazia toda chamada do next abrir outra rodada focada (rodadas 9 e 10 sem nada mudado). A fonte é o gate.json
     # (judged.qs, gravado a cada rodada); o gate.json anterior à v3.65.5 não tem a lista, e vale o relatório de entrega da Q-S
     # (delivery/<ID>.md) mais velho que o validation.md.
-    $judgedQs = $null   # (atribuição direta: um if que devolve @() vazio daria $null, e a lista vazia contaria como ausente)
-    if ($gate.judged -and $gate.judged.Contains('qs')) { $judgedQs = @(([string]$gate.judged.qs) -split ',' | Where-Object { $_ }) }
-    $qsJudged = {
-        param($q)
-        if ($null -ne $judgedQs) { return ($judgedQs -contains $q.Id) }
-        $dv = Join-Path $S "delivery/$($q.Id).md"
-        return ((Test-Path -LiteralPath $dv) -and (Get-Item -LiteralPath $dv).LastWriteTime -lt $valAt)
-    }
+    $qsJudged = { param($q) Test-CorrectionJudged $S $gate $q.Id $valAt }   # v3.81.2: na lib.ps1, a mesma regra do quadro
     # A correção que ainda vale para o achado: aberta, ou fechada e ainda não julgada.
     $qsLive = { param($fid) @(& $qsOf $fid | Where-Object { $_.Mark -ne $E.Done -or -not (& $qsJudged $_) }) }
     # v3.65.5: a resolução vale até a rodada seguinte. O achado que segue aberto num validation.md mais novo que o gate/<ID>.md
     # foi julgado depois dela e não se resolveu (no piloto, o "done" do S6-F7 segurou o achado por duas rodadas). Ela passa a
     # "stale" e o achado volta ao dono. A exceção é a resolução code com a parte do cenário ainda não aplicada: a correção não
     # foi inteira, e quem a testou testou só a metade.
-    $effRes = {
-        param([string]$Id)
-        $r = Get-FindingResolution $S $Id
-        if (-not $r -or -not $r.value) { return $r }
-        # v3.65.13: a pergunta do PO ao stakeholder ainda sem resposta — a resolução de antes não vale mais.
-        if ((Get-FindingEscalation $S $Id).pending) { $r.value = ''; return $r }
-        $r.stale = $false
-        if ($r.at -ge $valAt) { return $r }
-        if ($r.value -eq 'code' -and (Get-FindingScenarioPart $S $Id).need) { return $r }
-        $r.stale = $true
-        return $r
-    }
+    $effRes = { param([string]$Id) Get-EffectiveResolution $S $Id $valAt }   # v3.81.2: na lib.ps1, a mesma regra do quadro
     $resolved = { param([string]$Id) $r = & $effRes $Id; [bool]($r -and $r.value -and -not $r.stale) }
     # v3.65.9 (garden S6, 19:44: S6-F10 e S6-F15 com routed 4 depois de 2 disparos reais do QA, e cada rodada caindo num ponto
     # diferente). O contador do dono conta DISPAROS, não passagens do next: a mesma rodada do validation.md com a mesma

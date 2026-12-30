@@ -5540,6 +5540,33 @@ Check 'v3.67.3: frente reprovada na rodada 1 e veredito ⚠️ na rodada 2 (tabe
 $r = & { $ErrorActionPreference = 'Continue'; $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $kh63 -Checks $checks -Root $pg 2>&1 | Out-String; @{ Code = $LASTEXITCODE; Out = $o } }
 Check 'v3.67.3: com a rodada 2 também ❌, a frente segue reprovada' $r 0 @('\| funcional \(testes no aparelho\) \| .* reprovada \|')
 [System.IO.File]::WriteAllText($val63, $val63t, $utf8)
+# v3.81.2 (garden S9): o achado aberto diz em que ponto está, pela mesma regra do portão — a resolução do dono, a Q-S que o cita
+# e a parte do .scn. O S1-F1 não pode casar com o S1-F11 da linha da Q-S1.
+$p812 = Join-Path $tmp 'gate-progress'; New-Project $p812
+$s812 = '.team-project/sprints/1'; $red812 = [char]::ConvertFromUtf32(0x1F534); $bld812 = [char]::ConvertFromUtf32(0x1F7E8)
+$b812 = { param($rows) Put $p812 "$s812/sprint-backlog.md" ("# SB`n`n## História H-1 — x`n`n| ID | Task | Est. | Dono | Depende de | Plano | Evidência | Cenários |`n|---|---|---|---|---|---|---|---|`n| $ok63 T-001 | a | 1 | dev | — | — | — | SC-1 |`n`n## Correção do portão — sprint 1`n`n| ID | Task | Est. | Dono | Depende de | Plano | Evidência | Cenários |`n|---|---|---|---|---|---|---|---|`n" + (($rows | ForEach-Object { "| $_ | 1 | dev | — | — | — | — |" }) -join "`n") + "`n") }
+$k812 = { & { $ErrorActionPreference = 'Continue'; $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $kh63 -Checks $checks -Root $p812 2>&1 | Out-String; @{ Code = $LASTEXITCODE; Out = $o } } }
+Put $p812 "$s812/validation.md" "# V`n**Veredito:** $fail63 reprovado`n`n## Achados`n| ID | Task | Achado | Onde | Cause | Owner | State |`n|---|---|---|---|---|---|---|`n| S1-F1 | T-001 | a | x | code | dev | open |`n| S1-F2 | T-001 | b | x | scenario | QA | open |`n| S1-F3 | T-001 | c | x | design | Arquiteto | open |`n| S1-F4 | T-001 | d | x | scenario | QA | open |`n| S1-F5 | T-001 | e | x | code | dev | fixed |`n| S1-F11 | T-001 | f | x | code | dev | open |`n"
+$v812 = Join-Path $p812 "$s812/validation.md"; (Get-Item -LiteralPath $v812).LastWriteTime = (Get-Date).AddHours(-1)
+Put $p812 "$s812/gate.json" '{ "round": 1, "judged": { "prod": "x", "scn": "x", "accept": "", "quality": "", "qs": "" } }'
+Put $p812 "$s812/gate/S1-F2.md" "**Resolution:** done — cenário corrigido`n"
+Put $p812 "$s812/gate/S1-F3.md" "**Resolution:** code — a Q-S1 cria a massa`n`n**Scenario:** SC-1 — escrever com a massa nova`n"
+& $b812 @("$bld812 Q-S1 | corrige S1-F3, S1-F11")
+$r = & $k812
+Check 'v3.81.2: quadro — tratado pelo dono aguarda a rodada 2, o da Q-S aberta está em correção, sem dono segue aberto (S1-F1 não é S1-F11)' $r 0 @('Achados:\*\* 6 · encerrados: 1 · aguardando conferência: 1 · em correção: 2 · sem tratamento: 2', 'S1-F1 \|.*\| aberto \|', 'S1-F2 \|.*\| tratado, aguarda a rodada 2 \|', 'S1-F3 \|.*\| em correção \(Q-S1\) \|', 'S1-F4 \|.*\| aberto \|', 'S1-F5 \|.*\| resolvido \|', 'S1-F11 \|.*\| em correção \(Q-S1\) \|')
+$r = Invoke-Check 'team-view.ps1' @('-View', 'status', '-Root', $p812)
+Check 'v3.81.2: /team-status — a Revisão final separa os sem tratamento dos em correção e dos tratados' $r 0 @('Revisão final: rodada 1, reprovada · 2 achado\(s\) aberto\(s\) \(1 com desenvolvedor, 1 com qualidade\) · 2 em correção · 1 tratado\(s\), aguardando conferência')
+& $b812 @("$red812 Q-S1 | corrige S1-F3, S1-F11")
+$r = & $k812
+Check 'v3.81.2: quadro — a Q-S em 🔴 aparece como correção parada' $r 0 @('S1-F3 \|.*\| correção parada \(Q-S1\) \|', 'correção parada: 2')
+& $b812 @("$ok63 Q-S1 | corrige S1-F3, S1-F11")
+$r = & $k812
+Check 'v3.81.2: quadro — Q-S fechada: com a parte do .scn por aplicar falta o teste; sem ela, aguarda a rodada' $r 0 @('S1-F3 \|.*\| corrigido, falta o teste \(cenário\) \|', 'S1-F11 \|.*\| tratado, aguarda a rodada 2 \|')
+# A rodada 2 manteve abertos: a resolução e a Q-S já julgadas não contam mais.
+Put $p812 "$s812/gate.json" '{ "round": 2, "judged": { "prod": "x", "scn": "x", "accept": "", "quality": "", "qs": "Q-S1" } }'
+[System.IO.File]::AppendAllText($v812, "`n**Veredito (rodada 2):** $fail63 reprovado`n", $utf8); (Get-Item -LiteralPath $v812).LastWriteTime = (Get-Date).AddHours(1)
+$r = & $k812
+Check 'v3.81.2: quadro — o que a rodada 2 manteve aberto volta a "aberto", mesmo com resolução e Q-S de antes' $r 0 @('S1-F2 \|.*\| aberto \|', 'S1-F11 \|.*\| aberto \|')
 # Retomada do aceite (B): o executor interno com Invoke-Once falso, num projeto git (a identidade do app web é a árvore).
 $rh63 = Join-Path $tmp 'accept-resume.ps1'
 [System.IO.File]::WriteAllText($rh63, @'

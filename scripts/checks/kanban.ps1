@@ -223,9 +223,10 @@ function Format-GateSection([string]$S, [string]$n, [string]$Nl) {
         $o += '', '| Frente | Situação |', '|---|---|'
         foreach ($k in $g.Fronts.Keys) { $st = [string]$g.Fronts[$k]; $o += "| $k | $(switch ($st) { 'pass' { "$($E.Done) aprovada" } 'fail' { "$($E.Fail) reprovada" } 'superseded' { "$($E.Done) resolvida depois (veredito da rodada $($g.Judged))" } 'stale' { 'a revisar' } default { $st } }) |" }
     }
-    $openF = @($g.Findings | Where-Object { $_.State -eq 'aberto' })
+    # v3.81.2: a contagem pelo ponto em que cada achado está; "sem tratamento" aparece sempre, as outras só quando há.
+    $cntF = { param($st, $lbl) $k = @($g.Findings | Where-Object { $_.Stage -eq $st }).Count; if ($k) { " · ${lbl}: $k" } }
     if (@($g.Findings).Count) {
-        $o += '', "**Achados:** $(@($g.Findings).Count) · abertos: $($openF.Count)", '', '| Achado | O que é | Causa | Quem resolve | Situação |', '|---|---|---|---|---|'
+        $o += '', "**Achados:** $(@($g.Findings).Count)$(& $cntF 'closed' 'encerrados')$(& $cntF 'treated' 'aguardando conferência')$(& $cntF 'scenario' 'falta o teste')$(& $cntF 'fixing' 'em correção')$(& $cntF 'stopped' 'correção parada') · sem tratamento: $(@($g.Findings | Where-Object { $_.Stage -eq 'open' }).Count)", '', '| Achado | O que é | Causa | Quem resolve | Situação |', '|---|---|---|---|---|'
         foreach ($f in @($g.Findings)) { $tx = (([string]$f.Text -replace '\|', '/') -replace '\s+', ' ').Trim(); if ($tx.Length -gt 90) { $tx = $tx.Substring(0, 90) + '…' }; $o += "| $($f.Id) | $tx | $($f.Cause) | $($f.Owner) | $($f.State) |" }
     }
     return (($o + '') -join $Nl) + $Nl

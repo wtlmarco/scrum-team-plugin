@@ -180,14 +180,17 @@ try {
                 }
             } else { $o += 'Agora: ninguém do time está trabalhando neste momento.' }
             if ($ex -and $ex.Stopped -and $run) { $o += "Atenção: nada roda para $(Get-PlainLabel $pn $ex.Id) há $(Format-Time ($ex.Quiet * 60)), com o sprint em andamento — para retomar, digite /sm sprint run." }
-            foreach ($s in @($sum | Where-Object { $_.K -ne 'Andamento' })) { $o += "$($s.K): $($s.V)" }
+            foreach ($sm in @($sum | Where-Object { $_.K -ne 'Andamento' })) { $o += "$($sm.K): $($sm.V)" }   # v3.81.2: era $s, o mesmo nome do $S (a pasta do sprint) para o PowerShell: a Revisão final sumia
             # v3.63.0: a revisão final do sprint (o portão do QA) — rodada, situação e os achados abertos por quem resolve.
             $gs = Get-GateSummary $S $n
             if ($gs) {
                 $gv = if ($gs.Verdict -eq $E.Done) { 'aprovada' } elseif ($gs.Verdict -eq $E.Warn) { 'aprovada com ressalva' } elseif ($gs.Verdict -eq $E.Fail) { 'reprovada' } else { 'em julgamento' }
-                $gOpen = @($gs.Findings | Where-Object { $_.State -eq 'aberto' })
+                $gOpen = @($gs.Findings | Where-Object { $_.Stage -eq 'open' })
+                # v3.81.2: os já tratados ou em correção não contam como abertos; vão ao lado, pelo ponto em que estão.
+                $gSt = { param($st, $lbl) $k = @($gs.Findings | Where-Object { $_.Stage -eq $st }).Count; if ($k) { " · $k $lbl" } }
+                $gMid = "$(& $gSt 'fixing' 'em correção')$(& $gSt 'stopped' 'com a correção parada')$(& $gSt 'scenario' 'corrigido(s), falta o teste')$(& $gSt 'treated' 'tratado(s), aguardando conferência')"
                 $gWho = @($gOpen | Group-Object Owner | ForEach-Object { "$($_.Count) com $($_.Name)" })
-                $o += "Revisão final: rodada $([Math]::Max(1, $gs.Round)), $gv$(if ($gOpen.Count) { " · $($gOpen.Count) achado(s) aberto(s) ($($gWho -join ', '))" })$(if ($gs.EnvAttempts) { " · o aparelho de teste falhou $($gs.EnvAttempts) vez(es) seguida(s)" })"
+                $o += "Revisão final: rodada $([Math]::Max(1, $gs.Round)), $gv$(if ($gOpen.Count) { " · $($gOpen.Count) achado(s) aberto(s) ($($gWho -join ', '))" })$gMid$(if ($gs.EnvAttempts) { " · o aparelho de teste falhou $($gs.EnvAttempts) vez(es) seguida(s)" })"
             }
             $o += ''; $o += 'Quadro:'
             $doneLog = @(Get-PlainDoneLog $S | ForEach-Object { $_.Id })
