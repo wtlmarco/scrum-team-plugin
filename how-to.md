@@ -349,7 +349,7 @@ Por papel (custo · % do custo · novos · cache lido · rodadas):
 - **Tokens (v3.73.3):** os **novos** (entrada, cache gravado e saída, a parte cara) separados do **cache lido** (o contexto relido a cada chamada, a ~1/20 do preço). Os processados somam os dois; por isso dois papéis com tokens parecidos podem custar muito diferente.
 - **Custo (v3.73.3):** em US$ pelo **preço de API** de cada modelo (tabela `scripts/checks/prices.json`). Não é o que a assinatura cobra; serve para ver qual papel e qual Task pesam. A rodada sem preço aparece como "sem custo", nunca como US$ 0.
 - **Cota (v3.53.6):** o uso atual da janela de 5 h e da semanal da sua assinatura, e quanto a semanal subiu desde a primeira rodada do sprint. Vem da status line do plugin (veja **Cota da assinatura**, abaixo). Sem ela ativa, a linha diz como ativar. É a medida do que a assinatura gasta.
-- **Por Task:** da que mais custou para a que menos custou.
+- **Por Task:** da que mais custou para a que menos custou. O tempo é o do relógio (v3.81.3): agentes trabalhando juntos na mesma Task contam uma vez, por isso a soma das Tasks não dá o total da 1ª linha. No `kanban.md`, a coluna **Pausa** é só o tempo em que nenhum agente da Task trabalhava (máquina parada ou limite da conta).
 - **Por papel:** quanto cada papel do time custou, com o modelo que usou, a sua parte no custo, os novos e o cache lido.
 - **Quanto da cota cada rodada, Task e modelo gastou** está no `consumption.md` do sprint, seção **Cota da assinatura**.
 
