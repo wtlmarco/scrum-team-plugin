@@ -20,11 +20,14 @@
 # Controle e a subseção "Decisões do time". Com o kanban.md já lá e sem Série (nem nele nem no consumption.md), só acrescenta
 # a Série e o Registro. A subseção "Decisões do time" (Controle) e a "## Decisões do time" do bloco saem do registro da trilha
 # (team-decisions.jsonl, impasse.ps1).
-param([string]$Block = '', [switch]$Init, [string]$Fid = '', [string]$To = '', [switch]$Capacity, [double]$Add = 0, [string]$Sprint = '', [string]$Opened = '', [string]$Root = (Get-Location).Path)
+# v3.81.3: -GapBudget <s> = quanto esta chamada pode gastar medindo as pausas das rodadas antigas (padrão 8 s, por causa do
+# hook; o resto fica para a próxima). À mão, num sprint longo: -GapBudget 600.
+param([string]$Block = '', [switch]$Init, [string]$Fid = '', [string]$To = '', [switch]$Capacity, [double]$Add = 0, [string]$Sprint = '', [string]$Opened = '', [double]$GapBudget = 8, [string]$Root = (Get-Location).Path)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 . (Join-Path $PSScriptRoot 'plain.ps1')
+. (Join-Path $PSScriptRoot 'clock.ps1')   # v3.81.3
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $pt = [System.Globalization.CultureInfo]::GetCultureInfo('pt-BR')
 $short = @{ 'scrum-master' = 'sm'; 'product-owner' = 'po'; 'architect' = 'arc'; 'user-experience' = 'ux'; 'quality-assurance' = 'qa'; 'developer' = 'dev'; 'operator' = 'operator' }
@@ -95,8 +98,8 @@ function Get-MarkHistory([string]$Text) {
 
 # v3.51.4 (garden itens 8 e 9; note.md item 13): uma parcela por Task citada na rodada (works; rateio igual do custo e do
 # tempo) e a fase pelo MARCADOR da Task no início da rodada (⬜/🟦 → Plano e preparo · 🟨 → Construção · 🟪/✅ → Verificação);
-# sem Registro para a Task, vale o papel (arc → Plano · dev → Construção · qa/operator → Verificação). A pausa medida pela
-# G16 (paused_s, lacuna acima de 20 min) já está fora da duração e aparece numa coluna própria.
+# sem Registro para a Task, vale o papel (arc → Plano · dev → Construção · qa/operator → Verificação).
+# v3.81.3: o tempo e a pausa saem do relógio (Measure-Clock, clock.ps1), pela linha da rodada (row) e pela parte dela (share).
 # v3.67.6 (sprint 8 do garden): o item citado na rodada que não é Task do quadro, trocado pelas Tasks dele — a História
 # (H-AA → as Tasks da H-AA; o plano da História inteira ia à "n/a") e a Task dividida (T-117 → T-117a e T-117b, a mesma regra
 # das dependências no Get-SprintTasks; o plano gravado na T-117 ficava numa linha que não está mais no quadro). @{ ID = [IDs] }.
@@ -135,7 +138,7 @@ function Split-Rounds($Rows, $History, $Remap = @{}) {
             }
             if (-not $phase) { $phase = if ($byRole.ContainsKey($role)) { $byRole[$role] } else { 'Outros' } }
             $u = Get-RowNum $r 'usd'; $nw = Get-RowNew $r; $cr = if ($null -ne $nw) { Get-RowNum $r 'cache_read' } else { $null }
-            $out += [pscustomobject]@{ work = $w; phase = $phase; processed = [double]$r.processed / $k; duration_s = [double]$r.duration_s / $k; paused_s = [double]$r.paused_s / $k
+            $out += [pscustomobject]@{ work = $w; phase = $phase; processed = [double]$r.processed / $k; row = $r; share = 1.0 / $k
                 usd = $(if ($null -ne $u) { $u / $k } else { $null }); new = $(if ($null -ne $nw) { $nw / $k } else { $null }); cache_read = $(if ($null -ne $cr) { $cr / $k } else { $null }) }
         }
     }
@@ -151,15 +154,23 @@ function Format-Rounds($Rows, [string]$Nl, $History = @{}, [switch]$NoList, $Rem
     $names = 'Plano', 'Construção', 'Verificação', 'Outros'
     $parts = @(Split-Rounds $Rows $History $Remap)
     $money = { param($rs) $u = Get-OptSum $rs 'usd'; if ($null -eq $u) { '—' } else { Format-Usd $u } }
-    $cell = { param($rs) if (-not @($rs).Count) { '—' } else { "$(& $money $rs) · $(Format-Duration ([int]((@($rs) | Measure-Object duration_s -Sum).Sum)))" } }
-    $pause = { param($rs) $s = [int]((@($rs) | Measure-Object paused_s -Sum).Sum); if ($s -gt 0) { Format-Duration $s } else { '—' } }
-    $o += '### Por tarefa e fase *(custo · tempo; pausa = lacuna de limite de conta ou máquina parada, fora do tempo)*'; $o += ''
+    # v3.81.3 (garden S9, Q-S9: 527 min de construção e 987 de pausa em 13 h de relógio): cada instante conta uma vez por linha —
+    # o executor que espera o dev não soma o tempo dele de novo, nem a pausa que o dev não teve.
+    Set-RowGaps $Rows $tp $GapBudget
+    $clock = { param($rs) $by = [ordered]@{}
+        foreach ($p in $rs) { $h = "r$($p.row._ix)"; if (-not $by.Contains($h)) { $by[$h] = @{ R = $p.row; W = @{} } }; $by[$h].W[$p.phase] = [double]$by[$h].W[$p.phase] + $p.share }
+        Measure-Clock @($by.Values) }
+    $cell = { param($rs, $sec) if (-not @($rs).Count) { '—' } else { "$(& $money $rs) · $(Format-Duration ([int]$sec))" } }
+    $pause = { param($sec) if ([int]$sec -gt 0) { Format-Duration ([int]$sec) } else { '—' } }
+    $line = { param($rs) $ck = & $clock $rs
+        @{ Cells = (($names | ForEach-Object { $n = $_; & $cell @($rs | Where-Object { $_.phase -eq $n }) $ck.Work[$n] }) -join ' | '); Total = (& $cell $rs $ck.Total); Pause = (& $pause $ck.Pause) } }
+    $o += '### Por tarefa e fase *(custo · tempo em minutos:segundos, pelo relógio: agentes ao mesmo tempo contam uma vez; pausa = nenhum agente do item trabalhava, por limite de conta ou máquina parada, fora do tempo; o Consolidado conta uma vez o que correu em paralelo, por isso pode ser menor que a soma das linhas)*'; $o += ''
     $o += '| Item | ' + ($names -join ' | ') + ' | Total | Pausa |'; $o += '|---|---|---|---|---|---|---|'
     foreach ($g in @($parts | Group-Object { [string]$_.work } | Sort-Object Name)) {
-        $o += "| $($g.Name) | " + (($names | ForEach-Object { $n = $_; & $cell @($g.Group | Where-Object { $_.phase -eq $n }) }) -join ' | ') + " | $(& $cell $g.Group) | $(& $pause $g.Group) |"
+        $x = & $line @($g.Group); $o += "| $($g.Name) | $($x.Cells) | $($x.Total) | $($x.Pause) |"
     }
-    $o += '| **Consolidado** | ' + (($names | ForEach-Object { $n = $_; & $cell @($parts | Where-Object { $_.phase -eq $n }) }) -join ' | ') + " | **$(& $cell $parts)** | $(& $pause $parts) |"
-    $o += ''; $o += '### Por papel e modelo *(ordenado pelo custo)*'; $o += ''
+    $x = & $line $parts; $o += "| **Consolidado** | $($x.Cells) | **$($x.Total)** | $($x.Pause) |"
+    $o += ''; $o += '### Por papel e modelo *(ordenado pelo custo; tempo somado de cada agente — os que correm juntos somam, por isso passa do Consolidado)*'; $o += ''
     $o += '| Papel | Modelo | Rodadas | Custo | Novos | Cache lido | Tempo |'; $o += '|---|---|---|---|---|---|---|'
     $rowsX = @($Rows | ForEach-Object { $nw = Get-RowNew $_; [pscustomobject]@{ k = (Get-Role $_) + '|' + (Get-ShortModel ([string]$_.model)); usd = (Get-RowNum $_ 'usd'); new = $nw; cache_read = $(if ($null -ne $nw) { Get-RowNum $_ 'cache_read' } else { $null }); duration_s = [double]$_.duration_s } })
     $opt = { param($v, [switch]$Usd) if ($null -eq $v) { '—' } elseif ($Usd) { Format-Usd $v } else { Format-Tokens $v } }

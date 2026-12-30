@@ -13,6 +13,25 @@
 
 ---
 
+## v3.81.3 — 2026-12-30
+**Branch:** `fix/v3.81.3` a partir de `develop` (`f752b5a`, com a v3.81.2) · **Origem:** pergunta do stakeholder sobre o quadro do S9 do garden (Q-S9 com 527:10 de construção e 987:09 de pausa em cerca de 13 h de relógio) · **Processo:** não (`PATCH`) · **Regra nova:** não
+
+**O problema:** a tabela "Por tarefa e fase" somava a duração e a pausa de cada agente. O executor da Task fica aberto enquanto o dev trabalha: o tempo dele entrava de novo, a espera acima de 20 min virava "pausa", e uma parada da máquina contava uma vez por agente aberto. No S9, os 119 itens com pausa mostravam mais do que a real (204 h contra cerca de 24 h no sprint). A máquina parada por menos de 20 min contava como trabalho.
+
+**O que entra:**
+- `scripts/checks/clock.ps1` (novo): soma as rodadas de um item pelo relógio. Cada instante conta uma vez, e só é pausa quando nenhum agente do item trabalhava. O Consolidado segue a mesma regra e conta uma vez o que correu em paralelo.
+- A G16 desconta também a parada da máquina menor que 20 min (log de energia do Windows, só no trecho sem chamada do agente) e grava em `gaps` onde cada pausa ficou.
+- As rodadas gravadas antes desta versão são medidas uma vez pela transcrição e guardadas em `.team-project/usage-gaps.jsonl`. No hook, até 8 s por chamada; à mão, `kanban.ps1 -GapBudget 600`.
+- O `/team-usage` usa a mesma conta no tempo por Task. O total da 1ª linha e a tabela por papel seguem somando o tempo de cada agente, e o texto diz isso.
+
+**Não muda:** custo, tokens, cota e o registro rodada a rodada.
+
+**Tarefas abertas:** nenhuma mudança de estado; o quadro do sprint aberto se corrige na regravação seguinte. Sprint fechado fica como está.
+
+**No garden:** a Q-S9 passa a 401:01 de construção e 347:05 de pausa.
+
+---
+
 ## v3.81.2 — 2026-12-29
 **Branch:** `fix/v3.81.2` a partir de `develop` (`ab245b9`, com a v3.81.1) · **Origem:** pergunta do stakeholder sobre o quadro do S9 do garden (os 16 achados da revisão final em "aberto", com 10 já tratados pelos donos e 6 na Q-S9) · **Processo:** não (`PATCH`) · **Regra nova:** não
 
