@@ -13,6 +13,23 @@
 
 ---
 
+## v3.81.2 — 2026-12-29
+**Branch:** `fix/v3.81.2` a partir de `develop` (`ab245b9`, com a v3.81.1) · **Origem:** pergunta do stakeholder sobre o quadro do S9 do garden (os 16 achados da revisão final em "aberto", com 10 já tratados pelos donos e 6 na Q-S9) · **Processo:** não (`PATCH`) · **Regra nova:** não
+
+**O problema:** a coluna Situação da "Validação do sprint" só copiava o State do `validation.md`, que o QA muda apenas na rodada seguinte. Entre uma rodada e outra, o quadro e o `/team-status` mostravam tudo em aberto, embora o portão já soubesse, pelo `gate/<ID>.md` e pela `Q-S<n>`, o que estava tratado.
+
+**O que entra:**
+- O achado ainda aberto mostra em que ponto está (`Get-FindingProgress`, `lib.ps1`): aberto · em correção (Q-S<n>) · correção parada (Q-S<n>) · corrigido, falta o teste (cenário) · tratado, aguarda a rodada N. "Resolvido" continua só com o QA.
+- A linha **Achados** conta por ponto, e a linha "Revisão final" do `/team-status` separa os abertos dos em correção e dos tratados.
+- **Defeito antigo corrigido no `/team-status`:** a linha "Revisão final" não aparecia, e as partes prontas "mais recentes" saíam na ordem do quadro. O laço do resumo usava `$s`, que no PowerShell é o mesmo `$S` da pasta do sprint (`team-view.ps1`).
+- As regras de resolução que ainda vale, correção substituída e correção já julgada saíram do `gate.ps1` para a `lib.ps1`, para o portão e o quadro lerem a mesma coisa. As decisões do portão não mudam.
+
+**Tarefas abertas:** nenhuma mudança de estado; o quadro se corrige sozinho na regravação seguinte. Nada a fazer à mão.
+
+**No garden:** o quadro do S9 passa a mostrar 10 achados aguardando conferência e 6 em correção (Q-S9).
+
+---
+
 ## v3.81.1 — 2026-12-27
 **Branch:** `fix/v3.81.1` a partir de `develop` (`e3760df`, com a v3.81.0) · **Origem:** a preparação do benchmark (plano da virada §7, item 2d, achado em 08/12 e decidido pelo stakeholder em 27/12: corrigir e remontar) · **Processo:** não (`PATCH`) · **Regra nova:** não
 

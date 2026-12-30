@@ -5203,6 +5203,76 @@ function Get-SprintPhases([string]$S) {
 }
 # Resumo do portão para quem acompanha: $null antes do portão (sem validation.md nem gate.json).
 # @{ Round; Verdict (marca); Fronts = [ordered] nome simples → estado; Findings = lista @{ Id; Text; Cause; Owner; State }; EnvAttempts; Proof }
+# v3.81.2 (garden S9, 29/12: 10 achados já tratados pelos donos e 6 na Q-S9, e o quadro com os 16 em "aberto"). As regras do
+# portão sobre a resolução e a correção de cada achado, aqui para o gate.ps1 e o quadro lerem a mesma coisa.
+# A resolução que ainda vale (v3.65.5): a gravada antes do validation.md que manteve o achado aberto fica "stale", salvo a code
+# com a parte do cenário por aplicar; com a pergunta ao stakeholder sem resposta (v3.65.13), não vale nenhuma.
+function Get-EffectiveResolution([string]$S, [string]$Id, [datetime]$ValAt) {
+    $r = Get-FindingResolution $S $Id
+    if (-not $r -or -not $r.value) { return $r }
+    if ((Get-FindingEscalation $S $Id).pending) { $r.value = ''; return $r }
+    $r.stale = $false
+    if ($r.at -ge $ValAt) { return $r }
+    if ($r.value -eq 'code' -and (Get-FindingScenarioPart $S $Id).need) { return $r }
+    $r.stale = $true
+    return $r
+}
+# As correções que outra substituiu (o plano da nova declara **Corrige:** <a antiga>, v3.64.0): @{ antiga = nova }.
+function Get-SupersededCorrections([string]$S, [string]$n, $QsRows) {
+    $out = @{}
+    foreach ($q in @($QsRows)) {
+        if (-not $q.Plan -or $q.Plan -match '^plan/?$') { continue }
+        $qp = Join-Path $S $q.Plan; if (-not (Test-Path -LiteralPath $qp -PathType Leaf)) { continue }
+        $cm = [regex]::Match((Read-Text $qp), '(?m)^\*\*Corrige:\*\*([^\r\n]*)')
+        if ($cm.Success) { foreach ($m in [regex]::Matches($cm.Groups[1].Value, "Q-S$n[a-z]?(?![\w-])")) { if ($m.Value -ne $q.Id) { $out[$m.Value] = $q.Id } } }
+    }
+    return $out
+}
+# Uma rodada do portão já julgou esta Q-S? gate.json (judged.qs); sem a lista (antes da v3.65.5), a entrega mais velha que o veredito.
+function Test-CorrectionJudged([string]$S, $Gate, [string]$Id, [datetime]$ValAt) {
+    if ($Gate.judged -and $Gate.judged.Contains('qs')) { return (@(([string]$Gate.judged.qs) -split ',' | Where-Object { $_ }) -contains $Id) }
+    $dv = Join-Path $S "delivery/$Id.md"
+    return ((Test-Path -LiteralPath $dv) -and (Get-Item -LiteralPath $dv).LastWriteTime -lt $ValAt)
+}
+# As linhas Q-S<n> do quadro, só pelo texto (o Get-SprintTasks leria o plano de todas as Tasks a cada regravação do quadro):
+# Id, Mark, Plan e Row (a linha inteira, onde estão os IDs dos achados).
+function Get-CorrectionRows([string]$S, [string]$n) {
+    $bp = Join-Path $S 'sprint-backlog.md'; if (-not (Test-Path -LiteralPath $bp)) { return @() }
+    $rows = @(); $seen = @{}; $rd = [char]::ConvertFromUtf32(0x1F534)
+    foreach ($line in ((Read-Text $bp) -split "`r?`n")) {
+        if (-not $line.TrimStart().StartsWith('|')) { continue }
+        $c0 = [string]@(Split-Row $line)[0]
+        $m = [regex]::Match($c0, "(?<![\w-])Q-S$n[a-z]?(?![\w-])")
+        if (-not $m.Success -or $c0 -match '~~|(?i)\bretirada\b' -or $seen.ContainsKey($m.Value)) { continue }
+        $seen[$m.Value] = $true
+        $mk = ''; foreach ($x in @($E.Plan, $E.Build, $E.QA, $E.Done, $rd)) { if ($c0.Contains($x)) { $mk = $x; break } }
+        $pm = [regex]::Match($line, '\]\((plan/[^)]+)\)')
+        $rows += [pscustomobject]@{ Id = $m.Value; Mark = $mk; Plan = $(if ($pm.Success) { $pm.Groups[1].Value } else { Resolve-BoardPlan $S $m.Value '' }); Row = $line }
+    }
+    return $rows
+}
+# Em que ponto está o achado que o validation.md ainda traz aberto — só para mostrar: quem o fecha é o QA, na rodada seguinte.
+# @{ Stage = open | fixing | stopped | scenario | treated; Text }.
+function Get-FindingProgress([string]$S, $Finding, $Corrections, $Gate, [datetime]$ValAt, [int]$NextRound) {
+    $id = [string]$Finding.id
+    $r = Get-EffectiveResolution $S $id $ValAt
+    $ok = [bool]($r -and $r.value -and -not $r.stale)
+    $treated = @{ Stage = 'treated'; Text = "tratado, aguarda a rodada $NextRound" }
+    if ([string]$Finding.cause -eq 'code' -or ($ok -and $r.value -eq 'code')) {
+        $qs = @($Corrections | Where-Object { $_.Row -match "(?<![\w-])$([regex]::Escape($id))(?![\w-])" })
+        $live = @($qs | Where-Object { $_.Mark -ne $E.Done })
+        if ($live.Count) {
+            $red = @($live | Where-Object { $_.Mark -eq [char]::ConvertFromUtf32(0x1F534) })
+            if ($red.Count -eq $live.Count) { return @{ Stage = 'stopped'; Text = "correção parada ($($red[0].Id))" } }
+            return @{ Stage = 'fixing'; Text = "em correção ($(@($live | Where-Object { $red -notcontains $_ })[0].Id))" }
+        }
+        if ($qs.Count -and $ok -and (Get-FindingScenarioPart $S $id).need) { return @{ Stage = 'scenario'; Text = 'corrigido, falta o teste (cenário)' } }
+        if ($qs.Count -and ($ok -or @($qs | Where-Object { -not (Test-CorrectionJudged $S $Gate $_.Id $ValAt) }).Count)) { return $treated }
+        return @{ Stage = 'open'; Text = 'aberto' }
+    }
+    if ($ok) { return $treated }
+    return @{ Stage = 'open'; Text = 'aberto' }
+}
 function Get-GateSummary([string]$S, [string]$n) {
     $val = Join-Path $S 'validation.md'; $gp = Join-Path $S 'gate.json'
     if (-not (Test-Path -LiteralPath $val) -and -not (Test-Path -LiteralPath $gp)) { return $null }
@@ -5220,9 +5290,14 @@ function Get-GateSummary([string]$S, [string]$n) {
         if ($st -eq 'fail' -and ($vm -eq $E.Done -or $vm -eq $E.Warn) -and [int]$vf.FrontRounds[$k] -lt $vr) { $st = 'superseded' }
         $fr[$script:FrontPlain[$k]] = $st
     }
+    # v3.81.2: o achado aberto diz em que ponto está (tratado, em correção…), não só "aberto".
+    $valAt = if (Test-Path -LiteralPath $val) { (Get-Item -LiteralPath $val).LastWriteTime } else { [datetime]::MinValue }
+    $corr = @(); if (@($vf.Findings.Values | Where-Object { $_.state -eq 'open' }).Count) { $corr = @(Get-CorrectionRows $S $n); $sup = Get-SupersededCorrections $S $n $corr; $corr = @($corr | Where-Object { -not $sup.ContainsKey($_.Id) }) }
+    $nextR = [Math]::Max([int]$g.round, $vr + 1)
     $fs = @(foreach ($f in $vf.Findings.Values) {
+        $pg = if ([string]$f.state -eq 'open') { Get-FindingProgress $S $f $corr $g $valAt $nextR } else { $null }
         $c = [string]$f.cause; $o = if ($script:CauseOwner.ContainsKey($c)) { $script:CauseOwner[$c] } else { '' }
-        [pscustomobject]@{ Id = $f.id; Text = [string]$f.text; Cause = $(if ($script:CausePlain.ContainsKey($c)) { $script:CausePlain[$c] } else { 'sem causa' }); Owner = $(if ($o -and $script:OwnerPlain.ContainsKey($o)) { $script:OwnerPlain[$o] } else { '—' }); State = $(if ($script:FindingStatePlain.ContainsKey([string]$f.state)) { $script:FindingStatePlain[[string]$f.state] } else { [string]$f.state }) }
+        [pscustomobject]@{ Id = $f.id; Text = [string]$f.text; Cause = $(if ($script:CausePlain.ContainsKey($c)) { $script:CausePlain[$c] } else { 'sem causa' }); Owner = $(if ($o -and $script:OwnerPlain.ContainsKey($o)) { $script:OwnerPlain[$o] } else { '—' }); Stage = $(if ($pg) { $pg.Stage } else { 'closed' }); State = $(if ($pg) { $pg.Text } elseif ($script:FindingStatePlain.ContainsKey([string]$f.state)) { $script:FindingStatePlain[[string]$f.state] } else { [string]$f.state }) }
     })
     return [pscustomobject]@{ Round = [Math]::Max([int]$g.round, $vr); Judged = $vr; Verdict = $vm; Fronts = $fr; Findings = $fs; EnvAttempts = [int]$g.env.attempts; Proof = $(if ([int]$g.proof) { "sprints/$n/proof/S$n/round-$([int]$g.proof)/" } else { '' }) }
 }
