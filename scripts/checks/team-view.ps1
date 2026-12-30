@@ -323,14 +323,17 @@ try {
     if ($noU) { $o += "$noU rodada(s) sem custo (modelo sem preço ou gravada antes da v3.52.3): fora do US$." }
 
     # Por Task: rateio igual entre as Tasks citadas na rodada (works), como no kanban.ps1.
+    # v3.81.3: o tempo da Task sai do relógio, como no quadro — agentes ao mesmo tempo contam uma vez (clock.ps1).
+    . (Join-Path $PSScriptRoot 'clock.ps1')
+    Set-RowGaps $rows $tp 3
     $parts = @()
     foreach ($r in $rows) {
         $ws = @(@($r.works) | Where-Object { $_ }); if (-not $ws.Count) { $ws = @([string]$r.work) }
         $k = [double][Math]::Max(1, $ws.Count)
-        foreach ($w in $ws) { $parts += [pscustomobject]@{ work = $(if ($w) { $w } else { 'n/a' }); usd = [double]$r.usd / $k; dur = [double]$r.duration_s / $k } }
+        foreach ($w in $ws) { $parts += [pscustomobject]@{ work = $(if ($w) { $w } else { 'n/a' }); usd = [double]$r.usd / $k; it = @{ R = $r; W = @{ t = 1.0 / $k } } } }
     }
     $o += ''; $o += 'Por Task (custo · tempo):'
-    foreach ($g in @($parts | Group-Object work | ForEach-Object { [pscustomobject]@{ w = $_.Name; usd = ($_.Group | Measure-Object usd -Sum).Sum; dur = ($_.Group | Measure-Object dur -Sum).Sum } } | Sort-Object usd -Descending)) {
+    foreach ($g in @($parts | Group-Object work | ForEach-Object { [pscustomobject]@{ w = $_.Name; usd = ($_.Group | Measure-Object usd -Sum).Sum; dur = (Measure-Clock @($_.Group | ForEach-Object { $_.it })).Total } } | Sort-Object usd -Descending)) {
         $o += "  $($g.w)  $(& $usd $g.usd) · $(Format-Time $g.dur)"
     }
 

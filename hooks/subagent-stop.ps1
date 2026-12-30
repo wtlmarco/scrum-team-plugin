@@ -9,6 +9,7 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot '..\scripts\checks\prices.ps1')   # v3.52.3: usd da rodada pelo preço do modelo
+. (Join-Path $PSScriptRoot '..\scripts\checks\clock.ps1')    # v3.81.3: onde a rodada parou
 
 # Transcript do subagente: Get-AgentTranscript (common.ps1, v3.53.1).
 
@@ -166,8 +167,13 @@ try {
     # v3.51.4 (note.md item 13): lacuna acima de 20 min entre duas chamadas é pausa (limite de conta, máquina parada), não
     # trabalho — sai da duração e vai a paused_s. Comando de build/teste cabe no limite de 10 min da ferramenta.
     $start = [datetime]$calls[$seen].ts; $end = [datetime]$calls[$calls.Count - 1].ts
-    $paused = 0
-    for ($i = $seen + 1; $i -lt $calls.Count; $i++) { try { $gap = ([datetime]$calls[$i].ts - [datetime]$calls[$i - 1].ts).TotalSeconds; if ($gap -gt 1200) { $paused += [int]$gap } } catch { } }
+    # v3.81.3 (garden S9): a parada da máquina menor que 20 min também sai da duração, e a linha guarda ONDE cada pausa ficou
+    # (gaps) — o quadro soma as rodadas pelo relógio, sem contar a mesma pausa em cada agente aberto (clock.ps1).
+    $times = @(for ($i = $seen; $i -lt $calls.Count; $i++) { try { ConvertTo-ClockEpoch ([datetime]$calls[$i].ts) } catch { } })
+    $long = $false; for ($i = 1; $i -lt $times.Count; $i++) { if ($times[$i] - $times[$i - 1] -ge 60) { $long = $true; break } }
+    $off = if ($long) { Get-MachineOff $times[0] $times[$times.Count - 1] } else { @() }
+    $gapList = Get-ClockGaps $times $off
+    $paused = 0; foreach ($g in $gapList) { $paused += [int]($g[1] - $g[0]) }
     $duration = [int]([Math]::Max(0, ($end - $start).TotalSeconds - $paused))
 
     # Trabalho: o ID do prompt da rodada (retomada) ou do primeiro prompt; senão o escopo ativo do dev; senão n/a.
@@ -240,6 +246,7 @@ try {
         start         = $start.ToString('yyyy-MM-ddTHH:mm:ss')
         duration_s    = $duration
         paused_s      = $paused
+        gaps          = (Format-ClockGaps $gapList ([Math]::Floor((ConvertTo-ClockEpoch $start))))   # v3.81.3
         calls         = $calls.Count - $seen
         calls_total   = $calls.Count
         input         = $in

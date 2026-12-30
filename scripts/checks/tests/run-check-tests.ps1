@@ -2243,6 +2243,28 @@ Put $p '.team-project/usage.jsonl' ('{"role":"developer","work":"T-041","works":
 $r = Invoke-Check 'kanban.ps1' @('-Root', $p)
 $kbt = [System.IO.File]::ReadAllText((Join-Path $p '.team-project/sprints/1/kanban.md'), $utf8)
 Check 'item 16: empate de minuto no Registro — a rodada do dev vai à Construção' @{ Code = $r.Code; Out = $kbt } 0 @('\| T-041 \| — \| US\$ 10,00 · 10:00 \| — \| — \|')
+# 14e2. v3.81.3 (garden S9): tempo e pausa pelo relógio. Executor 09:58–11:02 esperando o dev 10:00–11:00, que parou 10:20–10:40;
+# uma rodada de duração zero no meio; e outra Task em paralelo 10:00–10:20. T-041 = 43 min de trabalho e 21 de pausa (antes:
+# 44 e 80); o Consolidado conta o paralelo uma vez.
+$row813 = { param($Id, $Role, $Work, $Start, $Dur, $Paused, $Gaps) '{"agent_id":"' + $Id + '","round":1,"role":"' + $Role + '","work":"' + $Work + '","works":["' + $Work + '"],"model":"claude-sonnet-5-5","start":"2026-09-02T' + $Start + '","duration_s":' + $Dur + ',"paused_s":' + $Paused + ',"gaps":"' + $Gaps + '","processed":1000,"usd":1,"dest":".team-project/sprints/1/consumption.md"}' }
+$p = Join-Path $tmp 'relogio'; Copy-Item -LiteralPath (Join-Path $tmp 'empate') -Destination $p -Recurse
+Put $p '.team-project/usage.jsonl' ((@((& $row813 'r1' 'task-runner' 'T-041' '10:08:00' 240 3600 '60+3600'), (& $row813 'd1' 'developer' 'T-041' '10:10:00' 2400 1200 '1200+1200'), (& $row813 'd2' 'developer' 'T-041' '11:00:00' 0 0 ''), (& $row813 'd3' 'developer' 'T-041a' '10:10:00' 1200 0 '')) -join "`n") + "`n")
+$r = Invoke-Check 'kanban.ps1' @('-Root', $p)
+$kbt = [System.IO.File]::ReadAllText((Join-Path $p '.team-project/sprints/1/kanban.md'), $utf8)
+Check 'v3.81.3: agentes ao mesmo tempo contam uma vez; pausa só quando nenhum trabalhava; o Consolidado conta o paralelo uma vez' @{ Code = $r.Code; Out = $kbt } 0 @('\| T-041 \| — \| US\$ 3,00 · 43:00 \| — \| — \| US\$ 3,00 · 43:00 \| 21:00 \|', '\| T-041a \|.* US\$ 1,00 · 20:00 \| — \|', '\| \*\*Consolidado\*\* \|.*\*\*US\$ 4,00 · 43:00\*\* \| 21:00 \|')
+$r = Invoke-Check 'team-view.ps1' @('-View', 'usage', '-Sprint', '1', '-Root', $p)
+Check 'v3.81.3: /team-usage — o tempo da Task pela mesma conta do quadro' $r 0 @('T-041  US\$ 3,00 · 43 ?min', 'T-041a  US\$ 1,00 · 20 ?min')
+# Linha gravada antes da v3.81.3 (sem "gaps"): a pausa sai da transcrição, com a parada da máquina menor que 20 min, uma vez só.
+$sd813 = Join-Path $tmp 'relogio-tr/sessA/subagents'; New-Item -ItemType Directory -Force $sd813 | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $sd813 'agent-old1.jsonl'), ((@('10:10:00', '10:15:00', '10:30:00', '10:40:00') | ForEach-Object { '{"type":"assistant","timestamp":"2026-09-02T' + $_ + '","message":{"id":"m' + $_ + '","usage":{"input_tokens":1}}}' }) -join "`n") + "`n", $utf8)
+$tr813 = (Join-Path $tmp 'relogio-tr/sessA.jsonl') -replace '\\', '/'
+Put $p '.team-project/usage.jsonl' (((& $row813 'old1' 'developer' 'T-041' '10:10:00' 1800 0 '') -replace '"gaps":""', ('"session_transcript":"' + $tr813 + '"')) + "`n")
+$off813 = Join-Path $tmp 'relogio-off.txt'; [System.IO.File]::WriteAllText($off813, "2026-09-02T10:16:00,2026-09-02T10:28:00`n", $utf8)
+$env:TEAM_MACHINE_OFF_FILE = $off813
+try { $r = Invoke-Check 'kanban.ps1' @('-Root', $p); $r2 = Invoke-Check 'kanban.ps1' @('-Root', $p) } finally { Remove-Item Env:TEAM_MACHINE_OFF_FILE }
+$kbt = [System.IO.File]::ReadAllText((Join-Path $p '.team-project/sprints/1/kanban.md'), $utf8)
+$gc813 = @([System.IO.File]::ReadAllLines((Join-Path $p '.team-project/usage-gaps.jsonl'), $utf8))
+Check 'v3.81.3: linha antiga medida pela transcrição — 12 min de máquina parada viram pausa; medida uma vez só' @{ Code = $r.Code + $r2.Code; Out = $kbt + "`nMEDIDAS=$($gc813.Count) $($gc813 -join ' ')" } 0 @('\| T-041 \| — \| US\$ 1,00 · 18:00 \| — \| — \| US\$ 1,00 · 18:00 \| 12:00 \|', 'MEDIDAS=1 .*"gaps":"360\+720"')
 # 14f. item 14: a versão do plugin na rodada vai à Nota do consumption.md.
 $p = Join-Path $tmp 'versao'; New-Project $p
 Put $p '.team-project/usage.jsonl' ('{"role":"developer","work":"T-041","model":"claude-sonnet-5-5","start":"2026-09-03T10:00:00","duration_s":60,"processed":1000,"dest":".team-project/sprints/1/consumption.md","agent_id":"dvv1","round":1,"plugin":"3.53.1"}' + "`n")

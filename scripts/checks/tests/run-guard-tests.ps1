@@ -970,6 +970,15 @@ $cases = @(
        Check = { $u = @(Get-Content -LiteralPath (Join-Path $proj '.team-project/usage.jsonl') -Encoding UTF8 | Where-Object { $_ -match 'wrk0000001' } | ConvertFrom-Json)[0]
                  (@($u.works) -join ',') -eq 'T-021,T-026' -and [int]$u.paused_s -eq 7200 -and [int]$u.duration_s -eq 60 -and $u.model -notmatch 'synthetic' -and (Test-Path -LiteralPath (Join-Path $proj '.team-project/.usage-limit')) }
        Payload = @{ hook_event_name = 'SubagentStop'; agent_id = 'wrk0000001'; agent_type = 'team:architect'; transcript_path = (Join-Path $tmp 'transcripts/sess4.jsonl') } },
+    @{ Name = 'G16 v3.81.3: máquina parada 12 min entre duas chamadas sai da duração, e "gaps" diz onde a rodada parou'; Script = 'subagent-stop.ps1'; Expect = 0
+       Setup = { Remove-Item -LiteralPath (Join-Path $proj '.team-project/.usage-limit') -Force -ErrorAction SilentlyContinue
+                 $sd = Join-Path $tmp 'transcripts/sess813/subagents'; New-Item -ItemType Directory -Force $sd | Out-Null
+                 Set-Content -LiteralPath (Join-Path $sd 'agent-wrk0000813.jsonl') (@('{"type":"user","timestamp":"2026-10-22T10:00:00Z","message":{"role":"user","content":"Plano da T-021"}}') + @(@('10:00', '10:15', '10:16', '10:46') | ForEach-Object { '{"type":"assistant","timestamp":"2026-10-22T' + $_ + ':00Z","message":{"id":"g' + $_ + '","model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5}}}' })) -Encoding UTF8
+                 $env:TEAM_MACHINE_OFF_FILE = Join-Path $tmp 'off813.txt'; Set-Content -LiteralPath $env:TEAM_MACHINE_OFF_FILE '2026-10-22T10:02:00Z,2026-10-22T10:14:00Z' }
+       Check = { Remove-Item Env:TEAM_MACHINE_OFF_FILE -ErrorAction SilentlyContinue
+                 $u = @(Get-Content -LiteralPath (Join-Path $proj '.team-project/usage.jsonl') -Encoding UTF8 | Where-Object { $_ -match 'wrk0000813' } | ConvertFrom-Json)[0]
+                 [int]$u.paused_s -eq 2520 -and [int]$u.duration_s -eq 240 -and [string]$u.gaps -eq '120+720;960+1800' }
+       Payload = @{ hook_event_name = 'SubagentStop'; agent_id = 'wrk0000813'; agent_type = 'team:architect'; transcript_path = (Join-Path $tmp 'transcripts/sess813.jsonl') } },
     @{ Name = 'G16 v3.53: plano por Task que cita o plano da dependência no caminho — "works" só com a Task do plano'; Script = 'subagent-stop.ps1'; Expect = 0
        Setup = { Remove-Item -LiteralPath (Join-Path $proj '.team-project/.usage-limit') -Force -ErrorAction SilentlyContinue
                  $sd = Join-Path $tmp 'transcripts/sess5/subagents'; New-Item -ItemType Directory -Force $sd | Out-Null
