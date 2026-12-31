@@ -10,6 +10,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 
 try {
     $tp = Join-Path $Root '.team-project'

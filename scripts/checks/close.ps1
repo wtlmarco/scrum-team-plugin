@@ -18,6 +18,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 . (Join-Path $PSScriptRoot '..\..\hooks\test-files.ps1')   # v3.54.1: Test-MountingSpec (margem stub), a mesma da G9
 . (Join-Path $PSScriptRoot 'quality-lib.ps1')               # v3.69.1: R7-qualidade (a régua no diff da Task)
 . (Join-Path $PSScriptRoot 'quality-phases.ps1')

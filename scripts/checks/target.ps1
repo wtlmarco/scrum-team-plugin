@@ -37,6 +37,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 
 try {
     # -Who (v3.63.1, só leitura): quem usa o alvo — o dono da trava com o sinal de vida e o progresso, cada accept que roda

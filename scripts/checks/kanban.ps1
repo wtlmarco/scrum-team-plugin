@@ -26,6 +26,7 @@ param([string]$Block = '', [switch]$Init, [string]$Fid = '', [string]$To = '', [
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 . (Join-Path $PSScriptRoot 'plain.ps1')
 . (Join-Path $PSScriptRoot 'clock.ps1')   # v3.81.3
 $utf8 = New-Object System.Text.UTF8Encoding($false)

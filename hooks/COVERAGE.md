@@ -291,6 +291,7 @@ Na preparação do sprint 7 do projeto piloto (23/11/2026), 15 de 22 chamadas ao
 | **G8** (mensagem) | `PreToolUse` · `Edit`/`Write` | papel | R36 · artifact-ownership §1 | a regra que casa vem de `Find-OwnershipRule` (`scripts/checks/impasse-lib.ps1`), a mesma do `impasse.ps1 owner`; a recusa traz a linha `Agent` do dono | — |
 
 **Scripts (v3.66.0):**
+- `impasse-lib.ps1 Assert-ProjectRoot` (v3.81.6) — todo script que recebe `-Root` recusa (exit 2) a raiz que fica dentro de `.team-project/` e mostra a raiz certa, sem gravar nada.
 - `impasse.ps1` — `raise`, `close`, `owner`, `list` e `occurrence` (v3.81.5: a ocorrência de plugin vai ao `note.md` por script; a G8 nega a edição à mão pelos papéis). Recusa o já decidido (registro de qualquer trilha, ou a §7 do README com `{subject: …}`), a evidência que falta, o tipo só de script e, durante o `sprint run`, o tipo que sobe (R25 c). O impasse aberto que perdeu a rota a recebe de volta pelo mesmo `raise`, e a pergunta que ainda não saiu não é apagada pela seguinte (v3.81.4). Grava em `sprints/<n>/` ou `fixes/B-<nnn>/team-decisions.jsonl`.
 - `kanban.ps1` — a subseção "Decisões do time" e o `-Sprint <n> -Init`, que gera o quadro no passo 11 da Planning ou acrescenta a Série que falta.
 - `run.ps1 next` — recusa partir sem a Série e dá o comando de reparo; o aviso da branch sai uma vez por run.

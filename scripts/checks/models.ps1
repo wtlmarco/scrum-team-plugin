@@ -10,6 +10,7 @@ param([string]$Role, [switch]$Check, [string]$Root = (Get-Location).Path)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\hooks\common.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 
 try {
     $mc = Get-ModelsConfig $Root

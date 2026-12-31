@@ -23,6 +23,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\hooks\common.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 try {
