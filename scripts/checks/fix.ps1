@@ -16,6 +16,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 . (Join-Path $PSScriptRoot 'quality-lib.ps1')      # v3.69.1: C9 (a régua na Correção) e a régua no fechamento
 . (Join-Path $PSScriptRoot 'quality-phases.ps1')
 

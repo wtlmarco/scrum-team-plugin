@@ -17,6 +17,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 . (Join-Path $PSScriptRoot 'external-plan.ps1')
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $utf8 = New-Object System.Text.UTF8Encoding($false)

@@ -13,6 +13,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\hooks\common.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 
 $cfg = Get-GuardConfig $Root
 $form = [pscustomobject]@{

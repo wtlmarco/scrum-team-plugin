@@ -11,6 +11,23 @@ $script:ImpUtf8 = New-Object System.Text.UTF8Encoding($false)
 
 function Read-ImpText([string]$Path) { return [System.IO.File]::ReadAllText($Path, $script:ImpUtf8) }
 
+# v3.81.6 (garden S10, 31/12): com a sessão dentro de .team-project, a raiz padrão (a pasta atual) criou uma segunda
+# .team-project lá dentro; o impasse saiu como do sprint 1, e a rota ficou onde a G24 não lê. Todo script que recebe -Root
+# chama isto logo depois de carregar a biblioteca (um exit no corpo da biblioteca não encerra quem a carregou).
+function Get-MisplacedRootFix([string]$Path) {
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $m = [regex]::Match($full, '(?i)^(.+?)[\\/]\.team-project(?=[\\/]|$)')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return ''
+}
+function Assert-ProjectRoot([string]$Path) {
+    $fix = if ($Path) { Get-MisplacedRootFix $Path } else { '' }
+    if (-not $fix) { return }
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    [Console]::Error.WriteLine("raiz errada: '$Path' fica dentro de .team-project — nada foi gravado. Rode de novo com -Root ""$fix"" (ou a partir dessa pasta).")
+    exit 2
+}
+
 # A matriz do plugin, com o acréscimo do projeto (guards.json → impasses.extra). O projeto acrescenta tipo novo ou exemplos;
 # não muda dono nem "reachesStakeholder" de tipo que já existe — o que tentar fica em Rejected.
 function Get-ImpasseMatrix([string]$ProjectDir = '') {

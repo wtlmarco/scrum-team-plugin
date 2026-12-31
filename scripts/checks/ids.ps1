@@ -21,6 +21,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 . (Join-Path $PSScriptRoot '..\..\hooks\common.ps1')
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 if (-not $Map -and -not $Audit) { [Console]::Error.WriteLine('ids: use -Map (grava .team-project/architect/ids-map.md) ou -Audit (grava ids-audit.md).'); exit 2 }

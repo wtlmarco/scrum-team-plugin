@@ -22,6 +22,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 $out = { param([string]$s) [Console]::Out.WriteLine($s) }
 try {
     $full = if ([System.IO.Path]::IsPathRooted($Dir)) { $Dir } else { Join-Path $Root $Dir }

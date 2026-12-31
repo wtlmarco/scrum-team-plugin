@@ -7873,6 +7873,19 @@ $c1 = & $lib63 $oc815
 Put $p815o '.team-project/sprints/1/review.md' "# Review`n`n**Ocorrência de plugin:** <nenhuma | investigar | ignorar — a escolha>`n"; $c2 = & $lib63 $oc815
 Put $p815o '.team-project/sprints/1/review.md' "# Review`n`n**Ocorrência de plugin:** ignorar — 2026-12-31`n"; $c3 = & $lib63 $oc815
 Check 'v3.81.5 ocorrência de plugin sem escolha → lembrete; a linha do modelo não conta; com a escolha, silêncio' @{ Code = 0; Out = "C1=$c1`nC2=$c2`nC3=$c3" } 0 @('C1=N=1 ocorrência\(s\) de plugin sem escolha \(D-3\)', 'C2=N=1 ', 'C3=N=\s*$')
+# ===== v3.81.6 — a raiz dentro de .team-project (garden S10) =====
+$p816 = Join-Path $tmp 'v3816-raiz'; New-Project $p816
+$tp816 = Join-Path $p816 '.team-project'
+$a816 = @('raise', '-Type', 'technical', '-Part', 'T-900', '-Subject', 'raiz', '-Origin', 'sm', '-Consulted', 'none', '-Text', 'qual padrão?')
+Push-Location $tp816; try { $r = Invoke-Check 'impasse.ps1' $a816 } finally { Pop-Location }
+Check 'v3.81.6 raiz: impasse.ps1 rodado de dentro de .team-project recusa com a raiz certa e não cria nada' @{ Code = $r.Code; Out = "$($r.Out)`nN=$(Test-Path -LiteralPath (Join-Path $tp816 '.team-project'))" } 2 @('raiz errada', '-Root\s+"[^"]*v3816-raiz"', 'N=False')
+New-Item -ItemType Directory -Force (Join-Path $tp816 '.team-project') | Out-Null
+$r = Invoke-Check 'impasse.ps1' ($a816 + @('-Root', $tp816))
+Check 'v3.81.6 raiz: a segunda .team-project que já existe não faz a raiz errada valer' @{ Code = $r.Code; Out = "$($r.Out)`nN=$(@(Get-ChildItem -LiteralPath (Join-Path $tp816 '.team-project') -Recurse -Force).Count)" } 2 @('raiz errada', 'N=0')
+$r = Invoke-Check 'impasse.ps1' ($a816 + @('-Root', $p816))
+Check 'v3.81.6 raiz: a raiz do projeto segue valendo' $r 0 @('impasse raise: S\d+-I1 ')
+$no816 = @(Get-ChildItem -LiteralPath (Split-Path $PSScriptRoot) -Filter '*.ps1' | Where-Object { $c816 = [System.IO.File]::ReadAllText($_.FullName); $c816 -match '\[string\]\$Root = \(Get-Location\)\.Path' -and $c816 -notmatch '(?m)^Assert-ProjectRoot \$Root' } | ForEach-Object { $_.Name })
+Check 'v3.81.6 raiz: todo script que recebe -Root pela pasta atual confere a raiz' @{ Code = 0; Out = "FALTA=$($no816 -join ',')" } 0 @('FALTA=\s*$')
 # ==== fim dos casos ====
 try { Stop-Process -Id $script:watchdog.Id -Force -ErrorAction SilentlyContinue } catch { }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

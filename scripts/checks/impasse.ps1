@@ -41,6 +41,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 . (Join-Path $PSScriptRoot '..\..\hooks\common.ps1')   # Test-GlobMatch, Get-AgentDispatchText, Get-Marker; carrega o plain.ps1 e o impasse-lib.ps1
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 function Out([string]$s) { [Console]::Out.WriteLine($s) }

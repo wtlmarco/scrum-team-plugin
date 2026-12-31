@@ -63,6 +63,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 . (Join-Path $PSScriptRoot 'quality-lib.ps1')
 . (Join-Path $PSScriptRoot 'quality-debt.ps1')
 $utf8 = New-Object System.Text.UTF8Encoding($false)

@@ -20,6 +20,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $u8 = New-Object System.Text.UTF8Encoding($false)
+. (Join-Path $PSScriptRoot 'impasse-lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 $out = { param([string]$s) [Console]::Out.WriteLine($s) }
 function Read-JsonFile([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return $null }

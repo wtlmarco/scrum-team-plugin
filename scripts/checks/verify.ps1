@@ -101,6 +101,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\hooks\common.ps1')   # v3.55.0 (B1): Test-GlobMatch, o mesmo casamento de glob dos hooks (protectedPaths)
+Assert-ProjectRoot $Root   # v3.81.6
 . (Join-Path $PSScriptRoot 'lib.ps1')
 . (Join-Path $PSScriptRoot 'quality-lib.ps1')      # v3.69.1: a medida da Task no full (régua de qualidade)
 . (Join-Path $PSScriptRoot 'quality-phases.ps1')

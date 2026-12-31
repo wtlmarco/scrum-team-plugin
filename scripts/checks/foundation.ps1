@@ -34,6 +34,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 . (Join-Path $PSScriptRoot 'quality-lib.ps1')
 . (Join-Path $PSScriptRoot 'quality-debt.ps1')
 if (Test-Path -LiteralPath $Root) { $Root = (Get-Item -LiteralPath $Root).FullName.TrimEnd('\', '/') }   # nome longo: o FullName do Get-ChildItem vem expandido

@@ -62,6 +62,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 . (Join-Path $PSScriptRoot '..\..\hooks\common.ps1')
 $script:PreToolAsLibrary = $true; . (Join-Path $PSScriptRoot '..\..\hooks\pre-tool.ps1')   # v3.78.1: a leitura da G14 para os comandos do plano
 . (Join-Path $PSScriptRoot 'external-plan.ps1')
