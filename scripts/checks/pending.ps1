@@ -23,6 +23,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'impasse-lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 function Out([string]$s) { [Console]::Out.WriteLine($s) }
 function Fail([string]$s, [int]$Code = 2) { [Console]::Error.WriteLine("pending $Action`: $s"); exit $Code }

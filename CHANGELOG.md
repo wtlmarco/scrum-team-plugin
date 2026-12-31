@@ -13,6 +13,23 @@
 
 ---
 
+## v3.81.6 — 2026-12-31
+**Branch:** `fix/v3.81.6` a partir de `develop` (`37848a1`, com a v3.81.5) · **Origem:** formulário recusado na preparação do sprint 10 do garden · **Processo:** não (`PATCH`) · **Regra nova:** não
+
+**O problema:** o `impasse.ps1` rodou com a raiz em `.team-project`, e não na raiz do projeto. Ele gravou os impasses numa segunda `.team-project` lá dentro, com o número do sprint 1, junto com a rota do formulário. A G24 lê a rota na pasta certa, achou só uma já usada e recusou a pergunta.
+
+**O que entra:**
+- Todo script de `scripts/checks` que recebe `-Root` recusa (exit 2) a raiz que fica dentro de `.team-project`, mesmo quando já existe uma segunda `.team-project` lá. A recusa mostra a raiz certa, e nada é gravado.
+- A conferência é uma só (`Assert-ProjectRoot`, em `impasse-lib.ps1`). Um teste reprova o script novo que recebe `-Root` e não a chama.
+
+**Não muda:** a raiz do projeto, a rota de uso único da G24 e o `impasse.ps1 close`.
+
+**Tarefas abertas:** nada muda nelas.
+
+**No garden:** repetir na raiz do projeto o `raise` do A-005, que saiu como S1-I2, e depois apagar `.team-project/.team-project/`.
+
+---
+
 ## v3.81.5 — 2026-12-31
 **Branch:** `fix/v3.81.5` a partir de `develop` (`8c0692d`, com a v3.81.4) · **Origem:** `plugin-report.md` do sprint 9 do garden · **Processo:** não (`PATCH`) · **Regra nova:** não
 

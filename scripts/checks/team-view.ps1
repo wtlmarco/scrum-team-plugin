@@ -22,6 +22,7 @@ param([string]$View = 'status', [string]$Sprint = '', [switch]$Detail, [string]$
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 . (Join-Path $PSScriptRoot 'plain.ps1')
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $pt = [System.Globalization.CultureInfo]::GetCultureInfo('pt-BR')

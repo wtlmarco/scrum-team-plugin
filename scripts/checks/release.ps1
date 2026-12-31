@@ -8,6 +8,7 @@ param([string]$Root = (Get-Location).Path)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 
 try {
     $pj = Join-Path $Root '.claude-plugin/plugin.json'

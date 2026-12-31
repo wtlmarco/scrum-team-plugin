@@ -23,6 +23,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 if (@($Take, $Release, $Who | Where-Object { $_ }).Count -ne 1) { [Console]::Error.WriteLine('machine-lock: use um de -Take, -Release ou -Who.'); exit 2 }
 if (-not $HolderPid) { try { $HolderPid = [int](Get-CimInstance Win32_Process -Filter "ProcessId=$PID" -ErrorAction Stop).ParentProcessId } catch { $HolderPid = $PID } }
 $Root = ([string]$Root).TrimEnd('\', '/')

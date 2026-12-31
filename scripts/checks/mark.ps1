@@ -46,6 +46,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 # v3.67.10: lido aqui — dentro do bloco do Invoke-WithFileLock o $PSBoundParameters é o do bloco (vazio), e o -By do replan sumia.
 $byGiven = $PSBoundParameters.ContainsKey('By')
 

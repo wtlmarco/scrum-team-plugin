@@ -17,6 +17,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+Assert-ProjectRoot $Root   # v3.81.6
 . (Join-Path $PSScriptRoot '..\..\hooks\common.ps1')   # Test-GlobMatch (git.docsPaths)
 $tp = Join-Path $Root '.team-project'
 function Say([string]$T) { [Console]::Out.WriteLine($T) }
