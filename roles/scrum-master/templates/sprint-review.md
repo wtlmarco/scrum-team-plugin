@@ -80,6 +80,8 @@ O aceite detalhado de cada História — critério a critério, com a Task e a e
 - **Objetivo do sprint atingido?** <sim | parcial — o quê ficou | não — por quê>
 - **Histórias entregues:** <n> de <n> planejadas
 - **Volta ao Product Backlog:** <IDs das Histórias rejeitadas ou não terminadas>
+
+**Ocorrência de plugin:** <nenhuma | investigar | ignorar — a escolha do stakeholder no formulário, uma vez no sprint>
 ```
 
 ## Variante — Review adiada (v3.52.2 · R21)

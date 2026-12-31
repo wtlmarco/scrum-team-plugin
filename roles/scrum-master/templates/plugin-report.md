@@ -13,7 +13,7 @@ O projeto **não edita o plugin**. Este relatório é o canal de volta: tira da 
 
 **Versão do plugin instalada:** <x.y.z, como `/team version` mostra> · **Unidade de estimativa:** <a do projeto> · **Sprint de** <n> Tasks · <n> Histórias
 **Registro de consumo:** <existe | n/a — o projeto não registra consumo; seções 1 e 2 ficam "n/a">
-**Ocorrência que motivou o relatório:** <falha R27 persistente (n) | papel · modelo com consumo > 2× a média dos últimos sprints | ambas> — a investigação e as evidências estão nas seções 2 e 3
+**Ocorrência que motivou o relatório:** <falha R27 persistente (n) | papel · modelo com consumo por Task fechada > 2× a média dos últimos sprints | ambas> — a investigação e as evidências estão nas seções 2 e 3
 
 ## 1. Consumo por papel e por modelo
 > Fonte: `consumption.md` do sprint. O **modelo** é o servido, com a versão (`haiku 4.5`, `opus 5.5`), das linhas medidas (v3.49); linha à mão traz o configurado no cartão; tokens são um total por invocação, sem divisão entrada/saída. A sessão principal entra **só** pela linha do `consumption.ps1 -Session` (deduplicada por `message.id`, v3.52.2) — **nunca** somando o `usage` linha a linha do transcript: cada resposta ocupa várias linhas com o mesmo `message.id`, e a soma por linha inflou a orquestração ~1,8× na análise do sprint 3 do piloto. O executor de Task (`task-runner`) é linha própria. O `operator` entra no total, em linha própria por papel chamador; premissa: o número do papel não inclui o do `operator` aninhado.

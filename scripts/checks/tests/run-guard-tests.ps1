@@ -285,6 +285,10 @@ $cases = @(
        Payload = @{ tool_name = 'Write'; agent_type = 'team:product-owner'; tool_input = @{ file_path = (Join-Path $proj '.team-project/sprints/1/plan/T-001-x.md'); content = 'x' } } },
     @{ Name = 'G8 Arquiteto escreve o plano'; Script = 'pre-tool.ps1'; Expect = 0
        Payload = @{ tool_name = 'Write'; agent_type = 'team:architect'; tool_input = @{ file_path = (Join-Path $proj '.team-project/sprints/1/plan/T-002-y.md'); content = 'x' } } },
+    @{ Name = 'G8 Arquiteto grava o atestado do APK (v3.81.5)'; Script = 'pre-tool.ps1'; Expect = 0
+       Payload = @{ tool_name = 'Write'; agent_type = 'team:architect'; tool_input = @{ file_path = (Join-Path $proj '.team-project/apk-attest.json'); content = '{}' } } },
+    @{ Name = 'G8 dev não grava o atestado do APK (v3.81.5)'; Script = 'pre-tool.ps1'; Expect = 2
+       Payload = @{ tool_name = 'Write'; agent_type = 'team:developer'; tool_input = @{ file_path = (Join-Path $proj '.team-project/apk-attest.json'); content = '{}' } } },
     @{ Name = 'G8 dev grava o relatório de entrega (v3.49)'; Script = 'pre-tool.ps1'; Expect = 0
        Payload = @{ tool_name = 'Write'; agent_type = 'team:developer'; tool_input = @{ file_path = (Join-Path $proj '.team-project/sprints/1/delivery/T-001.md'); content = 'x' } } },
     @{ Name = 'G8 QA no relatório de entrega do dev'; Script = 'pre-tool.ps1'; Expect = 2
@@ -487,6 +491,9 @@ $cases = @(
                  [System.IO.File]::WriteAllLines((Join-Path $sd 'agent-abc1234567.jsonl'), [string[]]@($p1, $u1, $u1b, $tr, $u2), (New-Object System.Text.UTF8Encoding($false))) }
        Check = { $l = @(Get-Content -LiteralPath (Join-Path $proj '.team-project/usage.jsonl') -Encoding UTF8); $l.Count -eq 1 -and $l[0] -match '"role":"developer".*"round":1.*"work":"T-007".*"calls":2.*"processed":2285.*"final_context":1225.*"children":\["fedcba9876"\]' }
        Payload = @{ hook_event_name = 'SubagentStop'; agent_id = 'abc1234567'; agent_type = 'team:developer'; transcript_path = (Join-Path $tmp 'transcripts/sess1.jsonl') } },
+    @{ Name = 'G16 parada sem tipo de agente e sem transcript sai calada (v3.81.5)'; Script = 'subagent-stop.ps1'; Expect = 0
+       Check = { $gl = Join-Path $proj '.team-project/guards.log'; -not (Test-Path -LiteralPath $gl) -or (Get-Content -LiteralPath $gl -Raw -Encoding UTF8) -notlike '*semtipo0001*' }
+       Payload = @{ hook_event_name = 'SubagentStop'; agent_id = 'semtipo0001'; transcript_path = (Join-Path $tmp 'transcripts/nao-existe.jsonl') } },
     @{ Name = 'G16 parada sem chamada nova não duplica'; Script = 'subagent-stop.ps1'; Expect = 0
        Check = { @(Get-Content -LiteralPath (Join-Path $proj '.team-project/usage.jsonl')).Count -eq 1 }
        Payload = @{ hook_event_name = 'SubagentStop'; agent_id = 'abc1234567'; agent_type = 'team:developer'; transcript_path = (Join-Path $tmp 'transcripts/sess1.jsonl') } },

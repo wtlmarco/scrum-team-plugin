@@ -817,6 +817,15 @@ try {
                 if ($strict) { $iss += $msg } else { $warn += "$($c.Who) sem classificação (anterior à 3.56.0: só aviso)" }
             }
         }
+        # v3.81.5 (garden S9: 12 decisões, e 9 repetições do que elas já resolviam): o **Vale para** em texto livre não chega a
+        # Task nenhuma. O knowledge.ps1 só avisava no fechamento, quando já não servia. Reprova aqui, no plano da Task que
+        # recebeu ou citou a decisão — quem a escreve roda este script antes de voltar.
+        foreach ($d in $decs) {
+            $rel = (@($mine | ForEach-Object { $_.Id }) -contains $d.Id) -or ($tid -and "$($d.Title)`n$($d.Body)" -match ('(?<![\w-])' + [regex]::Escape($tid) + '(?![\w-])'))
+            if (-not $rel) { continue }
+            $pr = @(Get-ScopeProse $d.Scope)
+            if ($pr.Count) { $iss += "$($d.Id): **Vale para** com texto que o script não lê ('$(if ($pr[0].Length -gt 70) { $pr[0].Substring(0, 70) + '…' } else { $pr[0] })') — use só ``todas``, IDs de Task, caminho com glob ou ``plano: <termo que o plano traz>``; o comentário vai entre parênteses" }
+        }
         $cites = @(@($refs) + @($krefs))
         if ($iss.Count) { Add-Result 'decisões' 'falhou' (($iss -join '; ') + ' (regra 29)') }
         else { Add-Result 'decisões' 'ok' ("$(if ($cites.Count) { "cita $($cites -join ', ')" } else { 'nenhuma citada' }); $($decs.Count) decisão(ões) no sprint, $($kns.Count) K no projeto, nenhuma copiada" + $(if ($warn.Count) { '; ' + ($warn -join '; ') } else { '' })) }

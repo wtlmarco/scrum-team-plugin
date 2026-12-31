@@ -13,6 +13,36 @@
 
 ---
 
+## v3.81.5 — 2026-12-31
+**Branch:** `fix/v3.81.5` a partir de `develop` (`8c0692d`, com a v3.81.4) · **Origem:** `plugin-report.md` do sprint 9 do garden · **Processo:** não (`PATCH`) · **Regra nova:** não
+
+**O problema:** o S9 fechou, mas deixou cinco defeitos do plugin.
+- Uma Task fechou ✅ com "0 de 3" passos: o verify estava verde porque nada tinha mudado. A instalação aprovada no ③ nunca foi rodada, e a G14 a negava ao dev.
+- O APK certo foi recusado como velho três vezes. O atestado que resolvia era negado ao Arquiteto pela G8.
+- Task sem cenário virava diagnóstico de aceite, com a pasta vazia.
+- Doze decisões tinham o **Vale para** em texto livre e não chegaram a Task nenhuma.
+- Uma correção do portão juntou seis achados sem relação.
+
+**O que entra:**
+- `close.ps1` (R7-passos): "Passos concluídos: n de m" com n menor que m não fecha. Vale a seção mais recente do relatório.
+- `run.ps1`: a instalação aprovada no ③ para a Task é conferida antes do dev. Se falta, a sessão a roda e registra com `run.ps1 allow -Ran "<comando>"`.
+- `accept.ps1`: guarda de que árvore é cada APK conferido. Arquivo com data nova e conteúdo igual ao dessa árvore não torna o app velho.
+- G8: o Arquiteto grava o `apk-attest.json`. A ocorrência de plugin vai ao `note.md` pelo `impasse.ps1 occurrence`, e pelo próprio accept quando há atestado.
+- Task sem cenário no alvo: o prompt diz que o accept não roda, o 🔺 GAP vai pela causa, e o verify não avisa de APK velho.
+- `plan.ps1` (regra 29): **Vale para** que o script não lê reprova no plano da Task que recebe ou cita a decisão.
+- `gate.ps1`: achados independentes abrem correções separadas. Ficam juntos os que citam a mesma Task, cenário ou arquivo.
+- `gate.ps1`: a correção que já estava fechada quando o portão mediu não pede medição nova.
+- Review e fechamento lembram a ocorrência de plugin sem escolha (investigar ou ignorar).
+- Consumo anômalo é medido por Task fechada. Preços do Opus 5.6 e do Sonnet 5.6. A G16 não registra mais a parada sem tipo de agente.
+
+**Não muda:** o portão com achados relacionados, a recusa do app de fato velho, e as permissões da G14.
+
+**Tarefas abertas:** a Task em andamento com passos faltando no relatório passa a não fechar; o dev conclui ou abre 🔺 GAP. A que tem instalação aprovada e não feita espera a sessão instalar. O plano com decisão de **Vale para** ilegível reprova quando for conferido de novo; o Arquiteto acerta a linha.
+
+**No garden:** atualizar o plugin antes do S10. Conferir a T-143, que fechou sem entrega, e as decisões do S9 com **Vale para** em texto livre.
+
+---
+
 ## v3.81.4 — 2026-12-31
 **Branch:** `fix/v3.81.4` a partir de `develop` (`8b61cae`, com a v3.81.3) · **Origem:** relato do stakeholder sobre o S9 do garden (a autorização da Review pedida quatro vezes, e dois aceites que nunca saíam) · **Processo:** não (`PATCH`) · **Regra nova:** não
 

@@ -118,6 +118,14 @@ try {
         # v3.64.0 (item 2 A): sem a saída colada, o R7 do dev se decide depois do R7-verify — a prova registrada no result.json
         # vale como a colada (no sprint 6 do piloto, 13 reprovações pediam ao dev a cópia do que o R7-verify já conferia).
         if ($okCmd) { Add-Result 'R7' 'ok' "evidência do dev (v3.51): delivery/$Task.md; o veredito do QA é o portão do sprint" } else { $r7DevPending = $true }
+        # v3.81.5 (garden S9, T-143): o relatório dizia "0 de 3" passos e a Task fechou ✅ — o verify full estava verde porque a
+        # árvore não tinha mudado. Verde prova que nada quebrou, não que algo foi entregue. Vale só a seção mais recente: a
+        # retomada não repete a linha, e a da rodada anterior é história.
+        $stm = @([regex]::Matches($evBlock, '(?m)^\*\*Passos conclu[^:\r\n]*:\*\*\s*(\d+)\s*(?:de|/)\s*(\d+)')) | Select-Object -Last 1
+        if ($stm -and [int]$stm.Groups[1].Value -lt [int]$stm.Groups[2].Value) {
+            Add-Result 'R7-passos' 'falhou' "o relatório do dev declara $($stm.Groups[1].Value) de $($stm.Groups[2].Value) passos concluídos (delivery/$Task.md, seção mais recente): a Task não fecha sem a entrega, mesmo com o verify verde. O dev conclui os passos que faltam e grava a seção nova com a contagem; o que impede um passo é 🔺 GAP; passo que caiu por decisão sai do plano e da contagem"
+        }
+        elseif ($stm) { Add-Result 'R7-passos' 'ok' "$($stm.Groups[1].Value) de $($stm.Groups[2].Value) passos" }
     } else {
         $vm = [regex]::Match($evBlock, '(?m)^\*\*Veredito:\*\*(.*)$')
         $v = if ($vm.Success) { $vm.Groups[1].Value } else { '' }
@@ -191,14 +199,16 @@ try {
         if ($r7vOk) { Add-Result 'R7' 'ok' "pela prova registrada: verify full em $($vfull.at) (result.json) — o run.ps1 done a copia para delivery/$Task.md; o veredito do QA é o portão do sprint" }
         elseif ($r7vWaived -and $accReg) { Add-Result 'R7' 'ok' "pela prova registrada: accept (result.json) — o plano dispensa o verify full; o veredito do QA é o portão do sprint" }
         else {
-            $accRuns = -not ($pacc -and $pacc.Mode -eq 'não roda') -and [bool](Get-TargetsConfig $Root)
+            $pscR = if ($planPath) { Get-PlanScenarios (Read-Text $planPath) } else { $null }
+            $noScn = [bool]($pscR -and ($pscR.None -or -not @($pscR.Target).Count))   # v3.81.5: sem cenário no alvo não há accept a pedir
+            $accRuns = -not $noScn -and -not ($pacc -and $pacc.Mode -eq 'não roda') -and [bool](Get-TargetsConfig $Root)
             # v3.67.3 (garden S7, T-099): a seção lida vai na mensagem — o R7 lê só a última seção "## " (lá era "## Laudo", sem
             # bloco) —, e com verify dispensado E aceite "não roda" não há accept a pedir: vale o bloco cercado com "> comando".
             $secName = ([regex]::Match([string]$evBlock, '^##[^\r\n]*')).Value.Trim()
             $secTxt = if ($secName) { " (``$secName``)" } else { '' }
             $noAcc = $pacc -and $pacc.Mode -eq 'não roda'
-            if ($r7vWaived -and $noAcc) {
-                Add-Result 'R7' 'falhou' "delivery/$Task.md sem bloco cercado por `````` com o comando numa linha '> …' na seção mais recente$secTxt — o plano dispensa o verify full e diz **Aceite:** não roda: vale a saída colada do comando que o plano manda rodar. O R7 lê só a última seção '## ' do relatório; laudo ou subseção vão em '###'"
+            if ($r7vWaived -and ($noAcc -or $noScn)) {
+                Add-Result 'R7' 'falhou' "delivery/$Task.md sem bloco cercado por `````` com o comando numa linha '> …' na seção mais recente$secTxt — o plano dispensa o verify full e $(if ($noAcc) { 'diz **Aceite:** não roda' } else { 'não tem cenário no alvo' }): vale a saída colada do comando que o plano manda rodar. O R7 lê só a última seção '## ' do relatório; laudo ou subseção vão em '###'"
             } else {
                 $what = if ($r7vWaived) { 'do accept' } elseif ($accRuns) { 'do verify ou do accept' } else { 'do verify' }
                 $src = if ($noAcc) { " (plano: **Aceite:** não roda)" } elseif ($r7vWaived) { " (plano: **Verificação:** dispensada)" } else { '' }
@@ -278,7 +288,7 @@ try {
     if ($r4 | Where-Object { $_ -like 'falhou*' }) { Add-Result 'R4' 'falhou' (($r4 | ForEach-Object { $_ -replace '^falhou: ', '' }) -join '; ') }
     else { Add-Result 'R4' 'ok' (($r4 -join '; ') + ' (os arquivos mudados × plano: linha R4-arquivos; o QA confere no portão)') }
 
-    Add-Result 'R5' 'n-a' 'formato não mecânico: "Parei no passo" vive no relatório do dev, na conversa'
+    Add-Result 'R5' 'n-a' '"Parei no passo" é texto livre do relatório; a contagem **Passos concluídos:** é conferida no R7-passos (v3.81.5)'
 
     # ---------- R8 · plano existe (o caminho é achado antes do R7-verify, que lê a linha **Verificação:**) ----------
     $plan = $null
@@ -726,7 +736,7 @@ try {
     foreach ($r in 'R2', 'R6', 'R9', 'R21', 'R32') { Add-Result $r 'n-a' $(if ($r -eq 'R21') { 'aceite é da Review — conferido por C2' } else { 'julgamento' }) }
 
     Write-Results "C1 · close $Task · sprint $n$(if ($Post) { ' · -Post' })"
-    $blocking = @($script:Results | Where-Object { $_.Regra -in 'R7', 'R7-verify', 'R7-mutação', 'R7-margem', 'R7-aceite', 'R7-qualidade', 'R12' -and $_.Resultado -eq 'falhou' })
+    $blocking = @($script:Results | Where-Object { $_.Regra -in 'R7', 'R7-passos', 'R7-verify', 'R7-mutação', 'R7-margem', 'R7-aceite', 'R7-qualidade', 'R12' -and $_.Resultado -eq 'falhou' })
     if ($blocking.Count) { [Console]::Out.WriteLine(''); [Console]::Out.WriteLine('**Não fecha:** ' + (($blocking | ForEach-Object { $_.Regra }) -join ' e ') + ' falhou.'); exit 1 }
     if ($Apply) {
         $utf8 = New-Object System.Text.UTF8Encoding($false)
