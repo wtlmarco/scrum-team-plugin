@@ -196,8 +196,56 @@ if ($escal -and $ar -and [string]$ar.trilha -eq 'sprint' -and $t.type -ne 'stake
     Fail "durante o sprint run a rota ao stakeholder vem do run.ps1 next (R25 c) — '$($t.type)' não sobe por aqui. A Task cuja decisão não é do time sobe pelo bloqueio: mark.ps1 -Task <ID> -To blocked -Reason `"<o que precisa ser decidido>`" -Cause outside -Decision `"<quem concluiu e por quê>`" — a fila segue, o portão a leva ao degrau 1 (PO + Arquiteto) e, sem solução, impasse.ps1 ladder → formulário. Se o stakeholder interrompeu e pediu, run.ps1 pause antes e -Type stakeholder-request com a frase dele."
 }
 
+# v3.81.4: grava a rota da G24 para um impasse que sobe (o raise novo e a retomada do que perdeu a rota).
+function Set-ImpasseRoute([string]$Rota, [string]$RouteId, [string]$RoutePart, [string]$Plain, [string]$Evidence, [string]$RouteQuote, [string]$Prefix, [int]$PendingN) {
+    Set-AskRoute $Root $Rota $RoutePart $Plain -NoRegister -Evidence $Evidence   # v3.70.0: a evidência já conferida no raise — a porta única não retém de novo
+    Add-AskRoutePlain $Plain -NoPending   # v3.68.1: a pendência é a do raise
+    try {
+        $arp = Join-Path $tp '.ask-route'; $arj = Read-Text $arp | ConvertFrom-Json
+        $arj | Add-Member -NotePropertyName impasse -NotePropertyValue $RouteId -Force
+        $arj | Add-Member -NotePropertyName origem -NotePropertyValue 'impasse' -Force
+        if ($RouteQuote) { $arj | Add-Member -NotePropertyName quote -NotePropertyValue $RouteQuote -Force }
+        if ($Prefix) { $arj | Add-Member -NotePropertyName prefix -NotePropertyValue $Prefix -Force; $arj | Add-Member -NotePropertyName pendencia -NotePropertyValue $PendingN -Force }
+        [System.IO.File]::WriteAllText($arp, ($arj | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))   # porta-única: completa a rota que o Set-AskRoute acabou de gravar
+    } catch { }
+}
+
 # Já decidido (ou em andamento) para a mesma parte e o mesmo assunto.
 $prev = Find-ImpasseDecision $Root $P $Sj
+
+# v3.81.4 (garden S9, 30/12 22:34): a sessão da Review abriu os três aceites de uma vez. A rota é uma só: a da H-D apagou as
+# outras, e a G24 recusou o formulário da H-AD. Com prefixo (Identificador remoto), a pergunta que ainda não saiu segura a
+# seguinte: uma por vez. O pedido do próprio stakeholder passa à frente; a rota perdida volta pelo mesmo raise, abaixo.
+$arQ = Get-Marker $Root '.ask-route'
+if ($escal -and $t.type -ne 'stakeholder-request' -and $arQ -and [string]$arQ.origem -eq 'impasse' -and [string]$arQ.prefix -and -not $arQ.usado -and -not ($prev -and $prev.Id -eq [string]$arQ.impasse)) {
+    $ageQ = 999; try { $ageQ = ((Get-Date) - [datetime]::ParseExact([string]$arQ.at, 'yyyy-MM-dd HH:mm:ss', $null)).TotalHours } catch { }
+    $trQ = Get-ImpasseTrailById $Root ([string]$arQ.impasse)
+    $openQ = $trQ -and @(Get-TeamDecisions $trQ.Path | Where-Object { $_.Id -eq [string]$arQ.impasse -and $_.Result -eq 'escalated' }).Count
+    if ($ageQ -lt 24 -and $openQ) {
+        Fail "a pergunta $([string]$arQ.prefix) ($([string]$arQ.impasse)) tem a rota gravada e ainda não saiu — uma pergunta por vez: a rota é uma só, e esta a apagaria. Faça o formulário dela, feche com impasse.ps1 close -Id $([string]$arQ.impasse) e repita este raise. Se ela não vale mais, feche com -Summary ""superado: <o motivo>"". Nada foi gravado." 3
+    }
+}
+
+# v3.81.4 (garden S9, 31/12 08:37): o impasse que espera o stakeholder e perdeu a rota (outra a sobrescreveu, ou ela venceu) era
+# recusado como "já está em andamento", e a pergunta dele nunca mais saía. O mesmo raise regrava a rota, com a mesma pendência.
+if ($prev -and $prev.Open -and $escal -and -not $NewFact.Trim()) {
+    $rs = Get-ImpasseRaise $Root $prev.Id
+    if ($rs -and [string]$rs.reaches -ne 'never' -and [string]$rs.origin -ne 'run.ps1' -and [string]$rs.type -eq [string]$t.type) {
+        $pn = 0; if ($rs.pending) { $pn = [int]$rs.pending }
+        $ansR = if ($pn) { Get-PendingResolution $Root $pn } else { '' }
+        if ($ansR) { Fail "$P/$Sj já foi respondido (pendência $pn da §7): $ansR. Não pergunte de novo: feche com impasse.ps1 close -Id $($prev.Id) -Summary ""<a decisão>"" -Ref "".team-project/README.md#§7 $pn""." 3 }
+        $askedAt = if ($arQ -and [string]$arQ.impasse -eq $prev.Id -and $arQ.usado) { [string]$arQ.usado } else { '' }
+        $plainR = "$([string]$rs.text)$(if ($rs.detail) { " — $([string]$rs.detail)" })"
+        Set-ImpasseRoute ([string]$rs.type) $prev.Id $P $plainR "impasse.ps1 raise ($($prev.Id)) com a evidência do tipo ($([string]$t.evidence))" ([string]$rs.quote) ([string]$rs.prefix) $pn
+        Add-ImpasseEvent (Get-ImpasseTrailById $Root $prev.Id).Path ([ordered]@{ id = $prev.Id; event = 'route'; at = $nowS })
+        Update-Board $tr
+        Out "impasse raise: $($prev.Id) · $([string]$rs.type) — já estava aberto, à espera do stakeholder; a rota dele foi gravada de novo (.team-project/.ask-route), sem impasse nem pendência nova. Um formulário, só com esta pergunta."
+        if ($askedAt) { Out "  atenção: esta pergunta já saiu num formulário ($askedAt). Se ele respondeu, não pergunte: feche com o close abaixo." }
+        if ($rs.prefix) { Out "  R34: pendência $pn da §7 do README — a pergunta começa com $([string]$rs.prefix) (a G3 confere)." }
+        Out "  ao responder: impasse.ps1 close -Id $($prev.Id) -Summary ""<a escolha dele>"" -Ref "".team-project/README.md#§7 $(if ($pn) { $pn } else { '<N>' })""$(if ($pn) { ' (marca a pendência como resolvida)' })"
+        exit 0
+    }
+}
 if ($prev -and -not $NewFact.Trim()) {
     $rid = Get-NextImpasseId $tr
     Add-ImpasseEvent $tr.Path ([ordered]@{ id = $rid; event = 'refused'; at = $nowS; origin = $Origin; type = $t.type; part = $P; subject = $Sj; owner = [string]$t.owner; reaches = [string]$t.reachesStakeholder; text = $Text.Trim(); ref = $prev.Ref; previous = $prev.Id })
@@ -259,16 +307,7 @@ if (-not $escal) {
 }
 
 # Sobe ao stakeholder: a rota da G24, com o texto simples de onde o formulário parte.
-Set-AskRoute $Root $t.type $P $Text.Trim() -NoRegister -Evidence "impasse.ps1 raise ($iid) com a evidência do tipo ($([string]$t.evidence))"   # v3.70.0: a evidência já conferida acima — a porta única não retém de novo
-Add-AskRoutePlain "$($Text.Trim())$(if ($Detail) { " — $($Detail.Trim())" })" -NoPending   # v3.68.1: a pendência é a do raise, acima
-try {
-    $arp = Join-Path $tp '.ask-route'; $arj = Read-Text $arp | ConvertFrom-Json
-    $arj | Add-Member -NotePropertyName impasse -NotePropertyValue $iid -Force
-    $arj | Add-Member -NotePropertyName origem -NotePropertyValue 'impasse' -Force
-    if ($Quote) { $arj | Add-Member -NotePropertyName quote -NotePropertyValue $Quote.Trim() -Force }
-    if ($pend) { $arj | Add-Member -NotePropertyName prefix -NotePropertyValue $pend.Prefix -Force; $arj | Add-Member -NotePropertyName pendencia -NotePropertyValue $pend.N -Force }
-    [System.IO.File]::WriteAllText($arp, ($arj | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))
-} catch { }
+Set-ImpasseRoute ([string]$t.type) $iid $P "$($Text.Trim())$(if ($Detail) { " — $($Detail.Trim())" })" "impasse.ps1 raise ($iid) com a evidência do tipo ($([string]$t.evidence))" $Quote.Trim() $(if ($pend) { $pend.Prefix } else { '' }) $(if ($pend) { $pend.N } else { 0 })
 Update-Board $tr
 Out "impasse raise: $iid · $($t.type) — sobe a você: $($t.plain). Rota gravada (.team-project/.ask-route): um formulário (R22 e H1: o problema simples, um exemplo, as opções com a recomendação primeiro e 'Pedir mais contexto' por último)."
 if ($pend) { Out "  R34: pendência $($pend.N) gravada na §7 do README — a pergunta começa com $($pend.Prefix) (a G3 confere)." }

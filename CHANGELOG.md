@@ -13,6 +13,28 @@
 
 ---
 
+## v3.81.4 — 2026-12-31
+**Branch:** `fix/v3.81.4` a partir de `develop` (`8b61cae`, com a v3.81.3) · **Origem:** relato do stakeholder sobre o S9 do garden (a autorização da Review pedida quatro vezes, e dois aceites que nunca saíam) · **Processo:** não (`PATCH`) · **Regra nova:** não
+
+**O problema:** dois defeitos se alimentavam.
+- No fim da fila, o `run.ps1 next` pedia a autorização da Review sem olhar se ela já tinha sido dada ou se a Review já tinha começado.
+- A rota da pergunta ao stakeholder é uma só. A sessão da Review abriu os três aceites de uma vez, e a rota da H-D apagou as outras. A G24 recusou o formulário da H-AD, e o `raise` repetido foi recusado como "já está em andamento". Sem saída, a sessão voltava ao `next`.
+
+**O que entra:**
+- `run.ps1 next`: com a fila, o portão e a consolidação feitos, a Review já autorizada (§7), em curso, decidida ou adiada não gera pedido novo. Ele diz as Histórias sem decisão, as decididas que faltam no `review.md` e o comando seguinte. Sai antes de gravar o `.active-run`, que faria o `raise` dos aceites ser recusado.
+- `impasse.ps1 raise`: o impasse aberto que perdeu a rota a recebe de volta, com o mesmo id e a mesma pendência. Respondido na §7 e não fechado, manda fechar.
+- `impasse.ps1 raise`: com Identificador remoto, a pergunta que ainda não saiu não é apagada pela seguinte (exit 3, nada gravado).
+- G24: fora do `sprint run`, a recusa aponta o `impasse.ps1 raise`, e não o `next`.
+- Roteiro da Review: uma História por vez — `raise`, formulário, `close`, registro, próxima.
+
+**Não muda:** quem decide o aceite, as opções do formulário, e o projeto sem Identificador remoto, que pode levar várias perguntas num formulário.
+
+**Tarefas abertas:** nenhuma mudança de estado. O sprint com a Review parada no meio se retoma com `/clear` e `/sm sprint review`.
+
+**No garden:** atualizar o plugin e retomar a Review do S9. Faltam a decisão da H-AD (pendência 281) e da H-AB (282), e gravar a da H-D (283) no `review.md`.
+
+---
+
 ## v3.81.3 — 2026-12-30
 **Branch:** `fix/v3.81.3` a partir de `develop` (`f752b5a`, com a v3.81.2) · **Origem:** pergunta do stakeholder sobre o quadro do S9 do garden (Q-S9 com 527:10 de construção e 987:09 de pausa em cerca de 13 h de relógio) · **Processo:** não (`PATCH`) · **Regra nova:** não
 

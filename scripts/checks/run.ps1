@@ -97,6 +97,33 @@ function Get-RunStory([string]$Story) {
     if ($nm -and $nm -ne $t0.Id) { return "$nm ($Story)" }
     return $Story
 }
+function Write-ReviewUnderway($Rv, $Sprint) {
+    # v3.81.4: a rota da autorização já respondida sai (o quadro dizia "responder a pergunta aberta"); a de um aceite, não.
+    $arV = Get-Marker $Root '.ask-route'
+    if ($null -ne $arV -and [string]$arV.rota -eq 'review') { Set-AskRoute $Root '' -Because 'a Review já foi autorizada' }
+    $arF = Get-Marker $Root '.active-run'
+    if ($null -ne $arF -and [string]$arF.trilha -eq 'sprint') { Remove-Item -LiteralPath (Join-Path $Root '.team-project/.active-run') -Force -ErrorAction SilentlyContinue; Out 'run: fim da fila — run ativo encerrado pelo next (.active-run apagado)' }
+    $noAsk = 'Não peça a autorização de novo e não abra formulário nesta sessão.'
+    switch ($Rv.State) {
+        'authorized' {
+            Out "PRÓXIMA AÇÃO: fim da fila — a Review do sprint $Sprint já está autorizada (pendência $($Rv.Pending) da §7). $noAsk Siga com /clear e /sm sprint review."
+            Say 'Você já autorizou a apresentação do que foi feito (Review). Para começar: digite /clear e depois /sm sprint review.'
+        }
+        { $_ -in 'postponed', 'decided' } {
+            $what = if ($_ -eq 'postponed') { 'foi adiada para o sprint seguinte' } else { 'já tem a decisão de todas as Histórias' }
+            Out "PRÓXIMA AÇÃO: fim da fila — a Review do sprint $Sprint $what. $noAsk Siga com /clear e /sm sprint close."
+            Say "A apresentação do que foi feito (Review) $(if ($_ -eq 'postponed') { 'foi adiada para o próximo sprint' } else { 'terminou, com todas as suas decisões' }). Para fechar o sprint: digite /clear e depois /sm sprint close."
+        }
+        default {
+            $und = @($Rv.Undecided)
+            Out "PRÓXIMA AÇÃO: fim da fila — a Review do sprint $Sprint já começou (sprints/$Sprint/review.md). $noAsk Siga com /clear e /sm sprint review."
+            if ($und.Count) { Out "  falta a decisão do stakeholder: $(($und | ForEach-Object { $_.Id }) -join ', ') — uma História por vez: impasse.ps1 raise, formulário, impasse.ps1 close, e só então a próxima (o raise de um aceite já aberto regrava a rota dele)" }
+            if (@($Rv.Unwritten).Count) { Out "  decidida e ainda sem a decisão no review.md: $(@($Rv.Unwritten) -join ', ') — o SM grava a coluna Decisão pelo registro (team-decisions.jsonl), sem perguntar" }
+            $names = ($und | ForEach-Object { if ($_.Title) { "$($_.Title) ($($_.Id))" } else { $_.Id } }) -join '; '
+            Say "A apresentação do que foi feito (Review) já começou.$(if ($und.Count) { " Falta a sua decisão sobre: $names." }) Para continuar: digite /clear e depois /sm sprint review."
+        }
+    }
+}
 function Say([string]$Text) {
     # v3.70.0 (porta única): a rota retida no degrau 1 não pede nada ao stakeholder — a fala diz que o time está resolvendo; o
     # texto original fica na .ask-route (plain) para o formulário, se o degrau 1 concluir que só ele pode fazer o que resta.
@@ -2392,6 +2419,15 @@ try {
             exit 2
         }
     }
+    # v3.81.4 (garden S9, 30 e 31/12): a fila acabou e a Review já foi autorizada, começou ou foi adiada — o next pedia a mesma
+    # autorização a cada passada (quatro vezes no S9). Sai aqui, antes de gravar o run ativo: com ele, o impasse.ps1 raise
+    # recusaria o aceite das Histórias. Trabalho novo no quadro (Task fora de ✅ e de 🔴) ou portão por fazer seguem o caminho de sempre.
+    if (-not $Block -and -not (Test-Path -LiteralPath (Join-Path $S 'retrospective.md'))) {
+        $rvS = Get-ReviewState $Root $S $n
+        if ($rvS.State -ne 'none' -and -not @(Get-SprintPhases $S | Where-Object { $_.Key -ne 'review' -and $_.State -ne 'done' }).Count -and (Get-DocsCheck $S).commit) {
+            if (-not @(Get-SprintTasks $S | Where-Object { $_.Mark -ne $E.Done -and $_.Mark -ne $redMk }).Count) { Write-ReviewUnderway $rvS $n; exit 0 }
+        }
+    }
     # v3.67.12 (garden S8): o run ativo é do next, não da memória da sessão. A v3.66.2 abriu o run pelo cartão da sessão, que
     # não dizia para gravar o .active-run — o fim do S7 e o S8 inteiro rodaram sem ele: sem a branch feat/sprint-8 (25 commits
     # na develop), sem G14, G19, G20 e G22. Sprint aberto (sem retrospective.md): a aprovação do pacote é conferida aqui
@@ -3301,6 +3337,9 @@ try {
         $dc.gaps_logged = (Get-Date -Format 'yyyy-MM-dd HH:mm'); Set-DocsCheck $S $dc
         Add-RunLog $S $n "S$n" 'documentos vivos: pendência que vai à Review (R12)' ($docGaps -join ' · ') "sprints/$n/docs-consolidation.md"
     }
+    # v3.81.4: a consolidação pode ter fechado nesta mesma passada, com a Review já autorizada ou em curso
+    $rvS = Get-ReviewState $Root $S $n
+    if ($rvS.State -ne 'none') { Write-ReviewUnderway $rvS $n; exit 0 }
     Set-AskRoute $Root 'review' "S$n" 'fim da fila: formulário de autorização da Review'
     # v3.67.12: parada (a) — o run termina aqui, e o marcador sai pelo next (antes, pela sessão, que não o fazia). A rota da
     # Review vale sem ele (G24: rota não usada passa).
