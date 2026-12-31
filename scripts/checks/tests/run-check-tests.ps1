@@ -4902,6 +4902,32 @@ Check 'v3.59.2: SM não aplicou → commit próprio só com os documentos que mu
 $r = Invoke-Check 'run.ps1' @('next', '-Root', $pd)
 $rlTxt = [System.IO.File]::ReadAllText($rld, $utf8)
 Check 'v3.59.2: next de novo — sem commit nem linha de run-log repetidos' @{ Code = $r.Code; Out = "$($r.Out)`nN=" + ([regex]::Matches($rlTxt, '\| S1 \| commit da consolidação')).Count + '/' + ([regex]::Matches($rlTxt, 'pendência que vai à Review')).Count } 0 @('PRÓXIMA AÇÃO: fim da fila', '^(?![\s\S]*commit da consolidação:)', '^(?![\s\S]*declarado pelo Arquiteto)', 'pedido ao SM não aplicado', 'N=1/1')
+# v3.81.4 (garden S9): a Review autorizada, em curso, decidida ou adiada — o next não pede a autorização de novo.
+$rdR = Join-Path $pd '.team-project/README.md'; $rm814 = [System.IO.File]::ReadAllText($rdR, $utf8)
+$set814 = { param([string]$Line) [System.IO.File]::WriteAllText($rdR, (($rm814 -replace '## 2\. Situação atual', "**Identificador remoto:** HORTA`n`n## 2. Situação atual") -replace '1\. nenhuma', $Line), $utf8) }
+& $set814 '1. [RESOLVIDO em 2026-12-30 — Stakeholder preferiu iniciar depois] [HORTA · S1 · S1 review] Sprint concluído e revisado. — material: rota review do sprint run: fim da fila'
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pd)
+Check 'v3.81.4: "iniciar depois" não é autorização — o next segue pedindo' $r 0 @('formulário de autorização da Review')
+& $set814 '1. [RESOLVIDO em 2026-12-30 — Stakeholder escolheu iniciar a Review agora (sprint 1).] [HORTA · S1 · S1 review] Sprint concluído e revisado. — material: rota review do sprint run: fim da fila'
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pd)
+Check 'v3.81.4: Review já autorizada na §7 → manda ao /sm sprint review, sem pedir de novo, sem rota nem run ativo' @{ Code = $r.Code; Out = "$($r.Out)`nAR=$(Test-Path (Join-Path $pd '.team-project/.ask-route')) RUN=$(Test-Path (Join-Path $pd '.team-project/.active-run'))" } 0 @('a Review do sprint 1 já está autorizada \(pendência 1 da §7\)', '/sm sprint review', '^(?![\s\S]*formulário de autorização)', 'AR=False RUN=False')
+$rv814 = "## Sprint Review — Sprint 1 — 2026-12-30`n`n### Histórias do sprint`n`n| História | Tasks | Todas fechadas? | Decisão (stakeholder) | Motivo em uma frase |`n|---|---|---|---|---|`n| H-AD Reabrir um lote | T-041 | sim | | |`n| H-AB Germinar um lote | T-041a | sim | | |`n| H-D Vender rápido | T-041 | sim | | |`n`n### Ressalvas dos aceites`n`n| História | Ressalva |`n|---|---|`n"
+Put $pd '.team-project/sprints/1/review.md' $rv814
+$tdP814 = Join-Path $pd '.team-project/sprints/1/team-decisions.jsonl'
+[System.IO.File]::AppendAllText($tdP814, ('{"id":"S1-I90","event":"raise","at":"2026-12-30 22:35:30","type":"gate","part":"H-D","subject":"review-s1-d","owner":"stakeholder","reaches":"direct","text":"Aceite da H-D","gate":"review"}' + "`n" + '{"id":"S1-I90","event":"close","at":"2026-12-31 08:36:43","summary":"H-D: aceita com ressalva","ref":"x"}' + "`n"), $utf8)
+Put $pd '.team-project/.ask-route' ('{"rota":"gate","task":"H-AD","motivo":"x","at":"' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '","impasse":"S1-I91"}')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pd)
+Check 'v3.81.4: Review em curso → diz as Histórias sem decisão e a decidida que falta gravar; a rota de um aceite não se apaga' @{ Code = $r.Code; Out = "$($r.Out)`nAR=$([System.IO.File]::ReadAllText((Join-Path $pd '.team-project/.ask-route'), $utf8)) RUN=$(Test-Path (Join-Path $pd '.team-project/.active-run'))" } 0 @('a Review do sprint 1 já começou', 'falta a decisão do stakeholder: H-AD, H-AB — uma História por vez', 'ainda sem a decisão no review\.md: H-D', 'PARA O STAKEHOLDER: [^\r\n]*Reabrir um lote \(H-AD\); Germinar um lote \(H-AB\)', '^(?![\s\S]*formulário de autorização)', 'AR=.*"rota":"gate".* RUN=False')
+Put $pd '.team-project/sprints/1/review.md' ($rv814 -replace '\| sim \| \| \|', '| sim | ✅ aceita | ok |')
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pd)
+Check 'v3.81.4: todas decididas → /sm sprint close' $r 0 @('já tem a decisão de todas as Histórias', '/sm sprint close')
+Put $pd '.team-project/sprints/1/review.md' "## Sprint Review — Sprint 1`n**Estado:** adiada para o sprint 2 — alvo indisponível`n"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pd)
+Check 'v3.81.4: Review adiada → /sm sprint close' $r 0 @('foi adiada para o sprint seguinte', '/sm sprint close')
+Put $pd '.team-project/sprints/1/review.md' $rv814
+Edit-File $sbd "| $($e.ok) T-041a |" "| $($e.todo) T-041a |"
+$r = Invoke-Check 'run.ps1' @('next', '-Root', $pd)
+Check 'v3.81.4: Task a fazer no quadro com a Review aberta → a fila segue' @{ Code = 0; Out = $r.Out } 0 @('PRÓXIMA AÇÃO', '^(?![\s\S]*a Review do sprint 1 já começou)')
 
 # ---------- v3.67.0 — a Task do SDD (Trilha sdd): pré-condição, fora da fila do dev, executada pela consolidação, ----------
 # fechada depois do commit e revertida quando a Review rejeita a História; e a regra 37 do plan.ps1 (estrutural sem ②).
@@ -6771,6 +6797,26 @@ $rmJ3 = [System.IO.File]::ReadAllText((Join-Path $pJ66 '.team-project/README.md'
 Check 'v3.66.0 J: o close marca a pendência como resolvida, e o mesmo assunto não volta a subir' @{ Code = $r.Code; Out = "$($r.Out)`n$rmJ3" } 0 @('pendência 2 da §7 marcada como resolvida', '2\. \[RESOLVIDO em \d{4}-\d\d-\d\d — quando couber\] \[HORTA · S1 · H-Q\]')
 $r = Invoke-Check 'impasse.ps1' @('raise', '-Type', 'scope', '-Part', 'H-Q', '-Subject', 'cards', '-Origin', 'po', '-Consulted', 'none', '-Text', 'de novo?', '-Detail', 'x', '-Root', $pJ66)
 Check 'v3.66.0 J: o já decidido (registro e §7) recusa a pergunta repetida' $r 3 @('já foi decidido')
+# v3.81.4 (garden S9): três aceites na mesma Review — uma pergunta por vez, e a rota perdida volta pelo mesmo raise
+Remove-Item -LiteralPath (Join-Path $pJ66 '.team-project/.ask-route') -Force -ErrorAction SilentlyContinue
+$ra814 = { param([string]$H) Invoke-Check 'impasse.ps1' @('raise', '-Type', 'gate', '-Gate', 'review', '-Part', $H, '-Subject', "review-$H", '-Origin', 'sprint-review', '-Consulted', 'none', '-Text', "Aceite da $H", '-Root', $pJ66) }
+$arJ = Join-Path $pJ66 '.team-project/.ask-route'; $tdJ = Join-Path $pJ66 '.team-project/sprints/1/team-decisions.jsonl'
+$r1 = & $ra814 'H-AD'; $nJ1 = [System.IO.File]::ReadAllLines($tdJ, $utf8).Count
+$r2 = & $ra814 'H-AB'; $nJ2 = [System.IO.File]::ReadAllLines($tdJ, $utf8).Count
+Check 'v3.81.4: o segundo aceite não apaga a rota do primeiro, que ainda não foi perguntado (exit 3, nada gravado)' @{ Code = $r2.Code; Out = "R1=$($r1.Code)`n$($r2.Out)`nN=$($nJ2 - $nJ1)`nAR=$([System.IO.File]::ReadAllText($arJ, $utf8))" } 3 @('R1=0', 'a pergunta \[HORTA · S1 · H-AD\] \(S1-I\d+\) tem a rota gravada e ainda não saiu', 'N=0', 'AR=.*"task":"H-AD"')
+$idAD = [regex]::Match($r1.Out, 'S1-I\d+').Value
+# a situação do S9: outra rota ficou no lugar da do H-AD
+Put $pJ66 '.team-project/.ask-route' ('{"rota":"review","task":"S1","motivo":"x","at":"' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '","prefix":"[HORTA · S1 · S1 review]","pendencia":1,"usado":"' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '"}')
+$r = & $ra814 'H-AD'
+$rmJ8 = [System.IO.File]::ReadAllText((Join-Path $pJ66 '.team-project/README.md'), $utf8)
+Check 'v3.81.4: o aceite aberto que perdeu a rota → o mesmo raise regrava a rota, com o mesmo impasse e a mesma pendência' @{ Code = $r.Code; Out = "$($r.Out)`nID=$($r.Out.Contains($idAD))`nPEND=$([regex]::Matches($rmJ8, '\[HORTA · S1 · H-AD\]').Count)`nAR=$([System.IO.File]::ReadAllText($arJ, $utf8))" } 0 @('a rota dele foi gravada de novo', 'a pergunta começa com \[HORTA · S1 · H-AD\]', 'ID=True', 'PEND=1', "AR=(?=.*""rota"":""gate"")(?=.*""task"":""H-AD"")(?=.*""impasse"":""$idAD"")(?=.*""prefix"":""\[HORTA · S1 · H-AD\]"")(?!.*""usado"")")
+$null = Invoke-Check 'impasse.ps1' @('close', '-Id', $idAD, '-Summary', 'aceita', '-Ref', '.team-project/README.md', '-Root', $pJ66)
+$r = & $ra814 'H-AB'
+Check 'v3.81.4: fechado o primeiro, o segundo aceite sobe' $r 0 @('sobe a você', 'a pergunta começa com \[HORTA · S1 · H-AB\]')
+$idAB = [regex]::Match($r.Out, 'S1-I\d+').Value; $nAB = [regex]::Match($r.Out, 'pendência (\d+) gravada').Groups[1].Value
+$null = Invoke-Check 'pending.ps1' @('resolve', '-N', $nAB, '-Summary', 'aceita', '-Root', $pJ66)
+$r = & $ra814 'H-AB'
+Check 'v3.81.4: respondido na §7 e não fechado → não pergunta de novo, manda fechar' $r 3 @('já foi respondido \(pendência \d+ da §7\): aceita', "close -Id $idAB")
 
 
 # ---- v3.66.0 (item K, regra 36): o plano pleno diz o que reaproveita e qual padrão usa (standards §4.6 e §4.7) ----

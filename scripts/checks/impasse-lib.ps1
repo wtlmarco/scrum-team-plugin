@@ -306,6 +306,62 @@ function Find-ImpasseDecision([string]$ProjectDir, [string]$Part, [string]$Subje
     return $null
 }
 
+# v3.81.4 (garden S9): o estado da Sprint Review, para o next não pedir de novo o que já foi autorizado. O review.md nasce
+# quando a Review abre; antes dele, a autorização está na pendência da §7 que a rota 'review' gravou.
+# @{ State; Pending; Undecided = @{ Id; Title }; Unwritten = ids }. State: none (ninguém autorizou) · authorized · open (falta
+# decisão, ou decisão do registro que não foi ao review.md) · decided (todas gravadas) · postponed (**Estado:** adiada).
+function Get-ReviewState([string]$ProjectDir, [string]$SprintDir, [string]$Sprint) {
+    $o = [pscustomobject]@{ State = 'none'; Pending = 0; Undecided = @(); Unwritten = @() }
+    $rv = Join-Path $SprintDir 'review.md'
+    if (-not (Test-Path -LiteralPath $rv)) {
+        $rd = Join-Path $ProjectDir '.team-project/README.md'
+        if (-not (Test-Path -LiteralPath $rd)) { return $o }
+        $sec = [regex]::Match((Read-ImpText $rd), '(?ms)^##\s+7\.\s.*?(?=^##\s|\z)').Value
+        $ms = @([regex]::Matches($sec, "(?m)^\s*(\d+)\.\s+\*{0,2}\[RESOLVIDO em [^\]—]*—\s*([^\]]+)\]\*{0,2}\s*\*{0,2}\[[A-Z]{3,8} · S$Sprint · [^\]]*\breview\]"))
+        if ($ms.Count) {
+            # só a escolha de começar conta; "depois", "resolver bloqueio antes" ou linha vencida seguem pedindo a autorização
+            $a = $ms[$ms.Count - 1].Groups[2].Value
+            if ($a -match '(?i)\b(inici|apresent|autoriz|come[çc])' -and $a -notmatch '(?i)\b(depois|adia|antes|engano|vencid|bloqueio|n[ãa]o)') { $o.State = 'authorized'; $o.Pending = [int]$ms[$ms.Count - 1].Groups[1].Value }
+        }
+        return $o
+    }
+    $t = Read-ImpText $rv
+    if ($t -match '(?m)^\*\*Estado:\*\*\s*adiada') { $o.State = 'postponed'; return $o }
+    # decisões registradas pelo impasse.ps1 (raise -Gate review fechado)
+    $dec = @{}
+    $evs = @(Read-ImpasseEvents (Join-Path $SprintDir 'team-decisions.jsonl'))
+    foreach ($e in @($evs | Where-Object { [string]$_.event -eq 'raise' -and [string]$_.gate -eq 'review' })) {
+        $cl = @($evs | Where-Object { [string]$_.event -eq 'close' -and [string]$_.id -eq [string]$e.id }) | Select-Object -Last 1
+        if ($cl -and [string]$cl.summary -notmatch '^superado:') { $dec[([string]$e.part).ToUpperInvariant()] = $true }
+    }
+    # a tabela com a coluna Decisão ("Histórias do sprint"); a célula do modelo, com as três opções, é decisão vazia
+    $col = -1; $seen = @{}
+    foreach ($l in ($t -split "`r?`n")) {
+        if ($l -notmatch '^\s*\|') { $col = -1; continue }
+        $c = @($l.Trim().Trim('|') -split '\|' | ForEach-Object { $_.Trim() })
+        if ($col -lt 0) {
+            if ($c[0] -match '^Hist[óo]ria') { for ($i = 1; $i -lt $c.Count; $i++) { if ($c[$i] -match '^Decis[ãa]o') { $col = $i } } }
+            continue
+        }
+        $hm = [regex]::Match($c[0], '^\W*(H-[A-Za-z0-9]+)\W*(.*)$')
+        if (-not $hm.Success -or $seen.ContainsKey($hm.Groups[1].Value.ToUpperInvariant())) { continue }
+        $id = $hm.Groups[1].Value.ToUpperInvariant(); $seen[$id] = $true
+        $cell = if ($col -lt $c.Count) { $c[$col] } else { '' }
+        $written = $cell -match '(?i)aceit|rejeit' -and -not ($cell -match '(?i)aceit' -and $cell -match '(?i)rejeit')
+        if ($written) { continue }
+        if ($dec.ContainsKey($id)) { $o.Unwritten += $id } else { $o.Undecided += [pscustomobject]@{ Id = $id; Title = $hm.Groups[2].Value.Trim() } }
+    }
+    $o.State = if ($seen.Count -and -not $o.Undecided.Count -and -not $o.Unwritten.Count) { 'decided' } else { 'open' }
+    return $o
+}
+
+# v3.81.4: o raise que abriu o impasse (evento cru, com pending, prefix, detail e quote), ou $null.
+function Get-ImpasseRaise([string]$ProjectDir, [string]$Id) {
+    $tr = Get-ImpasseTrailById $ProjectDir $Id
+    if (-not $tr) { return $null }
+    return @(Read-ImpasseEvents $tr.Path | Where-Object { [string]$_.id -eq $Id -and [string]$_.event -eq 'raise' }) | Select-Object -First 1
+}
+
 # Os assuntos já registrados para a parte (para o raise mostrar e exigir -Distinct num assunto novo).
 function Get-ImpasseSubjects([string]$ProjectDir, [string]$Part) {
     $P = $Part.Trim().ToUpperInvariant(); $o = @()

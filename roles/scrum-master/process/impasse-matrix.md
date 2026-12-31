@@ -159,6 +159,8 @@ powershell -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/checks/impasse.ps1" r
 - **Evidência:** confere a do tipo (§1).
 - **Tipo do time:** imprime o dono e a linha `Agent` pronta. Não grava rota.
 - **Tipo que sobe:** grava a rota (`.team-project/.ask-route`) com o texto simples, de onde o formulário parte (R22, H1). Em projeto com Identificador remoto, grava também a pendência **dentro** da §7 do README, com o prefixo R34 e o `{subject:}`, e diz com que prefixo a pergunta começa; o `close` a marca como resolvida.
+- **Uma pergunta por vez (v3.81.4):** com Identificador remoto, se a pergunta da rota gravada ainda não saiu, o `raise` seguinte é recusado (exit 3, nada gravado): faça o formulário dela, feche e repita. O `stakeholder-request` passa à frente.
+- **Impasse aberto que perdeu a rota (v3.81.4):** o mesmo `raise` (mesma parte e assunto) regrava a rota, com o mesmo id e a mesma pendência, em vez de recusar. Se a pendência já foi respondida na §7, ele manda fechar.
 - **As rotas do `run.ps1` e do `gate.ps1`:** entram no mesmo registro pelo `Set-AskRoute` (`lib.ps1`), com o tipo pela rota antiga, a evidência e o `waitsFor` (§1d). A rota apagada fecha os impasses que o run abriu: "respondido" com a pendência resolvida, "superado" sem ela.
 - **Durante o `sprint run`:** só o `run.ps1` e o `gate.ps1` levam ao stakeholder (R25 c). O `raise` de tipo que sobe é recusado, com uma exceção: o `stakeholder-request`, quando o stakeholder interrompeu, e nesse caso a parada (d) é `run.ps1 pause` antes. Os tipos do time seguem registrados.
 
@@ -180,7 +182,7 @@ powershell -NoProfile -File "${CLAUDE_PLUGIN_ROOT}/scripts/checks/impasse.ps1" r
 | bloco de fix do run ativo, ou aberto | `.team-project/fixes/B-<nnn>/team-decisions.jsonl` |
 | fora dos dois (prepare, plan, triagem do `note.md`) | o sprint em preparação, `.team-project/sprints/<n+1>/team-decisions.jsonl`; a Planning herda |
 
-- **O formato:** uma linha JSON por evento (`raise`, `close`, `refused`), só acrescentada; o estado é a dobra dos eventos do mesmo id. O id tem a trilha na frente: `S7-I3`, `B-002-I1`.
+- **O formato:** uma linha JSON por evento (`raise`, `close`, `refused`, `ladder`, `route`), só acrescentada; o estado é a dobra dos eventos do mesmo id. O id tem a trilha na frente: `S7-I3`, `B-002-I1`.
 - **A decisão em si** fica no lugar do dono: a resposta técnica do Arquiteto, a spec do UX, a História ou o backlog do PO, o cenário da QA, a §7 do README para a do stakeholder. O registro é o índice.
 - **A pasta do sprint em preparação** só com esse arquivo não abre o sprint: o número corrente vem do README §2.
 
