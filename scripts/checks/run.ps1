@@ -49,6 +49,7 @@ param(
     [string]$Block = '',
     [string]$Commands = '',   # v3.55.0 (F2) · allow: prefixos liberados, separados por ;
     [string]$Deny = '',       # v3.55.0 (F2) · allow: prefixos negados (a Task volta ao Arquiteto)
+    [string]$Ran = '',        # v3.81.5 · allow: a instalação aprovada no ③ que a sessão já rodou (só registra)
     [string]$By = 'stakeholder',
     [int]$For = 0,            # v3.57.1 · wait: segundos de espera com conferência dentro do script (0 = uma conferência só)
     [int]$Every = 30,         # v3.57.1 · wait: intervalo entre as conferências
@@ -98,6 +99,7 @@ function Get-RunStory([string]$Story) {
     return $Story
 }
 function Write-ReviewUnderway($Rv, $Sprint) {
+    $ocU = Get-PluginOccurrenceNote $Root $S $Sprint; if ($ocU) { Out "  ocorrência de plugin (na Review, junto das decisões por História; adiada, no close): $ocU" }   # v3.81.5
     # v3.81.4: a rota da autorização já respondida sai (o quadro dizia "responder a pergunta aberta"); a de um aceite, não.
     $arV = Get-Marker $Root '.ask-route'
     if ($null -ne $arV -and [string]$arV.rota -eq 'review') { Set-AskRoute $Root '' -Because 'a Review já foi autorizada' }
@@ -411,6 +413,9 @@ function Get-StartRefusals($T) {
     if ($rpS -and -not $rpS.Amended) { & $add 'replan' 'architect' "decisão para replanejar em .team-project/sprints/$n/handoff/$($T.Id)-replan.md, plano ainda não emendado" $rpS }
     $loS = Get-LeftoverState $S $T.Id
     if ($loS) { & $add 'sobra' 'scrum-master' "sobra sem dono na área ($((@($loS.Files) | Select-Object -First 3) -join ', ')$(if (@($loS.Files).Count -gt 3) { '…' }))" $loS }
+    # v3.81.5: a instalação aprovada no ③ para a Task ainda não foi feita — a sessão a roda (a G14 a nega ao dev)
+    $ins = @(Get-ApprovedInstallGaps $Root $S $n $T.Id @((Get-AskedCommands $S).ran))
+    if ($ins.Count) { & $add 'aprovados' 'session' ($ins -join '; ') $ins }
     $txt = Read-Text $pf
     $cg = Get-PlanCommandGaps $Root $txt
     $cmd = @(@(Get-DecisionCommandGaps $Root $pf $txt) + @($cg.Forbidden))
@@ -476,6 +481,14 @@ function Invoke-StartGate($T) {
     $it = @($its | Where-Object { $_.Rule -ne 'dependência' }) | Select-Object -First 1
     if (-not $it) { $it = $dep }
     if ($it.Rule -eq 'tamanho' -and $it.Owner -eq 'split') { Write-SplitAction $T $T.Story (Get-Ficha $Root $n $T.Id) $it.Data; return 0 }
+    if ($it.Rule -eq 'aprovados') {
+        Add-RunLog $S $n $T.Id 'a instalação aprovada no ③ para a Task ainda não foi feita → a sessão a roda antes do executor (v3.81.5)' $it.Text 'sprint-backlog.md (comandos do ③) · ficha **Comandos implicados:**'
+        Out "PRÓXIMA AÇÃO: a $($T.Id) não começa — falta rodar o que o stakeholder já aprovou no ③: $($it.Text). A sessão roda agora, sem formulário novo (v3.81.5)"
+        foreach ($c in @($it.Data)) { Out "  rode: $c" }
+        Out "  depois: $plugin/run.ps1 allow -Ran `"$(@($it.Data) -join ';')`" (registra a execução) e run.ps1 next"
+        Say "Antes de começar $(Get-RunLabel $T.Id), vou instalar o que você já aprovou no início do sprint."
+        return 0
+    }
     $sig = "$($it.Rule): $($it.Text)"
     $short = (($it.Text -replace '\|', '/') -replace '\s+', ' ').Trim(); if ($short.Length -gt 220) { $short = $short.Substring(0, 220) + '…' }
     if ((Register-Repeat $T.Id 'start' $sig) -ge 2) {
@@ -1337,9 +1350,9 @@ function Write-Handoff($T, [string]$S, [string]$n) {
 # é gravado em guards.json → runCommands por este script (run.ps1 allow), nunca à mão, com quem autorizou e quando no run-log.md.
 # O que já foi perguntado fica em sprints/<n>/commands-asked.json: não pergunta de novo para o mesmo comando em Task seguinte.
 function Get-AskedCommands([string]$S) {
-    $r = @{ allowed = @(); denied = @() }
+    $r = @{ allowed = @(); denied = @(); ran = @() }   # ran (v3.81.5): a instalação aprovada no ③ que a sessão já rodou
     $p = Join-Path $S 'commands-asked.json'
-    if (Test-Path -LiteralPath $p) { try { $j = Read-Text $p | ConvertFrom-Json; $r.allowed = @($j.allowed | Where-Object { $_ }); $r.denied = @($j.denied | Where-Object { $_ }) } catch { } }
+    if (Test-Path -LiteralPath $p) { try { $j = Read-Text $p | ConvertFrom-Json; $r.allowed = @($j.allowed | Where-Object { $_ }); $r.denied = @($j.denied | Where-Object { $_ }); if ($j.PSObject.Properties['ran']) { $r.ran = @($j.ran | Where-Object { $_ }) } } catch { } }
     return $r
 }
 # @{ Pending = prefixo → [Task-IDs] ainda não perguntados (planos da História da Task); DeniedForT = negados que a Task usa }
@@ -1536,6 +1549,16 @@ try {
     if ($Action -eq 'allow') {
         $al = @($Commands -split ';' | ForEach-Object { ($_.Trim() -replace '\s+', ' ') } | Where-Object { $_ })
         $dn = @($Deny -split ';' | ForEach-Object { ($_.Trim() -replace '\s+', ' ') } | Where-Object { $_ })
+        # v3.81.5: -Ran registra a instalação aprovada no ③ que a sessão rodou — não libera nada.
+        $rn = @($Ran -split ';' | ForEach-Object { ($_.Trim() -replace '\s+', ' ') } | Where-Object { $_ })
+        if ($rn.Count) {
+            $asked = Get-AskedCommands $S
+            $doc = [ordered]@{ allowed = @($asked.allowed); denied = @($asked.denied); ran = @(@($asked.ran) + $rn | Select-Object -Unique) }
+            [System.IO.File]::WriteAllText((Join-Path $S 'commands-asked.json'), ($doc | ConvertTo-Json -Compress), $utf8)
+            Add-RunLog $S $n 'comandos do run' "rodou: $($rn -join '; ')" 'instalação aprovada no ③, rodada pela sessão (v3.81.5)' 'commands-asked.json'
+            Out "run allow: registrado como executado — $($rn -join '; ')."
+            if (-not $al.Count -and -not $dn.Count) { exit 0 }
+        }
         if (-not $al.Count -and -not $dn.Count) { [Console]::Error.WriteLine('run allow pede -Commands "<prefixo>;<prefixo>" (liberar) e/ou -Deny "<prefixo>" (negar) — a decisão do formulário único.'); exit 2 }
         $bad = @($al | Where-Object { Get-ForbiddenCommandReason $_ })
         if ($bad.Count) { [Console]::Error.WriteLine("run allow: instalação, rede, push e destrutivo não entram no run (G14) — $($bad -join '; ') não vai a runCommands; a Task vai a bloqueio (degrau 1)."); exit 2 }
@@ -1548,6 +1571,7 @@ try {
         $asked = Get-AskedCommands $S
         $ap = Join-Path $S 'commands-asked.json'
         $doc = [ordered]@{ allowed = @(@($asked.allowed) + $al | Select-Object -Unique); denied = @(@($asked.denied) + $dn | Select-Object -Unique) }
+        if (@($asked.ran).Count) { $doc['ran'] = @($asked.ran) }
         [System.IO.File]::WriteAllText($ap, ($doc | ConvertTo-Json -Compress), $utf8)
         if ($al.Count) { Add-RunLog $S $n 'comandos do run' "liberou: $($al -join '; ')" "autorizado por $By no formulário único antes da construção (F2); gravado pelo run.ps1 allow em runCommands — o script grava em nome da autorização do stakeholder, dono do guards.json" "guards.json → runCommands$(if ($added.Count) { ' (+' + $added.Count + ')' })" }
         if ($dn.Count) { Add-RunLog $S $n 'comandos do run' "negou: $($dn -join '; ')" "decisão de $By no formulário único (F2); a Task volta ao Arquiteto para trocar o comando no plano" 'commands-asked.json' }
@@ -1570,6 +1594,12 @@ try {
                 'replan' { [Console]::Error.WriteLine("run start: $($T.Id) tem decisão do stakeholder para replanejar (.team-project/sprints/$n/handoff/$($T.Id)-replan.md) e o plano ainda não foi emendado depois dela — o dev não começa. Executor: devolva à sessão `"$($T.Id) ⏸ replanejar`"; o run.ps1 next dispara o Arquiteto."); exit 2 }
                 # v3.79.0 (Contrato 2, D3): sobra sem dono na área da Task espera a decisão — o dev não começa sobre código de outro.
                 'sobra' { $loS = $it.Data; [Console]::Error.WriteLine("run start: $($T.Id) tem sobra sem dono na área dela ($((@($loS.Files) | Select-Object -First 3) -join ', ')$(if (@($loS.Files).Count -gt 3) { '…' })) esperando decisão (.team-project/sprints/$n/handoff/$($T.Id)-sobra.json) — o dev não começa. Executor: devolva à sessão `"$($T.Id) ⏸ sobra na área → SM`"; o run.ps1 next a leva ao SM."); exit 2 }
+                # v3.81.5 (garden S9, T-143): sem a instalação aprovada no ③, o dev voltaria com 0 passos — a G14 a nega a ele.
+                'aprovados' {
+                    Add-RunLog $S $n $T.Id 'start recusado: a instalação aprovada no ③ ainda não foi feita → sessão (v3.81.5)' $it.Text 'sprint-backlog.md (comandos do ③) · ficha **Comandos implicados:**'
+                    [Console]::Error.WriteLine("run start: a $($T.Id) depende de instalação aprovada no ③ que ainda não foi feita — $($it.Text). O dev não começa: a G14 a nega a ele. Executor: devolva à sessão `"$($T.Id) ⏸ falta instalar: $($it.Text)`"; a sessão a roda, registra com run.ps1 allow -Ran `"$(@($it.Data) -join ';')`" e chama o run.ps1 next.")
+                    exit 2
+                }
                 # v3.79.0 (Contrato 3): a decisão que o dev segue não manda comando que a G14 nega (garden S9: "git checkout --" na D-18).
                 'comandos' {
                     $fbTxt = $it.Text
@@ -1750,6 +1780,7 @@ try {
         # antes da mudança, o accept recusava (exit 2) e ninguém tinha a ordem de gerar o APK.
         $bhS = Get-ApkBuildHint $Root
         $acc = if ($T.Scenarios.Count -and (Get-TargetsConfig $Root)) { $(if ($bhS) { ", depois $bhS (o accept recusa o APK mais velho que o código, exit 2)," } else { '' }) + " e accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T) no alvo" + $(if ($T.AcceptCommand) { ' (ele roda o executor do projeto do **Aceite:** do plano; não rode o executor direto)' } else { '' }) } else { '' }
+        if (-not $T.Scenarios.Count -and (Get-TargetsConfig $Root)) { $acc = '. O accept não roda nesta Task (sem cenário no alvo): não o rode, e a falta dele não é 🔺 GAP' }   # v3.81.5
         # v3.56.0 (H2): o plano manda nos cenários; a ordem do cartão que o contradiga é GAP de processo, não do plano.
         $acc += ". Cenários: o plano manda — ordem do cartão que contradiga o plano é 🔺 GAP de processo (diga 'processo' no GAP), não do plano"
         $blk = if ($Block) { " Bloco $Block." } else { '' }
@@ -1832,7 +1863,9 @@ try {
         if ($Result -eq 'gap') {
             $tgc = Get-TargetsConfig $Root; $dv0 = Join-Path $S "delivery/$($T.Id).md"
             $g0 = @(if ($dvSec) { [regex]::Matches($dvSec, '(?m)^.*🔺.*$') | ForEach-Object { $_.Value.Trim() } | Select-Object -Last 1 } elseif (Test-Path -LiteralPath $dv0) { [regex]::Matches((Read-Text $dv0), '(?m)^.*🔺.*$') | ForEach-Object { $_.Value.Trim() } | Select-Object -Last 1 })   # v3.79.0: a seção mais recente
-            $isTgt = [bool]($tgc -and $g0.Count -and $g0[0] -match '(?i)alvo|aceite|accept|emulador|tag n[ãa]o encontrada|tag ausente')
+            # v3.81.5 (garden S9, T-170 e T-246): a Task sem cenário no alvo não rodou accept — o GAP que cita "alvo" ou "aceite"
+            # não tem captura para o operator olhar, e o diagnóstico saía de pasta vazia. Vai pela causa.
+            $isTgt = [bool]($tgc -and $T.Scenarios.Count -and $g0.Count -and $g0[0] -match '(?i)alvo|aceite|accept|emulador|tag n[ãa]o encontrada|tag ausente')
             if ($isTgt) {
                 $fresh = (Test-Path -LiteralPath $diagP) -and (Test-Path -LiteralPath $dv0) -and (Get-Item -LiteralPath $diagP).LastWriteTime -ge (Get-Item -LiteralPath $dv0).LastWriteTime
                 if ($fresh) { $vm = [regex]::Match((Read-Text $diagP), '(?im)^\W*Veredito\W*\s*(AMBIENTE|APP|PLANO)'); if ($vm.Success) { $diagV = $vm.Groups[1].Value.ToUpperInvariant() } }
@@ -1957,7 +1990,7 @@ try {
             # o cabeçalho do plano e os passos que o GAP cita —, não pelo plano inteiro (30 KB na T-042; 43 decisões de GAP no
             # sprint 5, 69 % do custo dos subagentes no Arquiteto em Opus). O plano inteiro só se o recorte não bastar.
             $cut = Write-GapCut $T $S $n
-            Out "  prompt: `"$($gapPre)Decida o 🔺 GAP da $($T.Id) pelo RECORTE .team-project/$cut (o GAP, o cabeçalho do plano e os passos que ele cita) e o cartão .team-project/$card$(if ($diagV) { ", diagnóstico do operator $diagRel (veredito $diagV)" }). Abra o plano inteiro (.team-project/sprints/$n/$($T.Plan)) ou o relatório (.team-project/sprints/$n/delivery/$($T.Id).md) só se o recorte não bastar, e diga no retorno o que faltou nele. Registre a decisão no plano (R9) com o Edit, no lugar do texto que ela derruba (passo, premissa, teste ou arquivo superado) — delta, não o plano reescrito (o Write de plano existente é negado no run) e não ao lado: o plano tem teto de $($script:PlanMaxKb) KB e o run.ps1 start recusa o plano acima dele. Toda decisão declara duas linhas (v3.56.0, regra 29): **Origem:** previsão | conhecimento | requisito | ambiente | processo (confirme a sugestão do dev) e **Lição:** projeto (fato deste sistema que vai se repetir → K no knowledge.md no fechamento) | stack:<nome> (comportamento do framework, vale para qualquer projeto com a mesma stack → armadilha da camada local) | plugin (defeito ou regra do plugin → ocorrência de plugin, sem contexto do projeto) | nenhuma (previsão única). No plano: **Decisão do GAP $($T.Id) (<data>):** <a decisão>, com as duas linhas embaixo. Grave-a UMA vez como D-<k> em .team-project/architect/decisions/S$n.md (## D-<k> — <título>, **Vale para:** todas | T-… | <glob>, as duas linhas, a regra em até 5 linhas) quando ela vale para mais de uma Task do sprint (alvo, APK, teste instável, regra de processo) OU a Lição é projeto ou stack — e no plano só a referência em **Decisões:** D-<k> — não copie o texto em plano nenhum: o cartão de cada Task a traz. Decisão ou K que já está lá: só a referência. Rode plan.ps1 -Plan .team-project/sprints/$n/$($T.Plan) antes de voltar. $(Get-NotTeamExit $T.Id) Não escreva código nem rode build. Volte em até 15 linhas.`""
+            Out "  prompt: `"$($gapPre)Decida o 🔺 GAP da $($T.Id) pelo RECORTE .team-project/$cut (o GAP, o cabeçalho do plano e os passos que ele cita) e o cartão .team-project/$card$(if ($diagV) { ", diagnóstico do operator $diagRel (veredito $diagV)" }). Abra o plano inteiro (.team-project/sprints/$n/$($T.Plan)) ou o relatório (.team-project/sprints/$n/delivery/$($T.Id).md) só se o recorte não bastar, e diga no retorno o que faltou nele. Registre a decisão no plano (R9) com o Edit, no lugar do texto que ela derruba (passo, premissa, teste ou arquivo superado) — delta, não o plano reescrito (o Write de plano existente é negado no run) e não ao lado: o plano tem teto de $($script:PlanMaxKb) KB e o run.ps1 start recusa o plano acima dele. Toda decisão declara duas linhas (v3.56.0, regra 29): **Origem:** previsão | conhecimento | requisito | ambiente | processo (confirme a sugestão do dev) e **Lição:** projeto (fato deste sistema que vai se repetir → K no knowledge.md no fechamento) | stack:<nome> (comportamento do framework, vale para qualquer projeto com a mesma stack → armadilha da camada local) | plugin (defeito ou regra do plugin → ocorrência de plugin, sem contexto do projeto) | nenhuma (previsão única). No plano: **Decisão do GAP $($T.Id) (<data>):** <a decisão>, com as duas linhas embaixo. Grave-a UMA vez como D-<k> em .team-project/architect/decisions/S$n.md (## D-<k> — <título>, **Vale para:** todas | T-… | <glob> | plano: <termo que o plano traz> — só essas formas, texto livre reprova; comentário entre parênteses —, as duas linhas, a regra em até 5 linhas) quando ela vale para mais de uma Task do sprint (alvo, APK, teste instável, regra de processo) OU a Lição é projeto ou stack — e no plano só a referência em **Decisões:** D-<k> — não copie o texto em plano nenhum: o cartão de cada Task a traz. Decisão ou K que já está lá: só a referência. Rode plan.ps1 -Plan .team-project/sprints/$n/$($T.Plan) antes de voltar. $(Get-NotTeamExit $T.Id) Não escreva código nem rode build. Volte em até 15 linhas.`""
             Out "  depois: dev em instância NOVA com a decisão — run.ps1 start -Task $($T.Id) (o cartão regerado aponta o plano com a decisão) e rode run.ps1 done de novo; se o Arquiteto pôs a Task em 🔴, o start recusa — devolva a linha 🔴 à sessão"
             exit 0
         }
@@ -2290,7 +2323,7 @@ try {
                     Out "  recusado: $accTxt"
                     Out "PRÓXIMA AÇÃO: Arquiteto em instância nova (/arc question) — a causa no caminho da fonte ao APK. Não leve ao stakeholder; não dispare dev."
                     Out "  $(Get-AgentLine 'architect')"
-                    Out "  prompt: `"/arc question — o accept da $($T.Id) recusou o APK duas vezes ($accTxt; $accRel), e o pedido de gerar um APK novo não resolveu; $lTxt. Primeiro confira se a recusa procede: o conteúdo do arquivo citado, e de tudo o que entra no app, mudou depois do APK? (git: a cópia de trabalho contra o último commit, e os commits posteriores ao APK; arquivo de teste não entra no app.) (1) NÃO mudou: a recusa é alarme falso da conferência do plugin. Grave .team-project/apk-attest.json, um objeto JSON com os campos hash (o hash acima), by (architect), why (a prova em uma frase) e at (agora) — vale só para esses bytes —, acrescente a .team-project/note.md um item 'defeito do plugin: o accept recusou como velho um APK com o código da árvore — <a prova>' e rode $plugin/accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T). (2) MUDOU: ache a causa no caminho da fonte ao APK — o comando de build não rodou ou não grava onde o accept lê (guards.json → targets.android.apk e targets.android.build), a fonte que o build lê não é a da árvore (container, pasta montada, cópia), saída ou cache reaproveitados, APK copiado de outro. Conserte o que for do ambiente do build (com o operator para os comandos longos) e declare em targets.android.build o comando que gera o APK, se faltar; mudança de código do projeto vira Plano, não conserto. Depois gere o APK e rode $plugin/accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T). Nos dois casos, nada vai ao stakeholder. Volte em até 10 linhas: qual dos dois, a prova, o que mudou, o hash do APK e a linha de resumo do accept.`""
+                    Out "  prompt: `"/arc question — o accept da $($T.Id) recusou o APK duas vezes ($accTxt; $accRel), e o pedido de gerar um APK novo não resolveu; $lTxt. Primeiro confira se a recusa procede: o conteúdo do arquivo citado, e de tudo o que entra no app, mudou depois do APK? (git: a cópia de trabalho contra o último commit, e os commits posteriores ao APK; arquivo de teste não entra no app.) (1) NÃO mudou: a recusa é alarme falso da conferência do plugin. Grave .team-project/apk-attest.json, um objeto JSON com os campos hash (o hash acima), by (architect), why (a prova em uma frase) e at (agora) — vale só para esses bytes — e rode (ele registra sozinho a ocorrência de plugin) $plugin/accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T). (2) MUDOU: ache a causa no caminho da fonte ao APK — o comando de build não rodou ou não grava onde o accept lê (guards.json → targets.android.apk e targets.android.build), a fonte que o build lê não é a da árvore (container, pasta montada, cópia), saída ou cache reaproveitados, APK copiado de outro. Conserte o que for do ambiente do build (com o operator para os comandos longos) e declare em targets.android.build o comando que gera o APK, se faltar; mudança de código do projeto vira Plano, não conserto. Depois gere o APK e rode $plugin/accept.ps1 -Task $($T.Id)$(Get-AcceptArgs $T). Nos dois casos, nada vai ao stakeholder. Volte em até 10 linhas: qual dos dois, a prova, o que mudou, o hash do APK e a linha de resumo do accept.`""
                     Out "  depois: run.ps1 done -Task $($T.Id) -Result ok"
                     exit 0
                 }
@@ -3347,6 +3380,7 @@ try {
     if ($null -ne $arF -and [string]$arF.trilha -eq 'sprint') { Remove-Item -LiteralPath (Join-Path $tp '.active-run') -Force -ErrorAction SilentlyContinue; Out "run: fim da fila — run ativo encerrado pelo next (.active-run apagado)" }
     Out "PRÓXIMA AÇÃO: fim da fila — formulário de autorização da Review ($(Get-RunbookRef 'Ao fim da fila')), no formato do H1: o problema simples, um exemplo, as opções e 'Pedir mais contexto' por último."
     if ($docGaps.Count) { Out "  documentos vivos com pendência (R12) — diga no formulário da Review, em palavras simples: $($docGaps -join ' · ')" }
+    $ocF = Get-PluginOccurrenceNote $Root $S $n; if ($ocF) { Out "  para a Review (não neste formulário): $ocF" }   # v3.81.5
     Say 'Sprint concluído e revisado. Vou pedir sua autorização para a apresentação do que foi feito (Review).'
     exit 0
 } catch {

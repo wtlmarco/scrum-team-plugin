@@ -139,9 +139,9 @@ Revisão das metas depois das 10 primeiras Correções ou de 2 sprints, o que vi
 - <nenhuma | R<n> ajustada porque ...>
 
 ### Relatório ao dono do plugin
-Condicional a **ocorrência de plugin** (falha R27 persistente ≥ 2 · consumo de um papel > 2× a média dos últimos sprints — [`workflow-sprint.md` §5e](../process/workflow-sprint.md) "Ocorrência de plugin", fonte única). Com "investigar", os sintomas do processo, os números de consumo por papel e por modelo e as ineficiências acima saem em um **arquivo próprio**, [`plugin-report.md`](plugin-report.md), **sem contexto do projeto** — é ele que o stakeholder encaminha ao dono do plugin. Aqui só o ponteiro:
+Condicional a **ocorrência de plugin** (falha R27 persistente ≥ 2 · consumo de um papel por Task fechada > 2× a média dos últimos sprints — [`workflow-sprint.md` §5e](../process/workflow-sprint.md) "Ocorrência de plugin", fonte única). Com "investigar", os sintomas do processo, os números de consumo por papel e por modelo e as ineficiências acima saem em um **arquivo próprio**, [`plugin-report.md`](plugin-report.md), **sem contexto do projeto** — é ele que o stakeholder encaminha ao dono do plugin. Aqui só o ponteiro:
 
-- **Ocorrência de plugin no sprint?** <nenhuma | <n falhas R27 · papel com consumo > 2× a média> — escolha do stakeholder na Review — **ou neste `sprint close`, quando a Review foi adiada** (v3.52.2) —, em <data>: investigar · ignorar e seguir>
+- **Ocorrência de plugin no sprint?** <nenhuma | <n falhas R27 · papel com consumo por Task fechada > 2× a média> — escolha do stakeholder na Review — **ou neste `sprint close`, quando a Review foi adiada** (v3.52.2) —, em <data>: investigar · ignorar e seguir>
 - **`sprints/<n>/plugin-report.md` gerado?** <sim — <n> sintomas · <n> ineficiências | não — sem ocorrência ou "ignorar">
 - **Encaminhado ao dono do plugin?** <sim, em <data>, pelo stakeholder | não — fica no arquivo para reincidência>
 

@@ -1129,6 +1129,17 @@ function Get-ContentChangedSince([string]$Root, $Files, [datetime]$Since) {
     # Fora do git (ignorado): sem como saber o conteúdo, vale a data.
     return @($paths | Where-Object { $changed.Contains($_) -or -not $known.Contains($_) } | ForEach-Object { $rel[$_] })
 }
+# v3.81.5 (garden S9): a ocorrência de plugin vai ao note.md por script. Os prompts mandavam o Arquiteto e o QA acrescentá-la à
+# mão, e a G8 a negava (o arquivo é do stakeholder; só o PO o edita). [plugin] no início: o /po analyze pula o item e o /review
+# o leva ao plugin. $Key já presente no arquivo não repete a linha. Devolve $true quando gravou.
+function Add-PluginOccurrence([string]$Root, [string]$Key, [string]$Text, [string]$Detail = '') {
+    $np = Join-Path $Root '.team-project/note.md'
+    $one = { param($t) (([string]$t) -replace '\s+', ' ').Trim() }
+    if ($Key -and (Test-Path -LiteralPath $np) -and (Read-Text $np).Contains("($Key)")) { return $false }
+    $line = "`n- [plugin] **Ocorrência de plugin** · $(Get-Date -Format 'yyyy-MM-dd HH:mm') · ($Key): $(& $one $Text)$(if ((& $one $Detail)) { ' — ' + (& $one $Detail) })`n"
+    [System.IO.File]::AppendAllText($np, $line, (New-Object System.Text.UTF8Encoding($false)))
+    return $true
+}
 # v3.65.12: a palavra do Arquiteto quando a conferência do plugin erra. Se ele confirma que o APK tem o código da árvore (a
 # recusa era alarme falso), grava .team-project/apk-attest.json { "hash": "<12 hex do APK>", "by": "architect", "why": "...",
 # "at": "..." } e o accept segue com esse APK. A atestação vale só para aqueles bytes: build novo, hash novo, conferência normal.
@@ -1141,6 +1152,65 @@ function Get-ApkAttest([string]$Root, [string]$Hash) {
     try { $j = Read-Text $p | ConvertFrom-Json } catch { return $null }
     if (-not $j -or ([string]$j.hash).ToLowerInvariant() -ne $Hash -or -not ([string]$j.why).Trim()) { return $null }
     return $j
+}
+# v3.81.5 (garden S9, 30/12): o app já provado foi recusado como velho três vezes. O código estava no APK, mas entrou num
+# commit depois dele (o checkpoint da Task) e uma mutação restaurada mexeu na data; o build deu os mesmos bytes, e a cópia
+# igual mais velha segurava a data. Nenhum APK novo sairia dali. Agora o accept guarda de que árvore é o APK que ele conferiu
+# (accept/apk-sources.json: hash → tree, a primeira), e a recusa por data só vale para o arquivo cujo CONTEÚDO difere do daquela
+# árvore. Sem registro, vale a rodada mais antiga do aceite com o mesmo app conferido.
+function Save-ApkSourceTree([string]$Root, [string]$Hash, [string]$Tree, [switch]$Force) {
+    $h = (([string]$Hash) -replace '^apk:', '').ToLowerInvariant()
+    if (-not $Root -or $h -notmatch '^[0-9a-f]{12}$' -or $Tree -notmatch '^[0-9a-f]{40,64}$') { return }
+    $p = Join-Path $Root '.team-project/accept/apk-sources.json'
+    $m = [ordered]@{}
+    if (Test-Path -LiteralPath $p) { try { foreach ($x in (Read-Text $p | ConvertFrom-Json).PSObject.Properties) { $m[$x.Name] = [string]$x.Value } } catch { } }
+    if ($m.Contains($h) -and (-not $Force -or $m[$h] -eq $Tree)) { return }
+    $m[$h] = $Tree
+    New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null
+    [System.IO.File]::WriteAllText($p, ($m | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+}
+function Get-ApkSourceTree([string]$Root, [string]$Hash) {
+    $h = (([string]$Hash) -replace '^apk:', '').ToLowerInvariant()
+    if (-not $Root -or $h -notmatch '^[0-9a-f]{12}$') { return '' }
+    $p = Join-Path $Root '.team-project/accept/apk-sources.json'
+    if (Test-Path -LiteralPath $p) { try { $j = Read-Text $p | ConvertFrom-Json; if ($j.PSObject.Properties[$h]) { return [string]$j.$h } } catch { } }
+    $first = $null
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $Root '.team-project/accept') -Recurse -Filter 'result.json' -File -ErrorAction SilentlyContinue)) {
+        try { $j = Read-Text $f.FullName | ConvertFrom-Json } catch { continue }
+        if ([string]$j.app -ne "apk:$h" -or -not $j.tree -or ($j.PSObject.Properties['staleApp'] -and $j.staleApp)) { continue }
+        if (-not ($j.PSObject.Properties['fresh'] -and $j.fresh -and $j.fresh.checked)) { continue }   # só a rodada que conferiu o app com a árvore
+        if (-not $first -or [string]$j.at -lt [string]$first.at) { $first = $j }
+    }
+    if ($first) { return [string]$first.tree }
+    return ''
+}
+# Dos arquivos dados, os que diferem do conteúdo que tinham na árvore $Tree (ou não existiam nela). Sem git ou sem a árvore no
+# repositório, todos: a data segue valendo.
+function Select-ChangedSinceTree([string]$Root, [string]$Tree, $Files) {
+    $Files = @($Files | Where-Object { $_ })
+    if (-not $Files.Count -or -not $Tree) { return $Files }
+    $ErrorActionPreference = 'Continue'
+    $top = (& git -C $Root rev-parse --show-toplevel 2>$null)
+    if ($LASTEXITCODE -ne 0 -or -not $top) { return $Files }
+    $topFull = (([string]$top) -replace '\\', '/').TrimEnd('/')
+    $ls = @(& git -C $top -c core.quotePath=false ls-tree -r $Tree 2>$null)
+    if ($LASTEXITCODE -ne 0) { return $Files }
+    $blob = @{}
+    foreach ($l in $ls) { $m = [regex]::Match([string]$l, '^\d+ blob ([0-9a-f]+)\t(.+)$'); if ($m.Success) { $blob[$m.Groups[2].Value.ToLowerInvariant()] = $m.Groups[1].Value } }
+    $out = @(); $cmp = @()
+    foreach ($f in $Files) {
+        $p = ($f.FullName -replace '\\', '/')
+        $rel = if ($p.StartsWith($topFull + '/', [StringComparison]::OrdinalIgnoreCase)) { $p.Substring($topFull.Length + 1) } else { '' }
+        $was = if ($rel) { $blob[$rel.ToLowerInvariant()] } else { $null }
+        if ($was) { $cmp += [pscustomobject]@{ F = $f; Rel = $rel; Was = $was } } else { $out += $f }
+    }
+    # em lotes: um processo por arquivo custava segundos quando a troca de branch mexe na data de tudo
+    for ($i = 0; $i -lt $cmp.Count; $i += 40) {
+        $lot = @($cmp[$i..([Math]::Min($i + 39, $cmp.Count - 1))]); $rels = @($lot | ForEach-Object { $_.Rel })
+        $now = @(& git -C $top hash-object -- $rels 2>$null); $okH = ($LASTEXITCODE -eq 0 -and $now.Count -eq $lot.Count)
+        for ($k = 0; $k -lt $lot.Count; $k++) { if (-not $okH -or ([string]$now[$k]).Trim() -ne $lot[$k].Was) { $out += $lot[$k].F } }
+    }
+    return $out
 }
 function Get-ApkStaleness([string]$Apk, [string]$Root = '') {
     $r = @{ Stale = $false; Note = ''; Twin = '' }
@@ -1163,6 +1233,7 @@ function Get-ApkStaleness([string]$Apk, [string]$Root = '') {
         }
         if (-not $cands.Count) { $r.Note = "idade do APK não conferida: nenhum arquivo em targets.android.apkSources ($($srcCfg -join ', '))"; return $r }
         $newer = @(Get-ContentChangedSince $Root @($cands | Where-Object { $_.LastWriteTime -gt $apkTime.AddSeconds(2) }) $apkTime)   # v3.65.12
+        if ($newer.Count) { $newer = @(Select-ChangedSinceTree $Root (Get-ApkSourceTree $Root (Get-FileHash12 $full)) $newer) }   # v3.81.5
         $newest = $newer | Sort-Object LastWriteTime -Descending | Select-Object -First 1
         if ($newest) {
             $r.Stale = $true; $r.File = $newest.FullName; $r.FileTime = $newest.LastWriteTime; $r.ApkTime = $apkTime; $r.Module = $Root; $r.ApkFull = $full
@@ -1184,6 +1255,7 @@ function Get-ApkStaleness([string]$Apk, [string]$Root = '') {
     }
     if (-not $cands.Count) { $r.Note = "idade do APK não conferida: nenhum código-fonte em $mod"; return $r }
     $newer = @(Get-ContentChangedSince $(if ($Root) { $Root } else { $mod }) @($cands | Where-Object { $_.LastWriteTime -gt $apkTime.AddSeconds(2) }) $apkTime)   # v3.65.12
+    if ($newer.Count -and $Root) { $newer = @(Select-ChangedSinceTree $Root (Get-ApkSourceTree $Root (Get-FileHash12 $full)) $newer) }   # v3.81.5
     $newest = $newer | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($newest) {
         $r.Stale = $true; $r.File = $newest.FullName; $r.FileTime = $newest.LastWriteTime; $r.ApkTime = $apkTime; $r.Module = $mod; $r.ApkFull = $full
@@ -3519,6 +3591,50 @@ function Get-ForbiddenCommandReason([string]$Seg) {
     if ($low -match '^git\s+restore\b' -and -not ($low -match '\s--staged\b' -and $low -notmatch '\s(--worktree|-w)\b') -or $low -match '^git\s+stash(\s+(push|save|drop|clear)\b|\s*$|\s+-)') { return 'destrutivo' }
     return ''
 }
+# v3.81.5 (garden S9, T-143): o ③ aprovou "npm install -D prettier" (C1), ninguém o rodou, a G14 o nega ao dev, e a Task passou
+# pelo dev sem entregar nada. A instalação aprovada para a Task — a linha C<k> da tabela de comandos do ③ no
+# sprint-backlog.md e o **Comandos implicados:** da ficha — tem de estar feita antes do dev. Feita = o pacote está num
+# manifesto do npm versionado, ou a sessão registrou a execução (run.ps1 allow -Ran → commands-asked.json, $Ran). Só
+# instalação com pacote nomeado: o resto o dev ou o operator roda. Devolve os comandos que faltam.
+function Get-ApprovedInstallGaps([string]$Root, [string]$S, [string]$Sprint, [string]$Id, [string[]]$Ran = @()) {
+    $cmds = @()
+    $bp = Join-Path $S 'sprint-backlog.md'
+    if (Test-Path -LiteralPath $bp) {
+        foreach ($l in ((Read-Text $bp) -split "`r?`n")) {
+            if ($l -notmatch '^\s*\|\s*C\d+\s*\|') { continue }
+            $c = @(Split-Row $l)
+            if ($c.Count -lt 3 -or $c[2] -notmatch ('(?<![\w-])' + [regex]::Escape($Id) + '(?![\w-])')) { continue }
+            if ($l -match '~~|(?i)\b(negad|recusad|reprovad|retirad)[oa]\b') { continue }
+            $cmds += @([regex]::Matches($c[1], '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value })
+        }
+    }
+    $fc = Get-Ficha $Root $Sprint $Id
+    if ($fc) {
+        $m = [regex]::Match([string]$fc.Body, '(?s)\*\*Comandos implicados:\*\*(.*?)(?:\r?\n[ \t]*\r?\n|\r?\n#|\r?\n\*\*[^*\r\n]+:\*\*|\z)')
+        if ($m.Success) { $cmds += @([regex]::Matches($m.Groups[1].Value, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value }) }
+    }
+    $cmds = @($cmds | ForEach-Object { ($_.Trim() -replace '\s+', ' ') } | Where-Object { $_ -and $_ -notmatch '<' -and (Get-ForbiddenCommandReason $_) -eq 'instalação' } | Select-Object -Unique)
+    if (-not $cmds.Count) { return @() }
+    $manifests = $null; $out = @()
+    foreach ($c in $cmds) {
+        if (@($Ran) -contains $c) { continue }
+        $x = $c -replace '\s--prefix(?:\s+|=)\S+', ''
+        $pm = [regex]::Match($x, '(?i)^(?:npm|pnpm|yarn)\s+(?:install|i|add)\s+(.+)$')
+        $pk = if ($pm.Success) { @($pm.Groups[1].Value -split '\s+' | Where-Object { $_ -and $_ -notmatch '^-' } | ForEach-Object { $_ -replace '(?<=.)@.*$', '' }) } else { @() }
+        if ($x -match '(?i)^(npm|pnpm|yarn)\b' -and -not $pk.Count) { continue }   # reinstalar o que o manifesto já declara não é entrega
+        if ($pk.Count) {
+            if ($null -eq $manifests) {
+                $manifests = ''; $ErrorActionPreference = 'Continue'
+                $fs = @(& git -C $Root -c core.quotePath=false ls-files --cached --others --exclude-standard -- 'package.json' '**/package.json' 2>$null)
+                if ($LASTEXITCODE -ne 0) { $fs = @('package.json') }
+                foreach ($f in $fs) { $fp = Join-Path $Root $f; if ($f -notmatch '(^|/)node_modules/' -and (Test-Path -LiteralPath $fp -PathType Leaf)) { $manifests += (Read-Text $fp) + "`n" } }
+            }
+            if (-not @($pk | Where-Object { $manifests -notmatch ('"' + [regex]::Escape($_) + '"\s*:') }).Count) { continue }
+        }
+        $out += $c
+    }
+    return $out
+}
 # O prefixo que se grava em runCommands para um trecho: o comando e até duas palavras seguintes que parecem subcomando
 # (docker compose run · npm run test:alvo · aapt dump badging), parando em opção, caminho ou arquivo.
 function Get-CommandPrefixSuggestion([string]$Seg) {
@@ -4672,6 +4788,21 @@ function Get-LessonClass([string]$Text) {
     }
     return [pscustomobject]@{ Classified = $l.Success; Origin = $ov; Lesson = $lv; Stack = $(if ($lv -like 'stack:*') { $lv.Substring(6) } else { '' }); Issues = $iss }
 }
+# v3.81.5 (garden S9: 13 lições de plugin, e a Review não abriu o formulário): o lembrete das ocorrências de plugin do sprint
+# ainda sem escolha. '' sem ocorrência, ou com a escolha já gravada — a linha **Ocorrência de plugin:** do review.md ou da
+# retrospectiva com "investigar" ou "ignorar" (a frase do modelo não conta), ou o plugin-report.md do sprint.
+function Get-PluginOccurrenceNote([string]$Root, [string]$S, [string]$Sprint) {
+    $ids = @(Get-SprintDecisions $Root $Sprint | Where-Object { $_.Class.Lesson -eq 'plugin' } | ForEach-Object { $_.Id })
+    if (-not $ids.Count -or (Test-Path -LiteralPath (Join-Path $S 'plugin-report.md'))) { return '' }
+    foreach ($f in 'review.md', 'retrospective.md') {
+        $p = Join-Path $S $f; if (-not (Test-Path -LiteralPath $p)) { continue }
+        foreach ($m in [regex]::Matches((Read-Text $p), '(?im)^[ \t*-]*\*\*Ocorr[êe]ncia de plugin[^*\r\n]*\*\*:?([^\r\n]*)$')) {
+            $v = $m.Groups[1].Value
+            if ($v -notmatch '<|investigar\s*[×x·|]\s*ignorar' -and $v -match '(?i)\b(investigar|ignorar)\b') { return '' }
+        }
+    }
+    return "$($ids.Count) ocorrência(s) de plugin sem escolha ($((@($ids) | Select-Object -First 6) -join ', ')$(if ($ids.Count -gt 6) { '…' })): abra uma vez o formulário investigar · ignorar e seguir · pedir mais contexto e grave no review.md **Ocorrência de plugin:** investigar | ignorar (workflow-sprint.md §Ocorrência de plugin)"
+}
 # Desde qual sprint a classificação é obrigatória: "**Classificação desde:** S<n>" no architect/knowledge.md (o /team update
 # grava o sprint seguinte ao aberto; o /team init, S1). 0 = sem o arquivo ou sem a linha — projeto ainda não atualizado: a
 # decisão sem classificação só avisa. Sprint anterior ao "desde" (o aberto no update): só avisa, para não reprovar as D
@@ -4739,14 +4870,17 @@ function Test-PlanTerms([string[]]$Terms, [string]$PlanText) {
 # Os trechos do **Vale para** que o script não lê: nem `todas`, nem ID de Task, nem caminho/glob, nem `plano:`. Para o aviso
 # do fechamento (knowledge.ps1): a condição em texto não chega a Task nenhuma.
 function Get-ScopeProse([string]$Line) {
-    $l = ([string]$Line -split '\*\*[^*]+:\*\*')[0]
-    if ($l -match '(?i)^\s*todas\b') { return @() }   # chega a toda Task; o parêntese é comentário
-    $l = $l -replace '\([^)]*\)', ''                   # o parêntese explica, não decide a quem vale
+    # o parêntese explica, não decide a quem vale: sai primeiro, também o aninhado e o que a linha cortou (v3.81.5; D-20 e D-41 do S9)
+    $l = [string]$Line; do { $b = $l; $l = $l -replace '\([^()]*\)', '' } while ($l -ne $b)
+    $l = (($l -split '\*\*[^*]+:\*\*')[0]) -replace '\([^()]*$', ''
+    if ($l -match '(?i)^\s*todas\b') { return @() }   # chega a toda Task
     $out = @()
     foreach ($part in @($l -split '\s+·\s+|[,;]')) {
         $p = ($part -replace '`', '').Trim().TrimEnd('.')
         if (-not $p) { continue }
-        if ($p -match ('^' + $script:TaskIdRe + '$')) { continue }
+        # v3.81.5: "T-101 e T-102" são dois IDs (o Get-SprintDecisions os lê); "completa a D-53" liga decisões, não diz a quem vale.
+        if ($p -match ('^' + $script:TaskIdRe + '(\s+(e|ou)\s+' + $script:TaskIdRe + ')*$')) { continue }
+        if ($p -match '(?i)^(e\s+)?(completa|corrige|emenda|substitui)\b.*\bD-\d+') { continue }
         if ($p -match '(?i)^plano:') { continue }
         if ($p -match '(?i)^(o )?port[ãa]o( do)? S\d+$') { continue }         # a correção do portão: o portão a lê pelo sprint
         if ($p -notmatch '\s' -and $p -match '[/*]|\.\w{1,6}$') { continue }   # caminho ou glob
@@ -5091,6 +5225,23 @@ function Read-ValidationFindings([string]$Path) {
         }
     }
     return $out
+}
+# v3.81.5 (garden S9): a Q-S9 juntou 6 achados sem relação — 21 passos, 26 rodadas de dev, e o que já estava pronto esperou o que
+# não estava. Achados independentes viram correções separadas: dois achados ficam juntos quando citam a mesma Task, o mesmo
+# cenário ou o mesmo arquivo (coluna Task, Achado e Onde). Devolve grupos (cada um, uma lista de achados), na ordem em que vieram.
+function Group-Findings($Findings) {
+    $all = @($Findings | Where-Object { $_ }); $groups = New-Object System.Collections.ArrayList
+    foreach ($f in $all) {
+        $txt = "$($f.task) $($f.text) $($f.where)"
+        $keys = @([regex]::Matches($txt, '(?<![\w-])(?:SC-\d+|T-\d+[a-z]?)(?![\w-])') | ForEach-Object { $_.Value })
+        $keys += @([regex]::Matches([string]$f.task, '(?<![\w-])' + $script:TaskIdRe + '(?![\w-])') | ForEach-Object { $_.Value })
+        # arquivo de código; a prova (captura, result.json, log, .scn, .md) é comum a achados sem relação
+        $keys += @([regex]::Matches($txt, '[\w./\\-]*[\w-]\.(?!(?:md|scn|png|jpe?g|log|txt|xml)\b)[A-Za-z][A-Za-z0-9]{0,5}(?![\w./\\-])') | ForEach-Object { ($_.Value -replace '\\', '/').ToLowerInvariant() } | Where-Object { $_ -notmatch '(^|/)result\.json$' })
+        $hit = @($groups | Where-Object { $g = $_; @($keys | Where-Object { $g.Keys -contains $_ }).Count })
+        $new = [pscustomobject]@{ Items = @(@($hit | ForEach-Object { $_.Items }) + $f); Keys = @(@($hit | ForEach-Object { $_.Keys }) + $keys | Select-Object -Unique) }
+        if ($hit.Count) { $at = $groups.IndexOf($hit[0]); foreach ($h in $hit) { $groups.Remove($h) }; $groups.Insert($at, $new) } else { [void]$groups.Add($new) }
+    }
+    return , @($groups | ForEach-Object { , @($_.Items) })
 }
 # A resolução que o dono gravou para um achado (sprints/<n>/gate/<ID>.md, linha **Resolution:** done|code|debt — <texto>).
 # @{ value; text; at } ou $null.

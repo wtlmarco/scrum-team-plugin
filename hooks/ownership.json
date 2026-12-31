@@ -87,6 +87,16 @@
                     },
                     {
                         "paths":  [
+                                      ".team-project/apk-attest.json"
+                                  ],
+                        "writers":  [
+                                        "architect"
+                                    ],
+                        "matriz":  "Atestado do APK (`.team-project/apk-attest.json`)",
+                        "dono":  "Arquiteto"
+                    },
+                    {
+                        "paths":  [
                                       ".team-project/note.md"
                                   ],
                         "writers":  [

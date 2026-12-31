@@ -240,6 +240,10 @@ foreach ($ent in @(@($allD) + @($allK | Where-Object { $_.Since -eq [int]$Sprint
 }
 if ($proseIds.Count) { $warns += "$($proseIds.Count) registro(s) com **Vale para** em texto que o script não lê ($($proseIds -join ', ')) — ex.: $($proseEx -join '; '). A condição em texto não leva a regra a Task nenhuma: o Arquiteto reescreve com IDs de Task, caminhos com glob, ``todas`` ou ``plano: <termo que o plano traz>`` (ex.: ``plano: prova-cdp.mjs``)" }
 
+# v3.81.5: a escolha sobre as ocorrências de plugin que a Review não registrou — o fechamento é a última chance de perguntar.
+$occNote = Get-PluginOccurrenceNote $Root $S $Sprint
+if ($occNote) { $warns += $occNote }
+
 # Teto: knowledge.md acima de 15 KB ou mais de 10 entradas locais de stack sem promoção → consolidação no próximo prepare.
 $kBytes = $utf8.GetByteCount($kText + $kAdd)
 $localN = 0
@@ -310,6 +314,7 @@ if ($Apply) {
 Out "knowledge S${Sprint}$(if ($Apply) { ' -Apply' } else { ' -Check' }): $($items.Count) decisão(ões) · promoções $($prom.Count) · plugin $($plugin.Count) · repetições com registro $($reps.Count) · achados $($finds.Count)$(if ($warns.Count) { " · avisos $($warns.Count)" }) · propostas $($cfgP.Count)$(if ($teto.Count) { ' · TETO: consolidação no próximo prepare' })"
 foreach ($l in @($prom | Select-Object -First 8)) { Out "  promoção: $l" }
 foreach ($l in $plugin) { Out "  plugin (iii): $l" }
+if ($occNote) { Out "  PENDENTE: $occNote" }
 foreach ($l in $reps) { Out "  repetição com registro: $l" }
 foreach ($l in $finds) { Out "  ACHADO: $l" }
 foreach ($l in $teto) { Out "  teto: $l" }

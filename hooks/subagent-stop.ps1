@@ -81,6 +81,8 @@ try {
 
     $agentId = [string]$hookInput.agent_id
     $transcript = Get-AgentTranscript $hookInput
+    # v3.81.5 (garden S9: 445 linhas, nenhuma com transcrição): a parada sem tipo de agente não é de papel do time — sem o que medir.
+    if (-not $transcript -and -not [string]$hookInput.agent_type) { exit 0 }
     if (-not $transcript) { Write-GuardLog $projectDir 'G16' $hookInput 'consumo' "transcript do subagente não encontrado (agent_id=$agentId) — rodada sem linha em usage.jsonl"; exit 0 }
     if (-not $agentId) { $agentId = ([System.IO.Path]::GetFileNameWithoutExtension($transcript)) -replace '^agent-', '' }
 
