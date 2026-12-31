@@ -1224,7 +1224,9 @@ try {
     # depois do dev e do QA. Ao fim de um full verde, num projeto com alvo android, o aviso vem já aqui: o build não regerou o APK.
     if ($Mode -eq 'full' -and -not $envBad.Count -and -not $bad.Count) {
         $tcA = Get-TargetsConfig $Root
-        if ($tcA -and $tcA.PSObject.Properties['android']) {
+        # v3.81.5: Task sem cenário no alvo (**Cenários:** nenhum, ou o aceite não roda) não instala APK — o aviso só confundia.
+        $pscA = if ($planFile -and (Test-Path -LiteralPath $planFile -PathType Leaf)) { Get-PlanScenarios (Read-Text $planFile) } else { $null }
+        if ($tcA -and $tcA.PSObject.Properties['android'] -and -not ($pscA -and ($pscA.None -or -not @($pscA.Target).Count))) {
             # v3.57.1 (note.md item 4): o mesmo APK que o accept instala (targets.android.apk, com máscara) e as fontes declaradas.
             $apkA = Get-ProjectApk $Root
             if ($apkA) {

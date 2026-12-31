@@ -183,7 +183,7 @@ function Test-AcceptFresh([string]$Dir, [string]$AppApk, $St) {
         else { $checked = $true }
     } else { $why = if ($script:ApkDeclNote) { [string]$script:ApkDeclNote } else { 'nenhum APK local para comparar' } }
     $script:Fresh = [ordered]@{ checked = $checked; installed = [string]$script:AppId; build = $build; reason = $why; attest = $(if ($script:ApkAttest) { [string]$script:ApkAttest.why } else { $null }) }
-    if ($checked) { return 0 }
+    if ($checked) { try { Save-ApkSourceTree $Root $lh ([string](Get-WorkTree $Root)) -Force:([bool]$script:ApkAttest) } catch { }; return 0 }   # v3.81.5: de que árvore é este APK
     $hs = Get-InstalledAppStaleness $Root ([string]$script:AppId) $AppApk
     $attI = Get-ApkAttest $Root $inst   # v3.65.12: o Arquiteto atestou o app instalado — vale como conferido
     if ($attI) { $script:Fresh.checked = $true; $script:Fresh.reason = ''; $script:Fresh.attest = [string]$attI.why; [Console]::Out.WriteLine("accept: o app instalado ($($script:AppId)) foi atestado pelo Arquiteto como o código da árvore ($([string]$attI.why)) — segue (v3.65.12)"); return 0 }
@@ -489,7 +489,7 @@ function Invoke-Accept($Blocks, $Cfg, $Health, $Repair) {
         if ($st.Stale) {
             # v3.65.12: o Arquiteto atestou estes bytes (a recusa era alarme falso da conferência) → segue com o APK.
             $att = Get-ApkAttest $Root (Get-FileHash12 $appApk)
-            if ($att) { $script:ApkAttest = $att; $st.Stale = $false; [Console]::Out.WriteLine("accept: o APK $(& $relX $appApk) foi atestado pelo Arquiteto como o código da árvore ($([string]$att.why)) — segue, sem a recusa por idade (v3.65.12)") }
+            if ($att) { $script:ApkAttest = $att; $st.Stale = $false; try { $null = Add-PluginOccurrence $Root "apk $([string]$att.hash)" 'o accept recusou como velho um APK com o código da árvore' ([string]$att.why) } catch { }; [Console]::Out.WriteLine("accept: o APK $(& $relX $appApk) foi atestado pelo Arquiteto como o código da árvore ($([string]$att.why)) — segue, sem a recusa por idade (v3.65.12)") }
         }
         if ($st.Stale) {
             $fr = & $relX $st.File

@@ -10,12 +10,13 @@
 #   impasse.ps1 close -Id <id> -Summary "<a decisão em frase simples>" -Ref "<arquivo>#<âncora>" [-Allow "<cmd>;<cmd>"]
 #   impasse.ps1 ladder -Summary "<o que o degrau 1 concluiu>" [-Type <tipo que sobe> -Detail "<o que muda para o usuário>"]
 #                      [-Text "<a pergunta em linguagem simples>"] [-Ref "<arquivo>"]   (v3.68.2: a rota em espera passa a ready)
+#   impasse.ps1 occurrence -Part <T-ID ou achado> -Text "<o sintoma>" [-Detail ..]   (v3.81.5: defeito do plugin → note.md, sem abrir impasse)
 #   impasse.ps1 owner -Path <arquivo>
 #   impasse.ps1 list [-Trail S7|B-002] [-Format plain|review]
 # Exit 0 · 2 = erro de uso ou evidência que falta · 3 = já decidido (ou em andamento) — aplique a decisão mostrada.
 
 param(
-    [Parameter(Position = 0, Mandatory = $true)][ValidateSet('raise', 'close', 'owner', 'list', 'ladder')][string]$Action,
+    [Parameter(Position = 0, Mandatory = $true)][ValidateSet('raise', 'close', 'owner', 'list', 'ladder', 'occurrence')][string]$Action,
     [string]$Type = '',
     [string]$Part = '',
     [string]$Subject = '',
@@ -63,6 +64,15 @@ function Update-Board($Tr) {
 function Get-NextImpasseId($Tr) {
     $n = @(Read-ImpasseEvents $Tr.Path | Where-Object { [string]$_.event -in 'raise', 'refused' }).Count
     return "$($Tr.Id)-I$($n + 1)"
+}
+
+# ---------- occurrence (v3.81.5) ----------
+# Só registra: quem acha o defeito segue o trabalho pelo contorno; quem precisa de decisão usa o raise -Type plugin-failure.
+if ($Action -eq 'occurrence') {
+    if (-not $Part.Trim() -or -not $Text.Trim()) { Fail 'occurrence pede -Part <T-ID ou achado> e -Text "<o sintoma>".' }
+    $okO = Add-PluginOccurrence $Root "$($Part.Trim()) · $((Get-TextHash $Text.Trim()).Substring(0, 6))" $Text $Detail
+    Out $(if ($okO) { "impasse occurrence: registrada em .team-project/note.md ($($Part.Trim())) — o /review a leva ao plugin. Siga pelo contorno." } else { "impasse occurrence: já estava em .team-project/note.md ($($Part.Trim())) — nada a gravar." })
+    exit 0
 }
 
 if ($Action -eq 'owner') {
@@ -161,7 +171,7 @@ if ($Action -eq 'ladder') {
         $lst = ($team | ForEach-Object { "$($_.Id): causa $($_.C.Cause) → $(Get-ImpasseOwnerName $_.C.Owner) ($($_.C.Label))" }) -join '; '
         $plg = @($team | Where-Object { $_.C.Type.type -eq 'plugin-failure' -or $_.C.Cause -eq 'executor' })
         Fail ("a rota tem causa do time, que não sobe ao stakeholder (matriz §1d): $lst. O dono resolve; " +
-            $(if ($plg.Count) { "a falha do plugin vai a .team-project/note.md como ocorrência ([plugin] no início do item) e a Task segue com o dono. " } else { '' }) +
+            $(if ($plg.Count) { "a falha do plugin vai a impasse.ps1 occurrence -Part <T-ID> -Text '<o sintoma>' e a Task segue com o dono. " } else { '' }) +
             "Se o time não tem como seguir e o que resta é conviver sem a prova ou mudar o que a parte entrega, passe o tipo que sobe: -Type accepted-risk -Detail ""<o que muda para o usuário>"" (ou scope, schedule).")
     }
     $concl = "$($Summary.Trim())$(if ($Ref) { " ($($Ref.Trim()))" })"

@@ -5493,7 +5493,7 @@ $gj659 = [System.IO.File]::ReadAllText((Join-Path $s659 'gate.json'), $utf8) | C
 Check 'v3.65.13: com a falha nova, o degrau 2 também recomeça' @{ Code = 0; Out = "PO=$(if ($gj659.escalated.PSObject.Properties['S1-F1/po']) { 'sim' } else { 'nao' })" } 0 @('PO=nao')
 & $round659 7 "passo 'tap c.d': Position out of bounds" 'executor'
 $r = & $g63 $p659
-Check 'v3.65.13: causa executor → QA registra a ocorrência de plugin em note.md e contorna no .scn, com os contornos em ordem (estado inicial da tela primeiro) e o PO no lugar do stakeholder' $r 0 @('executor do plugin: S1-F1 → /qa', 'PARA O STAKEHOLDER: .*ferramenta de teste do time, não do app', 'note\.md como ocorrência de plugin', 'volte a tela ao estado inicial antes do passo \(restart; back; tocar em outra aba e voltar\)', 'cita os verbos de standards/scenario-language\.md', '\*\*Para o PO:\*\*', '^(?![\s\S]*formulário ao stakeholder)')
+Check 'v3.65.13: causa executor → QA registra a ocorrência de plugin em note.md e contorna no .scn, com os contornos em ordem (estado inicial da tela primeiro) e o PO no lugar do stakeholder' $r 0 @('executor do plugin: S1-F1 → /qa', 'PARA O STAKEHOLDER: .*ferramenta de teste do time, não do app', 'impasse\.ps1 occurrence -Part <ID do achado>', 'grava em \.team-project/note\.md', 'volte a tela ao estado inicial antes do passo \(restart; back; tocar em outra aba e voltar\)', 'cita os verbos de standards/scenario-language\.md', '\*\*Para o PO:\*\*', '^(?![\s\S]*formulário ao stakeholder)')
 
 # ----- v3.65.5 · sprint 6 do projeto piloto (21/11): rodadas focadas sem nada mudado e a metade do teste sem dono -----
 # S1-F1 (design) resolvido como code, com a parte do .scn ainda não aplicada; S1-F2 (scenario) com um "done" que a rodada
@@ -6359,7 +6359,7 @@ Check 'v3.65.10: portão com o accept recusado (app de antes do código) → rec
 # v3.65.12 (garden S6, 22/11): o operator devolveu "o mesmo hash" sem repetir o aceite — o mesmo result.json não pede a mesma
 # reconstrução de novo (era o laço): vai ao Arquiteto, sem formulário.
 $r = & $g63 $pg10
-Check 'v3.65.12: o mesmo result.json recusado depois do pedido de reconstruir → Arquiteto (o build é do time), sem formulário nem novo pedido ao operator' $r 0 @('a reconstrução pedida não deu um app com o código da árvore → /arc question', 'team:architect', 'Primeiro confira se a recusa procede', 'alarme falso da conferência do plugin\. Grave \.team-project/apk-attest\.json', '\.team-project/note\.md um item .defeito do plugin', 'Ache a causa no caminho da fonte ao APK', 'accept\.ps1 -Task S1 -Resume', 'nada vai ao stakeholder', 'você não precisa fazer nada', '^(?![\s\S]*formulário)', '^(?![\s\S]*team:operator)')
+Check 'v3.65.12: o mesmo result.json recusado depois do pedido de reconstruir → Arquiteto (o build é do time), sem formulário nem novo pedido ao operator' $r 0 @('a reconstrução pedida não deu um app com o código da árvore → /arc question', 'team:architect', 'Primeiro confira se a recusa procede', 'alarme falso da conferência do plugin\. Grave \.team-project/apk-attest\.json', 'registra sozinho a ocorrência de plugin', 'Ache a causa no caminho da fonte ao APK', 'accept\.ps1 -Task S1 -Resume', 'nada vai ao stakeholder', 'você não precisa fazer nada', '^(?![\s\S]*formulário)', '^(?![\s\S]*team:operator)')
 $r = & $g63 $pg10
 Check 'v3.65.12: o mesmo aceite recusado depois do Arquiteto → degrau 1 (porta única v3.70.0), e a fala sem build, cache, hash nem arquivo' $r 0 @('PRÓXIMA AÇÃO: degrau 1 — [^\r\n]*o Arquiteto já tratou a geração do app', 'PARA O STAKEHOLDER: Apareceu um problema técnico', '^(?![\s\S]*PARA O STAKEHOLDER:[^\r\n]*(apk|hash|cache|build|APK))')
 # Recusado de novo por um aceite novo (o operator repetiu o aceite): a 2ª recusa vai ao Arquiteto, a 3ª ao stakeholder.
@@ -6493,6 +6493,23 @@ Check 'v3.65.11 item 1: já medida de novo (gate.json → noop), a prova é a me
 $r = & $g63 $pg12
 $sum12 = Join-Path $pg12 '.team-project/sprints/1/proof/S1/round-2/abertos.md'; $st12 = if (Test-Path -LiteralPath $sum12) { [System.IO.File]::ReadAllText($sum12, $utf8) -replace '\s+', ' ' } else { 'SEM-RESUMO' }
 Check 'v3.65.11 item 4: depois do Arquiteto, a rodada focada do QA lê o resumo dos achados abertos (abertos.md, com o último veredito), não o validation.md inteiro' @{ Code = $r.Code; Out = "$($r.Out)`nSUM=$st12" } 0 @('revisar o veredito \(QA, instância nova, rodada 2 focada\)', 'resumo dos achados abertos: \.team-project/sprints/1/proof/S1/round-2/abertos\.md', 'não releia o validation\.md inteiro', 'SUM=.*Último veredito:\*\* .*reprovado.*\| S1-F1 \| T-001 \| SC-1 falha')
+# v3.81.5 (garden S9): achados independentes, e a correção já fechada quando o portão mediu.
+$pg815g = Join-Path $tmp 'v3815-grupos'; Copy-Item -LiteralPath $pg12 -Destination $pg815g -Recurse
+Put $pg815g '.team-project/sprints/1/sprint-backlog.md' "# SB`n`n## História H-1 — x`n`n| ID | Task | Est. | Dono | Depende de | Plano | Evidência | Cenários |`n|---|---|---|---|---|---|---|---|`n| $ok10 T-001 | a | 1 | dev | — | — | — | SC-1 |`n| $ok10 T-002 | b | 1 | dev | — | — | — | — |`n"
+Remove-Item -LiteralPath (Join-Path $pg815g '.team-project/sprints/1/gate'), (Join-Path $pg815g '.team-project/sprints/1/proof') -Recurse -Force -ErrorAction SilentlyContinue
+Put $pg815g '.team-project/sprints/1/gate.json' (@{ round = 1; judged = @{ prod = $prod12; scn = $scn12; accept = '2026-11-21 21:13:35'; quality = '2026-11-21 21:00:00'; qs = '' } } | ConvertTo-Json -Depth 4)
+Put $pg815g '.team-project/sprints/1/validation.md' "# V`n**Veredito:** $fail63 reprovado — 2026-11-21`n`n## Frentes`n| Front | State | Round | Proof |`n|---|---|---|---|`n| review | fail | 1 | x |`n`n## Achados`n| ID | Task | Achado | Onde | Cause | Owner | State |`n|---|---|---|---|---|---|---|`n| S1-F1 | T-001 | soma errada | src/a.ts:1 | code | dev | open |`n| S1-F2 | T-002 | título errado | src/c.ts:1 | code | dev | open |`n"
+$r = & $g63 $pg815g
+Check 'v3.81.5 portão: dois achados sem relação → duas correções no mesmo passo, cada uma com o seu ID' $r 0 @('abrir 2 correções do portão, uma por achado independente \(causa code\): Q-S1, Q-S1b', 'Q-S1: S1-F1 na coluna Task', 'Q-S1b: S1-F2 na coluna Task', 'uma de cada vez')
+# 6: a correção já fechada quando o portão mediu não pede medição nova
+$pg815 = Join-Path $tmp 'v3815-noop'; Copy-Item -LiteralPath $pg815g -Destination $pg815 -Recurse
+Put $pg815 '.team-project/sprints/1/sprint-backlog.md' "# SB`n`n## História H-1 — x`n`n| ID | Task | Est. | Dono | Depende de | Plano | Evidência | Cenários |`n|---|---|---|---|---|---|---|---|`n| $ok10 T-001 | a | 1 | dev | — | — | — | SC-1 |`n`n## Correção do portão — sprint 1`n`n| ID | Task | Est. | Dono | Depende de | Plano | Evidência | Cenários |`n|---|---|---|---|---|---|---|---|`n| $ok10 Q-S1 | corrige S1-F1 | 1 | dev | — | — | — | SC-1 |`n"
+Put $pg815 '.team-project/sprints/1/delivery/Q-S1.md' "## Entrega — Q-S1`n"
+$dq815 = Get-Item -LiteralPath (Join-Path $pg815 '.team-project/sprints/1/delivery/Q-S1.md')
+$dq815.LastWriteTime = [datetime]'2026-11-21 20:00:00'; $r1 = & $g63 $pg815
+Put $pg815 '.team-project/sprints/1/gate.json' (@{ round = 1; judged = @{ prod = $prod12; scn = $scn12; accept = '2026-11-21 21:13:35'; quality = '2026-11-21 21:00:00'; qs = '' } } | ConvertTo-Json -Depth 4)
+$dq815.LastWriteTime = [datetime]'2026-11-21 22:00:00'; $r2 = & $g63 $pg815
+Check 'v3.81.5 portão: a Q-S fechada antes da medição não pede medir de novo; fechada depois, pede' @{ Code = 0; Out = "A=$([bool]($r1.Out -match 'fechou sem mudar nada desde a medição')) B=$([bool]($r2.Out -match 'fechou sem mudar nada desde a medição'))" } 0 @('^A=False B=True')
 # A declaração do APK inferida do disco.
 $pa11 = Join-Path $tmp 'v36511-apk'
 Put $pa11 'source/dist/garden-T-063-debug.apk' 'a'; Put $pa11 'source/dist/garden-Q-S6d-debug.apk' 'bb'; Put $pa11 'source/capacitor.config.ts' 'x'; Put $pa11 'source/src/main.ts' 'x'; Put $pa11 'source/node_modules/pkg/lixo.apk' 'z'
@@ -7748,7 +7765,7 @@ $startBody81 = $run81.Substring($run81.IndexOf("if (`$Action -eq 'start') {"))
 $startBody81 = $startBody81.Substring(0, $startBody81.IndexOf('$rxS = $srS.Rx'))
 $fnRules81 = @([regex]::Matches($run81.Substring($run81.IndexOf('function Get-StartRefusals'), 4000), "& \`$add '([^']+)'") | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
 $caseRules81 = @([regex]::Matches($startBody81, "(?m)^\s+'([^']+)' \{") | ForEach-Object { $_.Groups[1].Value })
-Check 'v3.81.0 I1: o start não confere nada por conta própria — cada recusa de plano dele é uma regra da Get-StartRefusals (a mesma do next)' @{ Code = 0; Out = "FN=$($fnRules81 -join ',')`nSTART=$($caseRules81 -join ',')`nOWN=$(@($caseRules81 | Where-Object { $fnRules81 -notcontains $_ }).Count)`nDIRECT=$([regex]::Matches($startBody81, 'Get-PlanPrereqGaps|Get-DecisionCommandGaps|Get-PlanRulerExceptions|Get-OversizedPlan|Get-ReplanState|Get-LeftoverState').Count)`nNEXT=$($run81.Contains('$sgx = Invoke-StartGate $next'))" } 0 @('OWN=0', 'DIRECT=0', 'NEXT=True', 'FN=bloqueada,replan,sobra,comandos,negado,dependência,exceções,tamanho')
+Check 'v3.81.0 I1: o start não confere nada por conta própria — cada recusa de plano dele é uma regra da Get-StartRefusals (a mesma do next)' @{ Code = 0; Out = "FN=$($fnRules81 -join ',')`nSTART=$($caseRules81 -join ',')`nOWN=$(@($caseRules81 | Where-Object { $fnRules81 -notcontains $_ }).Count)`nDIRECT=$([regex]::Matches($startBody81, 'Get-PlanPrereqGaps|Get-DecisionCommandGaps|Get-PlanRulerExceptions|Get-OversizedPlan|Get-ReplanState|Get-LeftoverState').Count)`nNEXT=$($run81.Contains('$sgx = Invoke-StartGate $next'))" } 0 @('OWN=0', 'DIRECT=0', 'NEXT=True', 'FN=bloqueada,replan,sobra,aprovados,comandos,negado,dependência,exceções,tamanho')
 # I2 (estático): nenhuma saída do run.ps1 manda a sessão acertar arquivo que um script lê para decidir
 $sess81 = @([regex]::Matches($run81, '(?m)^[^#\r\n]*(Out|WriteLine)\b[^\r\n]*a sessão (acrescenta|acerta|corrige|atualiza|edita|escreve)[^\r\n]*') | ForEach-Object { $_.Value })
 $sessG81 = @([regex]::Matches($run81, '(?m)^[^#\r\n]*(Out|WriteLine)\b[^\r\n]*a sessão grava em (?!\.team-project/guards\.json)[^\r\n]*') | ForEach-Object { $_.Value })
@@ -7787,6 +7804,75 @@ Check 'v3.81.0 I4: o retrato do laço ignora o Resumo, as Rodadas e a previsão 
 # D-2: o campo fixo da decisão do GAP
 $o81d = & $lib63 "(Get-PlanPrereqTasks '# P`n`n**Decisão do GAP T-132b (2026-12-21):** opção A.`n**Depende de (decisão do GAP):** T-159, T-203`n' 'T-132b') -join ','"
 Check 'v3.81.0 D-2: "**Depende de (decisão do GAP):** T-…" no plano é espera, como a §3' @{ Code = 0; Out = $o81d } 0 @('^T-159,T-203$')
+# ===== v3.81.5 — avaliação do S9 do garden =====
+# 1: passos incompletos não fecham (T-143: "0 de 3" com o verify verde)
+$p815 = Join-Path $tmp 'v3815-passos'; New-Project $p815
+Remove-Item -LiteralPath (Join-Path $p815 '.team-project/sprints/1/evidence/T-041.md') -Force
+$dl815 = { param([string]$Passos) "## Entrega — T-041 Endpoint`n`n$Passos`n`n### Verificação`n``````n> verify full T-041`nverify full T-041 · tudo exit 0`n``````n`n### Documentos vivos (R12)`n**Estado:** a consolidar no fim do sprint — 03-architecture §4`n`n### Não fiz (fora do plano)`nnada`n" }
+Put $p815 '.team-project/sprints/1/delivery/T-041.md' (& $dl815 '**Passos concluídos:** 0 de 3 — a G14 negou o npm install')
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p815)
+Check 'v3.81.5 R7-passos: "Passos concluídos: 0 de 3" com o verify verde não fecha' $r 1 @('\| R7-passos \| falhou.*0 de 3 passos', 'Não fecha')
+Put $p815 '.team-project/sprints/1/delivery/T-041.md' ((& $dl815 '**Passos concluídos:** 0 de 3') + "`n" + (& $dl815 '**Passos concluídos:** 3 de 3'))
+$r = Invoke-Check 'close.ps1' @('-Task', 'T-041', '-Root', $p815)
+Check 'v3.81.5 R7-passos: vale a seção mais recente (3 de 3) → fecha' $r 0 @('\| R7-passos \| ok.*3 de 3 passos')
+# 1b: a instalação aprovada no ③ vem antes do dev
+$p815i = Join-Path $tmp 'v3815-instala'; $sb815i = & $new81 $p815i -SkipVersionPass
+Edit-File $sb815i "| $red81 T-041 |" "| $($e.ok) T-041 |"
+Edit-File $sb815i '## Entradas fora da Planning' "## Comandos do run`n`n| # | Comando | Tasks |`n|---|---|---|`n| C1 | ``npm install -D left-pad`` | T-041a |`n| C2 | ``npm install -D outro`` | T-099 |`n| C3 | ``npm ci`` | T-041a |`n`n## Entradas fora da Planning"
+Put $p815i '.team-project/sprints/1/plan/T-041a-x.md' "# Plano de Implementação — T-041a x`n"
+Put $p815i 'package.json' '{ "devDependencies": { } }'; Put $p815i '.team-project/guards.json' '{ "disabled": [] }'
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041a', '-Root', $p815i)
+Check 'v3.81.5 start: instalação aprovada no ③ e não feita → recusa com a rota da sessão; a de outra Task e o npm ci não contam' $r 2 @('depende de instalação aprovada no ③ que ainda não foi feita — npm install -D\s+left-pad\.', 'falta\s+instalar', 'allow -Ran', '^(?![\s\S]*dispatch: developer)')
+$r1 = Invoke-Check 'run.ps1' @('next', '-Root', $p815i); $r = Invoke-Check 'run.ps1' @('next', '-Root', $p815i)
+Check 'v3.81.5 next: a sessão roda o comando aprovado, sem executor nem formulário; repetido, não vira 🔴' @{ Code = $r.Code; Out = "$($r1.Out)`n==2`n$($r.Out)`nSB=$([System.IO.File]::ReadAllText($sb815i, $utf8))" } 0 @('^[\s\S]*falta rodar o que o stakeholder já aprovou no ③: npm install -D left-pad[\s\S]*==2[\s\S]*rode: npm install -D left-pad', '^(?![\s\S]*team:task-runner)', '^(?![\s\S]*\| 🔴 T-041a \|)')
+$r = Invoke-Check 'run.ps1' @('allow', '-Ran', 'npm install -D left-pad', '-Root', $p815i)
+$r2 = Invoke-Check 'run.ps1' @('allow', '-Commands', 'docker compose run', '-Root', $p815i)
+$ca815 = [System.IO.File]::ReadAllText((Join-Path $p815i '.team-project/sprints/1/commands-asked.json'), $utf8)
+Check 'v3.81.5 allow -Ran: registra sem liberar, e o allow seguinte não apaga o registro' @{ Code = $r.Code; Out = "$($r.Out)`nJ=$ca815" } 0 @('registrado como executado — npm install -D left-pad', '"ran":\["npm install -D left-pad"\]', '"allowed":\["docker compose run"\]')
+$r = Invoke-Check 'run.ps1' @('start', '-Task', 'T-041a', '-Root', $p815i)
+Check 'v3.81.5 start: com o registro da sessão, a Task segue ao dev' $r 0 @('dispatch: developer · T-041a')
+$g815 = "@(Get-ApprovedInstallGaps '$p815i' '$(Join-Path $p815i '.team-project/sprints/1')' '1' 'T-041a' @()).Count"
+Put $p815i 'package.json' '{ "devDependencies": { "left-pad": "^1.3.0" } }'
+$o815 = & $lib63 $g815
+Check 'v3.81.5: o pacote já no package.json conta como instalado, sem registro' @{ Code = 0; Out = "N=$o815" } 0 @('^N=0')
+# 2: o conteúdo decide o APK
+$pa815 = Join-Path $tmp 'v3815-apk'
+Put $pa815 '.team-project/guards.json' '{ "targets": { "android": { "package": "br.x", "apk": "dist/app-*-debug.apk", "apkSources": ["src"] } } }'
+Put $pa815 'src/a.ts' "export const a = 1`n"; Put $pa815 'src/b.ts' "export const b = 1`n"
+$ErrorActionPreference = 'Continue'; & git -C $pa815 init -q 2>$null; Put $pa815 '.gitignore' ".team-project/`ndist/`n"; & git -C $pa815 add -A 2>$null; & git -C $pa815 -c user.email=t@t -c user.name=t commit -qm i 2>$null; $ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force (Join-Path $pa815 'dist') | Out-Null
+$ap815 = Join-Path $pa815 'dist/app-1-debug.apk'; [System.IO.File]::WriteAllBytes($ap815, [byte[]](1..200)); (Get-Item $ap815).LastWriteTime = (Get-Date).AddMinutes(-30)
+$st815 = "`$s = Get-ApkStaleness '$ap815' '$pa815'; 'ST=' + `$s.Stale"
+$k1 = & $lib63 $st815
+$null = & $lib63 "Save-ApkSourceTree '$pa815' (Get-FileHash12 '$ap815') (Get-WorkTree '$pa815')"
+$k2 = & $lib63 $st815
+Put $pa815 'src/b.ts' "export const b = 2`n"
+$k3 = & $lib63 $st815
+$null = & $lib63 "Save-ApkSourceTree '$pa815' (Get-FileHash12 '$ap815') (Get-WorkTree '$pa815')"
+$k4 = & $lib63 $st815
+Check 'v3.81.5 APK: sem registro vale a data; com a árvore registrada, data nova e conteúdo igual não é velho; conteúdo mudado é, e a 1ª árvore não se troca' @{ Code = 0; Out = "K1=$k1`nK2=$k2`nK3=$k3`nK4=$k4" } 0 @('K1=ST=True', 'K2=ST=False', 'K3=ST=True', 'K4=ST=True')
+$r = Invoke-Check 'impasse.ps1' @('occurrence', '-Part', 'S1-F1', '-Text', 'o toque foi recusado', '-Root', $pa815)
+$r2 = Invoke-Check 'impasse.ps1' @('occurrence', '-Part', 'S1-F1', '-Text', 'o toque foi recusado', '-Root', $pa815)
+$nt815 = [System.IO.File]::ReadAllText((Join-Path $pa815 '.team-project/note.md'), $utf8)
+Check 'v3.81.5 impasse.ps1 occurrence: grava a ocorrência de plugin no note.md uma vez, sem abrir impasse' @{ Code = $r.Code + $r2.Code; Out = "$($r.Out)`n$($r2.Out)`nN=$([regex]::Matches($nt815, '(?m)^- \[plugin\] \*\*Ocorrência de plugin\*\*').Count)" } 0 @('registrada em \.team-project/note\.md \(S1-F1\)', 'já estava em', 'N=1')
+# 4: Vale para em texto livre
+$o815p = & $lib63 "foreach (`$x in 'todas', 'T-101 e T-102', '``src/**`` · completa a D-53', 'T-183 e toda Task que feche com gate', 'plano: gate (só no S9)', 'T-150 (código atrás de ``isNative()`` espionado)', 'T-240 (e a regra em ``**Mutações:**``)') { `"`$(@(Get-ScopeProse `$x).Count)`" }"
+Check 'v3.81.5 Vale para: IDs ligados por "e" e a nota "completa a D-n" se leem; a frase livre, não' @{ Code = 0; Out = ($o815p -replace '\s+', ' ') } 0 @('^\s*0 0 0 1 0 0 0\s*$')
+$p815d = Join-Path $tmp 'v3815-vale'; New-Project $p815d
+Put $p815d '.team-project/architect/decisions/S1.md' "# Decisões do sprint 1`n`n## D-1 — Gate`n**Vale para:** T-041 e toda Task que feche com o gate`n**Origem:** processo`n**Lição:** projeto`nRode o gate.`n"
+$r = Invoke-Check 'plan.ps1' @('-Plan', (Join-Path $p815d '.team-project/sprints/1/plan/T-041-export.md'), '-Root', $p815d)
+Check 'v3.81.5 regra 29: a decisão com Vale para em texto livre aparece no plano da Task que ela cita' @{ Code = 0; Out = $r.Out } 0 @('decisões\s*\|[^\r\n]*D-1: \*\*Vale para\*\* com texto que o script não lê')
+# 5: achados independentes → correções separadas
+$o815g = & $lib63 "`$f = @([pscustomobject]@{id='F1';task='T-1';text='SC-1 a';where='x.ts:1'}, [pscustomobject]@{id='F2';task='T-2';text='SC-2 b';where='src/y.ts:4'}, [pscustomobject]@{id='F3';task='T-3';text='c';where='src/y.ts:9 result.json'}, [pscustomobject]@{id='F4';task='T-4';text='d';where='z.scn result.json'}); `$g = Group-Findings `$f; (@(`$g) | ForEach-Object { (@(`$_) | ForEach-Object { `$_.id }) -join '+' }) -join ' ; '; 'UM=' + (Group-Findings @(`$f[1], `$f[2])).Count"
+Check 'v3.81.5 Group-Findings: junta pelo mesmo arquivo de código, não pela prova comum; relacionados dão um grupo só' @{ Code = 0; Out = $o815g } 0 @('^F1 ; F2\+F3 ; F4\s+UM=1')
+# o lembrete da ocorrência de plugin
+$p815o = Join-Path $tmp 'v3815-ocorrencia'; New-Project $p815o
+Put $p815o '.team-project/architect/decisions/S1.md' "# Decisões do sprint 1`n`n## D-3 — Mutação`n**Vale para:** todas`n**Origem:** processo`n**Lição:** plugin`nRode à mão.`n"
+$oc815 = "'N=' + (Get-PluginOccurrenceNote '$p815o' '$(Join-Path $p815o '.team-project/sprints/1')' '1')"
+$c1 = & $lib63 $oc815
+Put $p815o '.team-project/sprints/1/review.md' "# Review`n`n**Ocorrência de plugin:** <nenhuma | investigar | ignorar — a escolha>`n"; $c2 = & $lib63 $oc815
+Put $p815o '.team-project/sprints/1/review.md' "# Review`n`n**Ocorrência de plugin:** ignorar — 2026-12-31`n"; $c3 = & $lib63 $oc815
+Check 'v3.81.5 ocorrência de plugin sem escolha → lembrete; a linha do modelo não conta; com a escolha, silêncio' @{ Code = 0; Out = "C1=$c1`nC2=$c2`nC3=$c3" } 0 @('C1=N=1 ocorrência\(s\) de plugin sem escolha \(D-3\)', 'C2=N=1 ', 'C3=N=\s*$')
 # ==== fim dos casos ====
 try { Stop-Process -Id $script:watchdog.Id -Force -ErrorAction SilentlyContinue } catch { }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
