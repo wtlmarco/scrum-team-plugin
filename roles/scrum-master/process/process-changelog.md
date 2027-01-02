@@ -13,6 +13,7 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 | Versão | O que mudou |
 |---|---|
+| [`v3.79`](process-changelog-archive.md) | O código da Task no commit dela: cada papel entra e sai por um contrato que o script confere, e o trabalho alheio nunca se descarta (SM + Arquiteto + Dev) — 18/12/2026 |
 | [`v3.78`](process-changelog-archive.md) | O quadro para quem acompanha: o Agora dentro do Resumo, o burndown pelo Registro e as decisões pendentes pela mesma lista do aviso (SM) — 15/12/2026 |
 | [`v3.77`](process-changelog-archive.md) | A mesma mudança em vários arquivos é uma Task só: a série conta uma receita no teto de 6, com critério que um comando confere (Arquiteto + Dev) — 14/12/2026 · *com addendum v3.77.1* |
 | [`v3.76`](process-changelog-archive.md) | Os planos que leem o mesmo código saem de um Arquiteto só: o grupo cresce até o contexto que ele ocupa, e a falta de ficha deixa de mandar a História inteira (SM + Arquiteto) — 14/12/2026 |
@@ -120,6 +121,34 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 
 ---
 
+## v3.82 — Uma entrega, uma versão: cada sprint e cada fix fecha com a branch, o pacote, as novidades e a tag da mesma versão, e o SM responde por isso (SM + PO) — 02/01/2027
+
+**Instrução:** (stakeholder, 02/01/2027) "o versionamento, a definição da branch de trabalho e a numeração da apk, tudo está sem um padrão consistente e fecha-se cada sprint sem uma branch ou apk correspondente a uma versão e um fix do mesmo modo, faça uma averiguação pq precisa que alguém do time tome conta desses processos". Sobre a proposta: "sim, pode implementar com o Scrum Master como dono".
+**Classificação:** propriedade (o fechamento do pacote passa a ter dono: SM) · instrumento (`package.ps1` e `package-lib.ps1`, novos; `git-flow.ps1`; `run.ps1` `next`; `kanban.ps1`; `hooks/pre-tool.ps1` G8) · regra (`workflow-sprint.md` §Versão e pacote da entrega; `fix-run.md`; `sm-modes.md`; `artifact-ownership.md`; modelos da retrospectiva e do Sprint Backlog). Papéis movidos: 2 (SM: responde pelo fechamento do pacote; PO: escreve as novidades e propõe a 1ª casa).
+
+| Parte | Como fica |
+|---|---|
+| Número | Sprint sobe a 2ª casa, fix a 3ª, e o código interno sobe 1 a cada entrega. A 1ª casa só sobe por decisão do stakeholder, proposta pelo PO na Planning: quebra para quem já usa (backup antigo que não abre, reinstalação, dado que não migra) ou marco do produto. Zera as outras. |
+| Reserva | No início do sprint ou do bloco, uma linha em `.team-project/releases.md`. A branch leva a versão: `feat/v<versão>` ou `fix/v<versão>`. |
+| Escrita | O script grava a versão em todos os arquivos declarados, em commit próprio. Ninguém a digita. |
+| Novidades | O PO escreve o texto para quem usa, antes do portão. Sem nada a contar, o motivo fica no registro. |
+| Pacote | O operator roda `package.ps1 build`. |
+| Fechamento | O `git-flow.ps1 finish` confere tudo antes de qualquer commit, push ou tag. Falhou um item, nada é feito. |
+| Quadro | O sprint fechado é gravado uma última vez, com a Review feita. O seguinte não abre com a entrega anterior pendente. |
+
+**Por quê:** no garden, a versão do S9 repetiu a do S8 e dois APKs diferentes saíram com o mesmo número e o mesmo código. Diante de um aparelho, ninguém sabia dizer o que estava instalado. A matriz de propriedade só tinha dono para a versão do próprio plugin. O quadro congelava um passo antes do fim em três sprints seguidos, porque a regra de não mexer no sprint fechado valia antes da última gravação.
+
+**Quem passa a ser cobrado de forma diferente:** o SM não fecha o sprint com a versão só reservada. O PO escreve as novidades e, na Planning, diz se há caso de 1ª casa. O operator gera o pacote pelo script, e não por comando solto. O stakeholder segue com o push, o PR, a instalação e a decisão da 1ª casa.
+
+**Conflitos:** a v3.65.14 (branch `feat/sprint-<n>` e `fix/<bloco>`) vale para o projeto sem a chave `release` e para o run que já estava aberto. A R18 trata só da versão do plugin e segue igual.
+
+**Como saberemos que funcionou (no próximo sprint do garden):** uma linha em `releases.md`, uma tag e um APK por entrega, com o número lido do próprio APK igual ao da branch; o quadro do S10 com a Review feita.
+
+**Projeto antigo:** sem a chave `release`, nada disto roda. Com ela, o sprint aberto continua na branch em que está e recebe a versão no fechamento.
+
+**Evidência (R19):** `Get-ApkIdentity` nos 5 APKs do garden → igual ao `aapt2`; `kanban.ps1` novo numa cópia do S7, do S8 e do S9 → Review feita e consumo inalterado; `run-all-tests.ps1 -Full` → 1767 casos · 0 falharam · FIM exit=0 · C3 ok
+
+**Pendente do stakeholder:** nada.
 ## v3.81 — As invariantes do run: o next só manda o que o start aceita, o script grava o estado que confere, o bloqueio é dado e o que se repete sobe na 2ª vez (SM + Arquiteto) — 22/12/2026
 
 **Instrução:** (stakeholder, 21/12/2026) sobre o S9 do garden, parado com a T-132b mandada 4 vezes e recusada 4 vezes: "não entendi pq esses erros ainda acontecem com tanto já mexemos no plugin, avalie melhor profundamente". No formulário: D-1 não congelar, mas a atualização põe as Tarefas abertas no modelo novo; D-2 o script anota a dependência da decisão do GAP; D-3 2 vezes para tudo; D-4 o 🔴 que segura outra sobe na hora; D-5 tirar o pedido à sessão; D-6 uma versão só. Plano em `melhorias/plano-invariantes-do-run.md`.
@@ -162,35 +191,6 @@ Este documento viaja com o time na replicação: é a memória de por que cada r
 **Projeto antigo:** o primeiro `next` da versão nova confere os planos que não começaram. No garden, a T-162 e mais 10 planos têm a dependência da §3 fora do quadro.
 
 **Evidência (R19):** `plan.ps1` no plano da T-162 do garden → `dependência | falhou` pela T-155; a classe dos 🔴 do S9 bate com a análise (régua:Q1 5, régua:Q27 3, comando-recusado 2, dependência 1); `run-all-tests.ps1 -Only 'v3\.80'` → 21 casos · 0 falharam · `-Full` → 1690 casos · 0 falharam · FIM exit=0 · C3 ok
-
-**Pendente do stakeholder:** nada.
-
----
-
-## v3.79 — O código da Task no commit dela: cada papel entra e sai por um contrato que o script confere, e o trabalho alheio nunca se descarta (SM + Arquiteto + Dev) — 18/12/2026
-
-**Instrução:** (stakeholder, 18/12/2026) sobre o bloqueio da T-147 no garden: "quero uma versão de correção, mas antes quero uma análise profunda para um caminho sem puxadinho"; "Não existe um protocolo de entrada e saída para cada um com regras explícitas que deveriam impedir isso?". No formulário: D1 o commit leva tudo o que a Task mudou; D2 linha **Movimento:**; D3 "Ele deve perguntar seguindo a escada de responsabilidade até chegar a mim se necessário"; D4 vale o relatório do dev; D5 uma versão só; D7 o plano por contratos. Plano em `melhorias/plano-v3.79-codigo-da-task-no-commit-dela.md`.
-**Classificação:** instrumento (`run.ps1` `done`, `start`, `next` e a ação `leftover`; `lib.ps1` `Get-TaskArea`, `Get-TaskCommitFiles`, `Invoke-ScopedCommit`, `Resolve-PendingOwners`, `Get-OpenGap`, `Get-DecisionCommandGaps`; `plan.ps1` regras 15 e 32; `close.ps1` R4; `hooks/pre-tool.ps1` G9; `quality-phases.ps1`) · regra (modelo `implementation-plan.md` regra 15; `agents/task-runner.md`). Papéis movidos: 1 (SM: decide o dono da sobra na área de uma Task, pelo `run.ps1 leftover`).
-
-| Contrato | O que o script confere |
-|---|---|
-| 1 · saída da Task | O ✅ gravado pelo `close.ps1 -Apply` leva o commit logo em seguida, também quando o `-Post` não confirma. O commit leva a área do plano e, na Task em construção, tudo o que ela mudou desde o início (o retrato `alheios.json` separa o que já estava lá). Commit que falha fica em `handoff/<ID>-uncommitted.json` e o `next` tenta de novo antes de qualquer outra Task. Checkpoint, fechamento e complemento seguem uma regra só. |
-| 2 · entrada da Task | Ao entrar na construção, o pendente vai ao dono: a Task aberta **que já começou** → checkpoint dela; a fechada → `<ID> (complemento)`. Task em 🟦 nunca começada não é dona de nada. Sem dono, ou com dois, na área da Task: o dev não começa, o `next` leva ao SM; se seguir, 🔴 com causa `outside` (degrau 1, depois o stakeholder). Fora da área: aviso. |
-| 3 · saída do Arquiteto | A decisão que o dev segue (bloco `**Decisão do GAP …:**` do plano e a `## D-<k>` que vale para a Task) passa pela mesma leitura de destrutivo, instalação, rede e push da lista de comandos; `git restore` e `git stash` entram como destrutivo. O `plan.ps1` reprova e o `start` recusa. |
-| 4 · entrada do done | Vale a seção mais recente do relatório do dev: `-Result ok` com 🔺 GAP aberto ali segue como GAP. |
-| régua | As linhas da Task vêm só dos commits com o id dela feitos depois do primeiro start. |
-
-**Por quê:** no S9 do garden, a T-142a e a T-142b fecharam ✅ pelo ramo do R24 sem commit; o código delas acabou nos commits "checkpoint" da T-207, da T-187 e da T-204, que nem tinham começado. A T-146 moveu dezenas de telas por script e o commit dela levou 2 arquivos. A D-18 mandava `git checkout --` para devolver o trabalho alheio, a G14 negava e a T-147 parou; o executor rodou `done -Result ok` sem ler o GAP do dev e o operator mediu 32 min de suíte numa árvore intocada.
-
-**Quem passa a ser cobrado de forma diferente:** o SM decide o dono da sobra (`run.ps1 leftover -Task <ID> -Owner <T-ID | chore> -By sm`), sem apagar nem desfazer nada. O Arquiteto declara `**Movimento:**` e não escreve decisão que descarte trabalho.
-
-**Conflitos:** a v3.64.0 (checkpoint de outra Task aberta no start) segue, só para Task que já começou. A v3.73.0 (régua pelo git blame) segue, com a data do início. A matriz de impasses não muda: a sobra sobe pela causa `outside`.
-
-**Como saberemos que funcionou (no próximo sprint do garden):** nenhuma Task ✅ sem commit com o id dela; nenhum commit "checkpoint" de Task em 🟦; nenhuma decisão com `git checkout --`; nenhum done `ok` medido com 🔺 GAP aberto.
-
-**Projeto antigo:** a sobra que já está no disco aparece no próximo start de cada Task. A D-18 do garden precisa ser reescrita (o `plan.ps1` da T-147 reprova até lá).
-
-**Evidência (R19):** o `plan.ps1` novo no plano da T-147 do garden → `comandos | falhou` pela decisão do GAP (`git checkout --`) e pela D-18 (`git checkout -- <arq>`); `run-all-tests.ps1 -Only 'v3\.79\.0|v3\.65\.0 A2-06'` → 82 casos · 0 falharam · `-Full` → 1669 casos · 0 falharam · FIM exit=0 · C3 ok
 
 **Pendente do stakeholder:** nada.
 

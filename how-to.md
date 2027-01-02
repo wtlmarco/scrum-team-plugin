@@ -730,6 +730,34 @@ O time roda o app de verdade para provar que ele funciona: no emulador ou aparel
 - **Escolher opção (v3.53.7):** `select <id> = <opção>` toca o combo, a lista suspensa ou o seletor, escolhe a opção pelo texto visível e, se o seletor abriu um diálogo com botão de confirmação, confirma. `"selectConfirm"` troca a expressão do botão (padrão `^(OK|Ok|Confirmar|Concluir|Pronto|Aplicar|Done)$`).
 - **"OCUPADO" no `verify`:** uma verificação anterior da mesma Task ainda está rodando, em geral de uma instância que caiu. O dev roda o mesmo comando com `-WaitBusySeconds 540`, que espera a anterior acabar e segue, sem pausar o run.
 
+### Versão e pacote de cada entrega (v3.82.0)
+
+Com a chave `release` no `.team-project/guards.json`, cada sprint e cada bloco de correções sai com uma versão, e a branch, o pacote (APK, instalador), o texto das novidades e a tag levam o mesmo número. Quem responde pelo fechamento é o Scrum Master.
+
+| Casa | Sobe quando | Exemplo |
+|---|---|---|
+| 1ª | **só você decide**, a pedido do PO na Planning: quebra para quem já usa (backup antigo que não abre, reinstalação) ou marco do produto | `2.00.00` |
+| 2ª | a cada sprint | `1.07.00` |
+| 3ª | a cada bloco de correções | `1.07.01` |
+
+O código interno (`versionCode`) sobe 1 em toda entrega. Para ligar, declare onde a versão está escrita e como o pacote é gerado:
+
+```json
+"release": {
+  "files": [ { "path": "package.json", "pattern": "(?m)^  \"version\": \"([^\"]+)\"" }, { "path": "android/app/build.gradle", "pattern": "(?m)^\\s*versionName \"([^\"]+)\"" } ],
+  "code": { "path": "android/app/build.gradle", "pattern": "(?m)^\\s*versionCode (\\d+)" },
+  "notes": "src/app/novidades.ts",
+  "build": "docker compose run --rm builder",
+  "output": "dist/app-debug.apk",
+  "artifact": "dist/app-v{versionDash}.apk"
+}
+```
+
+- **Ver o que já saiu:** `scripts/checks/package.ps1 status`, ou abra `.team-project/releases.md`.
+- **O fechamento confere antes de agir.** O `git-flow.ps1 finish` recusa a entrega com a versão diferente em algum arquivo, código repetido, novidades sem texto, alteração sem commit ou pacote velho. Do APK, ele lê a versão por dentro, e não pelo nome.
+- **O que fica com você:** o push quando `git.push` é `false`, o PR, a instalação e a decisão da 1ª casa.
+- **Sem a chave `release`**, a branch segue `feat/sprint-<n>` e nada disto é conferido.
+
 ### Problemas de instalação
 
 - **O plugin "some" na sessão.** O registro caiu em *user settings*, não no projeto: remova e refaça com `--scope project`. A forma do identificador também importa — `{"source":"github","repo":…}` e `{"source":"git","url":"….git"}` são dois identificadores para o mesmo marketplace, e misturá-los impede o resolvedor de casar o plugin com o cache.

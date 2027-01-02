@@ -150,6 +150,7 @@ Condicional a **ocorrência de plugin** (falha R27 persistente ≥ 2 · consumo 
 - **Ressalvas e débitos da Review registrados no Product Backlog:** <sim — com dono | nenhum>
 - **Consumo do sprint lido antes do fechamento:** <sim — seção acima preenchida, com modelo e ineficiências | n/a — o projeto não registra consumo>
 - **`plugin-report.md` escrito e relido contra vazamento de contexto do projeto:** <sim | n/a — não houve "investigar">
+- **Versão da entrega (v3.82.0):** <versão, reservada em `releases.md`; fecha no `git-flow.ps1 finish`, depois desta retrospectiva | sem pacote — <motivo> | n/a — o projeto não declara `release`>
 - **`sprints/<n>/` fechado (R24 · R25):** `sprint-backlog.md` fechado, `kanban.md` fechado (seção "Fechamento" preenchida), `stories/`/`plan/`/`evidence/` com o que seus donos produziram — <sim | não, com o motivo>
 ```
 

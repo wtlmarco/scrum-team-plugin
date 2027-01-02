@@ -2505,6 +2505,8 @@ try {
         else {
             foreach ($gl in $gb.Lines) { Out $gl }
             if (-not $gb.Ok) { [System.IO.File]::WriteAllText($gwP, $gwKey, $utf8); Out "  (aviso ao SM, registrado no run-log; não é pergunta ao stakeholder — o run segue)" }
+            # v3.82.0: todas as Tasks prontas e o portão por medir — a versão entra nos arquivos antes do pacote que o QA prova.
+            if ([string]$arG.trilha -eq 'sprint') { foreach ($vl in @(Invoke-ReleaseBeforeGate $Root $S ([string]$arG.id))) { Out $vl; $gb.Lines += $vl } }
             if ($gb.Lines.Count -and $gb.Branch -and [string]$arG.trilha -eq 'sprint') { Add-RunLog $S $n "$([string]$arG.trilha) $([string]$arG.id) · git" (($gb.Lines -join ' · ') -replace '\|', '/') 'a branch do run (v3.65.14)' 'git' }
         }
     }
@@ -3258,6 +3260,17 @@ try {
 
     # 3 · validação do sprint — o portão do QA por marcos (v3.63.0, gate.ps1): mede só o que venceu, ambiente não vira
     # veredito, a causa de cada achado decide o dono e a prova de cada rodada fica em sprints/<n>/proof/.
+    # v3.82.0: o texto das novidades da versão entra antes da medição — o pacote que o QA prova é o que sai.
+    $rn = Get-ReleaseNotesStep $Root $S ([string]$n); foreach ($rl in $rn.Lines) { Out $rl }
+    if ($rn.Ask) {
+        Out "PRÓXIMA AÇÃO: novidades da versão $($rn.Row.Version) — $($rn.Notes) não ganhou texto nesta branch; o PO escreve antes do portão"
+        Say 'A construção terminou. Falta escrever, para quem usa o app, o que mudou nesta versão; depois vem a conferência final.'
+        Out "  $(Get-AgentLine 'product-owner')"
+        Out "  prompt: `"Escreva em $($rn.Notes) as novidades da versão $($rn.Row.Version), para quem usa o produto: o que passou a dar para fazer, o que mudou de lugar e o que foi corrigido, nas palavras da tela, sem termo técnico nem ID. Fontes: as Histórias e as Tasks de .team-project/sprints/$n/sprint-backlog.md, as correções fechadas e o que outra versão entregou sem contar (.team-project/releases.md, Nota). Mexa só no texto das novidades, no formato que o arquivo já tem. Não faça commit (o next faz). Volte em UMA linha.`""
+        Out "  nada muda para quem usa: package.ps1 open -Id $n -NoNotes `"<motivo do PO>`""
+        Out '  depois: run.ps1 next'
+        exit 0
+    }
     Invoke-GateStep
     # 5 · consolidação dos documentos vivos (A5) e 6 · Review.
     $cons = Join-Path $S 'docs-consolidation.md'

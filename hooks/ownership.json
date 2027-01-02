@@ -47,6 +47,16 @@
                     },
                     {
                         "paths":  [
+                                      ".team-project/releases.md"
+                                  ],
+                        "writers":  [
+
+                                    ],
+                        "matriz":  "Versões entregues (`.team-project/releases.md`)",
+                        "dono":  "SM"
+                    },
+                    {
+                        "paths":  [
                                       ".team-project/models.json"
                                   ],
                         "writers":  [
