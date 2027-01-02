@@ -35,6 +35,8 @@ function Get-GuardConfig([string]$ProjectDir) {
         devContextCap    = 100000
         # v3.47 (G18) - modo benchmark: respostas do dossie ao AskUserQuestion e agente em primeiro plano; $null = desligado
         bench            = $null
+        # v3.82.0 (G8): o texto das novidades da versao (release.notes), que o PO escreve
+        releaseNotes     = ''
         state            = 'ausente'
     }
     $path = Join-Path $ProjectDir '.team-project/guards.json'
@@ -50,6 +52,7 @@ function Get-GuardConfig([string]$ProjectDir) {
         if ($null -ne $json.runCommands)      { $cfg.runCommands      = @($json.runCommands) }
         if ($null -ne $json.devContextCap)    { $cfg.devContextCap    = [int]$json.devContextCap }
         if ($null -ne $json.bench)            { $cfg.bench            = $json.bench }
+        if ($null -ne $json.release -and $null -ne $json.release.notes) { $cfg.releaseNotes = ([string]$json.release.notes) -replace '\\', '/' }
         $cfg.state = 'ok'
     } catch {
         $cfg.state = 'invalido'

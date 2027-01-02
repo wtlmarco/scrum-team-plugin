@@ -13,6 +13,7 @@
 | **Janela** | <início> → <fim> · duração declarada em `.team-project/README.md` |
 | **Capacidade** | <n> · média entregue nos 3 sprints anteriores: <n> |
 | **Somatório planejado** | <n> — <dentro da capacidade \| acima, com a justificativa em nota> |
+| **Versão da entrega** | <2ª casa, a padrão \| 1ª casa — <motivo>, decidida pelo stakeholder em <data> \| n/a — o projeto não declara `release` no `guards.json`> |
 | **Decisões da Planning** | [`planning.md`](planning.md) — o corte, a varredura de bloqueios e **o que veio da Review anterior e não entrou** |
 
 ### Pacote de abertura — o portão ③ deste sprint (R25 · [`../process/workflow-sprint.md` §5g](../process/workflow-sprint.md))

@@ -7886,6 +7886,99 @@ $r = Invoke-Check 'impasse.ps1' ($a816 + @('-Root', $p816))
 Check 'v3.81.6 raiz: a raiz do projeto segue valendo' $r 0 @('impasse raise: S\d+-I1 ')
 $no816 = @(Get-ChildItem -LiteralPath (Split-Path $PSScriptRoot) -Filter '*.ps1' | Where-Object { $c816 = [System.IO.File]::ReadAllText($_.FullName); $c816 -match '\[string\]\$Root = \(Get-Location\)\.Path' -and $c816 -notmatch '(?m)^Assert-ProjectRoot \$Root' } | ForEach-Object { $_.Name })
 Check 'v3.81.6 raiz: todo script que recebe -Root pela pasta atual confere a raiz' @{ Code = 0; Out = "FALTA=$($no816 -join ',')" } 0 @('FALTA=\s*$')
+# ===== v3.82.0 — a versão da entrega e o quadro que fecha =====
+# Um APK mínimo: só o AndroidManifest.xml binário com versionCode e versionName.
+function New-TestApk82([string]$Path, [string]$Ver, [int]$Code) {
+    foreach ($as82 in 'System.IO.Compression', 'System.IO.Compression.FileSystem') { $null = [System.Reflection.Assembly]::LoadWithPartialName($as82) }
+    $u16 = { param($v) [BitConverter]::GetBytes([uint16]$v) }; $u32 = { param($v) [BitConverter]::GetBytes([uint32]$v) }
+    $strs = 'versionCode', 'versionName', $Ver, 'manifest'; $off = @(); $dat = @()
+    foreach ($s in $strs) { $off += $dat.Count; $dat += (& $u16 $s.Length) + [Text.Encoding]::Unicode.GetBytes($s) + (0, 0) }
+    while ($dat.Count % 4) { $dat += 0 }
+    $pool = (& $u16 1) + (& $u16 28) + (& $u32 (28 + 16 + $dat.Count)) + (& $u32 4) + (& $u32 0) + (& $u32 0) + (& $u32 44) + (& $u32 0); foreach ($o in $off) { $pool += & $u32 $o }; $pool += $dat
+    $map = (& $u16 0x180) + (& $u16 8) + (& $u32 16) + (& $u32 0x0101021b) + (& $u32 0x0101021c)
+    $no = & $u32 4294967295
+    $at = $no + (& $u32 0) + $no + (& $u16 8) + (0, 16) + (& $u32 $Code) + $no + (& $u32 1) + (& $u32 2) + (& $u16 8) + (0, 3) + (& $u32 2)
+    $el = (& $u16 0x102) + (& $u16 16) + (& $u32 (36 + 40)) + (& $u32 1) + $no + $no + (& $u32 3) + (& $u16 20) + (& $u16 20) + (& $u16 2) + (& $u16 0) + (& $u16 0) + (& $u16 0) + $at
+    $xml = [byte[]]((& $u16 3) + (& $u16 8) + (& $u32 (8 + $pool.Count + $map.Count + $el.Count)) + $pool + $map + $el)
+    New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null; if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
+    $z = [System.IO.Compression.ZipFile]::Open($Path, 'Create'); try { $en = $z.CreateEntry('AndroidManifest.xml'); $st = $en.Open(); $st.Write($xml, 0, $xml.Length); $st.Dispose() } finally { $z.Dispose() }
+}
+function Git82([string]$Dir82, [string[]]$Cmd82) { $ErrorActionPreference = 'Continue'; return ((& git -C $Dir82 @Cmd82 2>$null | Out-String).Trim()) }
+$p82 = Join-Path $tmp 'v3820-pacote'; New-Project $p82; $bare82 = Join-Path $tmp 'v3820-remoto.git'
+$cfg82 = '{ "release": { "files": [ { "path": "app/package.json", "pattern": "\"version\": \"([^\"]+)\"" }, { "path": "app/build.gradle", "pattern": "versionName \"([^\"]+)\"" } ], "code": { "path": "app/build.gradle", "pattern": "versionCode (\\d+)" }, "notes": "app/sobre.ts", "build": "Set-Content dist/saida.apk {version}", "output": "dist/saida.apk", "artifact": "dist/app-v{versionDash}.apk" } }'
+Put $p82 '.team-project/guards.json' $cfg82
+Put $p82 '.gitignore' ".team-project/`ndist/`n"; Put $p82 'app/package.json' "{`n  `"version`": `"1.06.00`"`n}`n"; Put $p82 'app/build.gradle' "versionCode 77`nversionName `"1.06.00`"`n"; Put $p82 'app/sobre.ts' "export const NOVIDADES = [];`n"
+$null = Git82 $tmp @('init', '-q', '--bare', $bare82); foreach ($g82 in @(@('init', '-q', '-b', 'main'), @('config', 'user.email', 't@t'), @('config', 'user.name', 't'), @('add', '-A'), @('commit', '-qm', 'init'), @('branch', 'develop'), @('remote', 'add', 'origin', $bare82), @('push', '-q', 'origin', 'main', 'develop'))) { $null = Git82 $p82 $g82 }
+$r = Invoke-Check 'git-flow.ps1' @('begin', '-Id', '7', '-Root', $p82)
+Check 'v3.82.0 begin: reserva a 2ª casa, a branch leva a versão e os arquivos mudam em commit próprio' @{ Code = $r.Code; Out = "$($r.Out)`nBR=$(Git82 $p82 @('rev-parse', '--abbrev-ref', 'HEAD'))`nG=$([IO.File]::ReadAllText("$p82/app/build.gradle"))`nP=$([IO.File]::ReadAllText("$p82/app/package.json"))`nL=$(Git82 $p82 @('log', '-1', '--format=%s'))`nR=$([IO.File]::ReadAllText("$p82/.team-project/releases.md", $utf8))" } 0 @('1\.07\.00 \(código 78\) reservada para sprint 7', 'BR=feat/v1\.07\.00', 'versionCode 78\s+versionName "1\.07\.00"', '"version": "1\.07\.00"', 'L=chore\(versao\): 1\.07\.00 \(código 78\) — sprint 7', '\| 1\.07\.00 \| 78 \| sprint 7 \| feat/v1\.07\.00 \| 1\.06\.00 \| reservada \|')
+$r = Invoke-Check 'git-flow.ps1' @('finish', '-Id', '7', '-Root', $p82)
+Check 'v3.82.0 finish: sem novidades e sem pacote não fecha e não faz nada' @{ Code = $r.Code; Out = "$($r.Out)`nT=$(Git82 $p82 @('tag'))`nR=$(Git82 $bare82 @('branch', '--list'))" } 1 @('nada foi feito', 'falhou · novidades', 'falhou · pacote · dist/app-v1-07-00\.apk não existe — o operator gera: package\.ps1 build', 'T=\s*R=(?![\s\S]*feat/)')
+New-Item -ItemType Directory -Force "$p82/dist" | Out-Null
+$r = Invoke-Check 'package.ps1' @('build', '-Id', '7', '-Root', $p82)
+Check 'v3.82.0 build: roda o comando do projeto e copia a saída para o nome da versão' @{ Code = $r.Code; Out = "$($r.Out)`nF=$(if (Test-Path "$p82/dist/app-v1-07-00.apk") { [IO.File]::ReadAllText("$p82/dist/app-v1-07-00.apk") })" } 0 @('app-v1-07-00\.apk gerado \(1\.07\.00, código 78\)', 'F=1\.07\.00')
+New-TestApk82 "$p82/dist/app-v1-07-00.apk" '1.06.00' 77
+Put $p82 'app/sobre.ts' "export const NOVIDADES = ['Germinar pela lista'];`n"; $null = Git82 $p82 @('commit', '-qam', 'T-001: novidades'); (Get-Item "$p82/dist/app-v1-07-00.apk").LastWriteTime = (Get-Date).AddMinutes(1)
+$r = Invoke-Check 'package.ps1' @('check', '-Id', '7', '-Root', $p82)
+Check 'v3.82.0 check: o nome do arquivo diz 1.07.00 e o APK por dentro diz 1.06.00 → falha; as novidades passam' $r 1 @('ok     · novidades', 'falhou · pacote · .*por dentro diz 1\.06\.00 \(código 77\)')
+New-TestApk82 "$p82/dist/app-v1-07-00.apk" '1.07.00' 78; (Get-Item "$p82/dist/app-v1-07-00.apk").LastWriteTime = (Get-Date).AddDays(-1)
+$r = Invoke-Check 'package.ps1' @('check', '-Id', '7', '-Root', $p82)
+Check 'v3.82.0 check: pacote anterior ao último commit do produto → falha' $r 1 @('falhou · pacote · .*anterior ao último commit do produto')
+# Um fix com o sprint aberto: 3ª casa sobre a versão que já saiu, não sobre a reservada.
+$null = Git82 $p82 @('switch', '-q', 'develop')
+$r = Invoke-Check 'package.ps1' @('open', '-Track', 'fix', '-Id', 'B-003', '-Root', $p82)
+Check 'v3.82.0 fix com sprint aberto: 1.06.01, código seguinte' $r 0 @('1\.06\.01 \(código 79\) reservada para fix B-003, a partir da 1\.06\.00')
+$null = Git82 $p82 @('switch', '-q', 'feat/v1.07.00')
+Put $p82 '.team-project/sprints/7/sprint-backlog.md' "# SB`n`n**Objetivo:** germinar`n"
+(Get-Item "$p82/dist/app-v1-07-00.apk").LastWriteTime = (Get-Date).AddMinutes(1)
+$r = Invoke-Check 'git-flow.ps1' @('finish', '-Id', '7', '-Root', $p82)
+Check 'v3.82.0 finish: com a conferência em ok, registra, cria e envia a tag, e o PR leva a versão' @{ Code = $r.Code; Out = "$($r.Out)`nT=$(Git82 $bare82 @('tag'))`nR=$([IO.File]::ReadAllText("$p82/.team-project/releases.md", $utf8))" } 0 @('versão: 1\.07\.00 entregue', 'push da tag v1\.07\.00 feito', 'v1\.07\.00 — Sprint 7: germinar', '### Versão\s+- 1\.07\.00 \(código 78\) · app-v1-07-00\.apk', 'T=v1\.07\.00', '\| entregue \| [0-9a-f]{7,} \| dist/app-v1-07-00\.apk \|')
+$r = Invoke-Check 'git-flow.ps1' @('finish', '-Id', '7', '-Root', $p82)
+Check 'v3.82.0 finish de novo: a versão já entregue não é refeita' $r 0 @('1\.07\.00 já está entregue', '^(?![\s\S]*criada em)')
+$r = Invoke-Check 'package.ps1' @('check', '-Track', 'fix', '-Id', 'B-003', '-Root', $p82)
+$r2 = Invoke-Check 'package.ps1' @('open', '-Track', 'fix', '-Id', 'B-003', '-Renumber', '-Root', $p82)
+Check 'v3.82.0 o fix que ficou para trás: a conferência reprova o número e o -Renumber dá 1.07.01' @{ Code = $r.Code + $r2.Code; Out = "$($r.Out)`n$($r2.Out)" } 1 @('falhou · número · 1\.06\.01 não passa da 1\.07\.00', '1\.07\.01 \(código 79\) reservada para fix B-003')
+$r = Invoke-Check 'package.ps1' @('open', '-Id', '8', '-Major', '-Root', $p82)
+Check 'v3.82.0 1ª casa sem a decisão do stakeholder → recusa' $r 2 @('-Major pede -Because')
+$r = Invoke-Check 'package.ps1' @('open', '-Id', '8', '-Major', '-Because', 'app redesenhado, 02/01', '-Root', $p82)
+Check 'v3.82.0 1ª casa com a decisão → 2.00.00, com o motivo no registro' @{ Code = $r.Code; Out = "$($r.Out)`n$([IO.File]::ReadAllText("$p82/.team-project/releases.md", $utf8))" } 0 @('2\.00\.00 \(código 80\) reservada para sprint 8', '1ª casa: app redesenhado, 02/01')
+# O sprint seguinte não abre com a entrega do anterior pendente; -NoPackage encerra sem pacote.
+Put $p82 '.team-project/sprints/8/sprint-backlog.md' "# SB`n"; Put $p82 '.team-project/sprints/8/retrospective.md' "# Retro`n"; Put $p82 '.team-project/sprints/9/sprint-backlog.md' "# SB`n"
+$r = Invoke-Check 'kanban.ps1' @('-Sprint', '9', '-Init', '-Opened', '2027-01-02', '-Root', $p82)
+Check 'v3.82.0 o quadro do sprint seguinte não abre com a entrega anterior sem fechar' $r 2 @('a entrega do sprint 8 \(2\.00\.00\) não foi fechada', 'finish -Track sprint -Id 8')
+$null = Git82 $p82 @('switch', '-q', '-c', 'feat/v2.00.00')
+$r = Invoke-Check 'git-flow.ps1' @('finish', '-Id', '8', '-NoPackage', 'só documentos', '-Root', $p82)
+$r2 = Invoke-Check 'kanban.ps1' @('-Sprint', '9', '-Init', '-Opened', '2027-01-02', '-Root', $p82)
+Check 'v3.82.0 -NoPackage encerra com o motivo, sem tag, e o sprint seguinte abre' @{ Code = $r.Code + $r2.Code; Out = "$($r.Out)`nT=$(Git82 $p82 @('tag'))" } 0 @('2\.00\.00 encerrada sem pacote — só documentos', 'T=v1\.07\.00\s*$')
+# Sprint que já estava aberto na branch antiga: segue nela; a versão entra nos arquivos depois da última Task, antes do portão.
+$p82b = Join-Path $tmp 'v3820-aberto'; New-Project $p82b; Put $p82b '.team-project/guards.json' $cfg82; Put $p82b '.gitignore' ".team-project/`n"
+Put $p82b 'app/package.json' "{`n  `"version`": `"1.06.00`"`n}`n"; Put $p82b 'app/build.gradle' "versionCode 77`nversionName `"1.06.00`"`n"
+foreach ($g82 in @(@('init', '-q', '-b', 'develop'), @('config', 'user.email', 't@t'), @('config', 'user.name', 't'), @('add', '-A'), @('commit', '-qm', 'init'), @('switch', '-q', '-c', 'feat/sprint-10'))) { $null = Git82 $p82b $g82 }
+$r = Invoke-Check 'git-flow.ps1' @('begin', '-Id', '10', '-Root', $p82b)
+$sb82 = "# SB`n`n## História H-1 — x`n`n| ID | Task | Est. | Dono | Depende de | Plano | Evidência | Cenários |`n|---|---|---|---|---|---|---|---|`n| {0} T-900 | x | 1 | dev | — | — | — | nenhum aplicável — x |`n"
+$call82 = ". '$(Join-Path $checks '..\..\hooks\common.ps1')'; (Invoke-ReleaseBeforeGate '$p82b' '$(Join-Path $p82b '.team-project/sprints/10')' '10') -join ' / '"
+Put $p82b '.team-project/sprints/10/sprint-backlog.md' ($sb82 -f [char]::ConvertFromUtf32(0x2B1C)); $a82 = & $lib63 $call82; $ga82 = [IO.File]::ReadAllText("$p82b/app/build.gradle")
+Put $p82b '.team-project/sprints/10/sprint-backlog.md' ($sb82 -f [char]::ConvertFromUtf32(0x2705)); $b82 = & $lib63 $call82; $gb82 = [IO.File]::ReadAllText("$p82b/app/build.gradle")
+Check 'v3.82.0 sprint já aberto: segue na feat/sprint-10; a versão só entra com todas as Tasks prontas' @{ Code = $r.Code; Out = "$($r.Out)`nBR=$(Git82 $p82b @('rev-parse', '--abbrev-ref', 'HEAD'))`nA=$a82 $ga82`nB=$b82 $gb82" } 0 @('1\.07\.00 \(código 78\) reservada', 'BR=feat/sprint-10', 'A=\s*versionCode 77', 'B=versão: 1\.07\.00 \(código 78\) escrita[\s\S]*versionCode 78')
+# As novidades antes do portão: pede ao PO, faz o commit do texto dele e aceita o "sem novidade".
+$noteCall82 = ". '$(Join-Path $checks '..\..\hooks\common.ps1')'; `$x = Get-ReleaseNotesStep '$p82b' '$(Join-Path $p82b '.team-project/sprints/10')' '10'; 'ASK=' + `$x.Ask + ' ' + (`$x.Lines -join ' / ')"
+Put $p82b 'app/sobre.ts' "export const NOVIDADES = [];`n"; $null = Git82 $p82b @('add', '-A'); $null = Git82 $p82b @('commit', '-qm', 'sobre'); $null = Git82 $p82b @('branch', '-f', 'develop')
+$n82a = & $lib63 $noteCall82
+Put $p82b 'app/sobre.ts' "export const NOVIDADES = ['Reabrir canteiro'];`n"; $n82b = & $lib63 $noteCall82; $l82 = Git82 $p82b @('log', '-1', '--format=%s')
+$null = Git82 $p82b @('branch', '-f', 'develop'); $n82c = & $lib63 $noteCall82
+$r = Invoke-Check 'package.ps1' @('open', '-Id', '10', '-NoNotes', 'só por dentro', '-Root', $p82b); $n82d = & $lib63 $noteCall82
+Check 'v3.82.0 novidades antes do portão: pede ao PO, grava o texto em commit próprio e aceita o motivo de não haver' @{ Code = $r.Code; Out = "A $n82a`nB $n82b`nL=$l82`nC $n82c`nD $n82d" } 0 @('A ASK=True', 'B ASK=False versão: novidades da 1\.07\.00 em commit próprio', 'L=docs\(versao\): novidades da 1\.07\.00', 'C ASK=True', 'D ASK=False')
+# Sem a chave release, nada muda.
+Put $p82b '.team-project/guards.json' '{ }'; $r = Invoke-Check 'package.ps1' @('check', '-Id', '10', '-Root', $p82b)
+Check 'v3.82.0 projeto sem guards.json → release: desligado, sem erro' $r 0 @('sem a chave release')
+# O quadro do sprint fechado: uma última gravação, com a Review feita; depois, imóvel.
+$p82k = Join-Path $tmp 'v3820-quadro'; New-Project $p82k
+$null = Invoke-Check 'kanban.ps1' @('-Sprint', '1', '-Init', '-Opened', '2026-12-01', '-Root', $p82k)
+Put $p82k '.team-project/sprints/1/review.md' "# Review`n"; $null = Invoke-Check 'kanban.ps1' @('-Sprint', '1', '-Root', $p82k); $k82 = Join-Path $p82k '.team-project/sprints/1/kanban.md'
+$ka82 = @([IO.File]::ReadAllText($k82, $utf8) -split "`n" | Where-Object { $_ -match 'Review\)' -and $_ -match '^- \S+ apres' }) -join ''
+Put $p82k '.team-project/sprints/1/retrospective.md' "# Retro`n"; $r = Invoke-Check 'kanban.ps1' @('-Root', $p82k); $t82 = [IO.File]::ReadAllText($k82, $utf8)
+$kb82 = @($t82 -split "`n" | Where-Object { $_ -match 'Review\)' -and $_ -match '^- \S+ apres' }) -join ''
+$r2 = Invoke-Check 'kanban.ps1' @('-Root', $p82k); $same82 = $t82 -ceq [IO.File]::ReadAllText($k82, $utf8)
+Check 'v3.82.0 quadro: com a retrospectiva, grava a última vez (Review feita) e então não muda mais' @{ Code = $r.Code; Out = "A=$ka82`nB=$kb82`nF=$([regex]::Matches($t82, 'Quadro fechado em:').Count)`n$($r2.Out)`nIGUAL=$same82" } 0 @('A=.*em andamento', "B=- $([char]::ConvertFromUtf32(0x2705)) apresentação do que foi feito \(Review\)\s", 'F=1', 'não muda mais', 'IGUAL=True')
 # ==== fim dos casos ====
 try { Stop-Process -Id $script:watchdog.Id -Force -ErrorAction SilentlyContinue } catch { }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
