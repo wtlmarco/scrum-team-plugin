@@ -13,6 +13,30 @@
 
 ---
 
+## v3.82.0 — 2027-01-02
+**Branch:** `feat/v3.82.0` a partir de `develop` (`540de4a`, com a v3.81.6) · **Origem:** pedido do stakeholder (02/01/2027) sobre o fechamento do sprint 9 do garden · **Processo:** `v3.82` · **Regra nova:** não
+
+**O problema:** ninguém cuidava da versão, da branch e do pacote da entrega.
+- No garden, a versão era escrita à mão. O S7 não teve nenhuma, o S8 e o S9 saíram com a mesma (1.06.00, código 77) e há dois APKs diferentes com esse número. Nenhuma tag existe.
+- A tela Sobre não conta o que o S9 entregou.
+- O quadro do S7, do S8 e do S9 mostra a Review em andamento, com o sprint já fechado. O `kanban.ps1` parava de gravar assim que a retrospectiva existia, e a retrospectiva é o que marca a Review como feita.
+
+**O que entra:**
+- **Uma entrega, uma versão.** Com a chave `release` no `guards.json`, cada sprint e cada bloco de fix reserva a versão ao começar: o sprint sobe a 2ª casa, o fix a 3ª, e o código interno sobe sempre 1. A branch leva a versão (`feat/v1.07.00`, `fix/v1.07.01`). O registro é `.team-project/releases.md`.
+- **A 1ª casa nunca sobe sozinha.** O PO propõe na Planning e o stakeholder decide (`package.ps1 open -Major -Because`), por quebra para quem já usa ou marco do produto.
+- **`package.ps1`** (novo): `open`, `bump` (escreve a versão nos arquivos, em commit próprio), `build` (gera o pacote com o nome da versão), `check` e `status`.
+- **`run.ps1 next`:** com todas as Tasks prontas, confere a versão nos arquivos e pede ao PO o texto das novidades, antes do portão. A G8 libera ao PO só esse arquivo.
+- **`git-flow.ps1 finish`:** fecha só com a conferência em ok: versão nos arquivos, código maior que o anterior, novidades, nada sem commit, e o pacote novo, com a versão certa por dentro (lida do próprio APK). Cria a tag e põe a versão no PR. `-NoPackage` e `-NoNotes` pedem o motivo.
+- **Quadro:** o sprint fechado é gravado uma última vez, com a Review feita, e não muda mais. O sprint seguinte não abre o quadro com a entrega anterior pendente.
+
+**Não muda:** projeto sem a chave `release` segue como antes, com as branches `feat/sprint-<n>` e `fix/<bloco>`. O push, o PR e a instalação seguem com o stakeholder. O número da versão do plugin segue a R18.
+
+**Tarefas abertas:** nada muda nelas. O sprint em andamento continua na branch em que está; a versão é reservada no próximo `next` e entra nos arquivos depois da última Task.
+
+**No garden:** declarar `release` no `guards.json`; rodar `kanban.ps1 -Sprint 7`, `8` e `9` uma vez; registrar o S9 como parte da 1.06.00; fechar o S10 como 1.07.00 (código 78), com as novidades do S9 e do S10 na tela Sobre.
+
+---
+
 ## v3.81.6 — 2026-12-31
 **Branch:** `fix/v3.81.6` a partir de `develop` (`37848a1`, com a v3.81.5) · **Origem:** formulário recusado na preparação do sprint 10 do garden · **Processo:** não (`PATCH`) · **Regra nova:** não
 

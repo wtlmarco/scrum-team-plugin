@@ -612,6 +612,14 @@ $cases = @(
     @{ Name = 'v3.71.0 M2: G17 cala para o task-runner sem a chave'; Script = 'pre-tool.ps1'; Expect = 0
        Setup = { Set-Content -LiteralPath (Join-Path $proj '.team-project/models.json') '{ "developer": "opus" }' -Encoding UTF8 }
        Payload = @{ tool_name = 'Agent'; tool_input = @{ subagent_type = 'team:task-runner'; model = 'sonnet'; prompt = 'Conduza a T-041 até fechar ou parar' } } },
+    # v3.82.0: o arquivo das novidades da versão (release.notes) é do PO; o resto do código continua negado a ele.
+    @{ Name = 'G8 PO escreve as novidades da versão (v3.82.0)'; Script = 'pre-tool.ps1'; Expect = 0
+       Setup = { Set-Content -LiteralPath (Join-Path $proj '.team-project/guards.json') '{ "release": { "notes": "src/sobre.ts" } }' -Encoding UTF8 }
+       Payload = @{ tool_name = 'Edit'; agent_type = 'team:product-owner'; tool_input = @{ file_path = (Join-Path $proj 'src/sobre.ts'); old_string = 'a'; new_string = 'b' } } },
+    @{ Name = 'G8 PO em outro código, com release.notes declarado (v3.82.0)'; Script = 'pre-tool.ps1'; Expect = 2
+       Setup = { Set-Content -LiteralPath (Join-Path $proj '.team-project/guards.json') '{ "release": { "notes": "src/sobre.ts" } }' -Encoding UTF8 }
+       Payload = @{ tool_name = 'Edit'; agent_type = 'team:product-owner'; tool_input = @{ file_path = (Join-Path $proj 'src/a.cs'); old_string = 'a'; new_string = 'b' } }
+       Check = { Remove-Item -LiteralPath (Join-Path $proj '.team-project/guards.json') -Force -ErrorAction SilentlyContinue; $true } },
     @{ Name = 'G17 desligada em guards.json'; Script = 'pre-tool.ps1'; Expect = 0
        Setup = { Set-Content -LiteralPath (Join-Path $proj '.team-project/models.json') '{ "developer": "sonnet" }' -Encoding UTF8
                  Set-Content -LiteralPath (Join-Path $proj '.team-project/guards.json') '{ "disabled": ["G17"] }' -Encoding UTF8 }

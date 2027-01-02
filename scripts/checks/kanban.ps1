@@ -410,6 +410,9 @@ try {
         if ($Init -and $Sprint) {
             if (-not (Test-Path -LiteralPath (Join-Path $S 'sprint-backlog.md'))) { [Console]::Error.WriteLine("kanban -Sprint $n -Init: sprints/$n/sprint-backlog.md não existe — o Sprint Backlog (passo 9 da Planning) vem antes do quadro."); exit 2 }
             if (Test-Path -LiteralPath (Join-Path $S 'retrospective.md')) { [Console]::Error.WriteLine("kanban -Sprint $n -Init: sprint $n fechado — o quadro não muda mais."); exit 2 }
+            # v3.82.0: o sprint novo não abre com a entrega do anterior sem versão fechada.
+            $pr = @(Get-PendingReleases $Root $n)
+            if ($pr.Count) { [Console]::Error.WriteLine("kanban -Sprint $n -Init: a entrega do $($pr[0].Owner) ($($pr[0].Version)) não foi fechada — o SM roda git-flow.ps1 finish -Track sprint -Id $(($pr[0].Owner -split ' ')[1]) (sem pacote a entregar: -NoPackage `"<motivo>`") e depois o -Init de novo."); exit 2 }
             $od = if ($Opened) { $Opened } else { Get-Date -Format 'yyyy-MM-dd' }
             if ($od -notmatch '^\d{4}-\d{2}-\d{2}$') { [Console]::Error.WriteLine("kanban: -Opened '$Opened' — use aaaa-mm-dd (a data da aprovação do pacote)."); exit 2 }
             $initTasks = @(Get-SprintTasks $S)
@@ -432,7 +435,10 @@ try {
             }
         }
         if (-not (Test-Path -LiteralPath $kb)) { [Console]::Out.WriteLine("kanban: sprints/$n/kanban.md não existe (sprint anterior à v3.51) — nada a regravar."); exit 0 }
-        if (Test-Path -LiteralPath (Join-Path $S 'retrospective.md')) { [Console]::Out.WriteLine("kanban: sprint $n fechado — o kanban.md não muda mais."); exit 0 }
+        # v3.82.0 (garden S7 a S9): o quadro só dá a Review como feita com a retrospectiva, e com ela o script não regravava mais —
+        # todo sprint fechado ficou com "Review em andamento". Agora ele grava uma última vez e então fecha.
+        $retroP = Join-Path $S 'retrospective.md'; $closing = Test-Path -LiteralPath $retroP
+        if ($closing -and (Read-Text $kb) -match '(?m)^- \*\*Quadro fechado em:\*\*') { [Console]::Out.WriteLine("kanban: sprint $n fechado — o kanban.md não muda mais."); exit 0 }
         # v3.54.2 (carta do sprint 5 do garden, item 4): Task sem marcador (recém-entrada no sprint-backlog — entrada fora da
         # Planning, divisão) aparece em ⬜ A fazer, não some do quadro até a primeira transição; a 🔴 traz o motivo curto (a
         # última linha dela em Bloqueios), para quem olha o quadro saber por quê sem descer à tabela.
@@ -443,14 +449,14 @@ try {
         # v3.60.0: o prazo, a previsão de cada parte e os pontos do burndown (lib.ps1, Get-SprintSchedule).
         # v3.78.0: a Série e o Registro vão ao consumption.md antes da conta do prazo — sem isso, a previsão do quadro saía da
         # Série de antes da fusão (sem a linha 0) e a do Resumo, da de depois.
-        if ((Test-Path -LiteralPath $consS) -and ((Read-Text $kb) -match '(?m)^##\s+(S[ée]rie|Registro de transi)')) {
+        if (-not $closing -and (Test-Path -LiteralPath $consS) -and ((Read-Text $kb) -match '(?m)^##\s+(S[ée]rie|Registro de transi)')) {
             $null = Invoke-WithFileLock $kb {
                 $cFs0 = Enter-FileLock $consS
                 try { $mg0 = Merge-SprintRecord (Read-Text $kb) (Read-Text $consS); [System.IO.File]::WriteAllText($consS, $mg0.Cons, $utf8); [System.IO.File]::WriteAllText($kb, $mg0.Kanban, $utf8) }
                 finally { Exit-FileLock $cFs0 $consS }
             }
         }
-        $sc = $null; try { $sc = Get-SprintSchedule $Root $S } catch { }
+        $sc = $null; try { $sc = Get-SprintSchedule $Root $S $(if ($closing) { (Get-Item -LiteralPath $retroP).LastWriteTime } else { $null }) } catch { }
         $rawTasks = @(); if (Test-Path -LiteralPath (Join-Path $S 'sprint-backlog.md')) { $rawTasks = @(Get-SprintTasks $S) }
         $remap = Get-RoundRemap $rawTasks   # v3.67.6
         $tasks = @(); if ($rawTasks.Count) { $tasks = @($rawTasks | ForEach-Object {
@@ -477,7 +483,7 @@ try {
                     $ct = Set-Section $ct 'Rodada a rodada' (Format-RoundList $rounds $cnl) ''
                     $cw = Format-CommandWait $tp $n $cnl '##'
                     if ($cw) { $ct = Set-Section $ct 'Espera de comando' $cw '' }
-                    [System.IO.File]::WriteAllText($consS, $ct, $utf8)
+                    if (-not $closing) { [System.IO.File]::WriteAllText($consS, $ct, $utf8) }   # o consumo do sprint fechado não muda
                 } finally { Exit-FileLock $cFs $consS }
             }
             if ($text -match '(?m)^##\s+Kanban\s*$') {
@@ -507,6 +513,11 @@ try {
             $tdP = Join-Path $S 'team-decisions.jsonl'
             if ((Test-Path -LiteralPath $tdP) -or $text -match '(?m)^###\s+Decis[õo]es do time') { $text = Update-TeamDecisionsInText $text $tdP (Get-ImpasseMatrix $Root) $nl }
             $text = Set-KanbanOrder $text $nl
+            if ($closing) {
+                $mark = "- **Quadro fechado em:** $((Get-Item -LiteralPath $retroP).LastWriteTime.ToString('yyyy-MM-dd HH:mm'))"
+                $fh = [regex]::Match($text, '(?m)^##\s+Fechamento[^\r\n]*\r?\n')
+                $text = if ($fh.Success) { $text.Insert($fh.Index + $fh.Length, $mark + $nl) } else { $text.TrimEnd() + "$nl$nl## Fechamento$nl$mark$nl" }
+            }
             [System.IO.File]::WriteAllText($kb, $text, $utf8)
         }
         [Console]::Out.WriteLine("kanban: sprints/$n/kanban.md · $($tasks.Count) Task(s) · $($rounds.Count) rodada(s)")

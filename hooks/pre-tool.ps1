@@ -486,6 +486,7 @@ function Test-G8([string]$Rel, [string]$Shown) {
     $isSource = if (@($cfg.sourceRoots).Count) { Test-GlobMatch $Rel $cfg.sourceRoots } else { $Rel -notmatch '^docs/' }
     if (-not $isSource) { return }
     if ($r -eq 'developer') { return }                                # G9 restringe ao plano
+    if ($r -eq 'product-owner' -and $cfg.releaseNotes -and $Rel -eq $cfg.releaseNotes) { return }   # v3.82.0: as novidades da versão são do PO
     if ($r -eq 'architect') {
         if ($null -ne (Get-Marker $script:projectDir '.active-spike')) { return }   # spike declarado pela sessão
         if (Test-ExecutorActive $script:projectDir) { return }                       # v3.47 (M2): perfil executor — a G9 restringe ao plano

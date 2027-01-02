@@ -9,6 +9,35 @@ Entradas anteriores, **íntegras e inalteradas**. Arquivar é relocar para tirar
 ---
 
 
+## v3.79 — O código da Task no commit dela: cada papel entra e sai por um contrato que o script confere, e o trabalho alheio nunca se descarta (SM + Arquiteto + Dev) — 18/12/2026
+
+**Instrução:** (stakeholder, 18/12/2026) sobre o bloqueio da T-147 no garden: "quero uma versão de correção, mas antes quero uma análise profunda para um caminho sem puxadinho"; "Não existe um protocolo de entrada e saída para cada um com regras explícitas que deveriam impedir isso?". No formulário: D1 o commit leva tudo o que a Task mudou; D2 linha **Movimento:**; D3 "Ele deve perguntar seguindo a escada de responsabilidade até chegar a mim se necessário"; D4 vale o relatório do dev; D5 uma versão só; D7 o plano por contratos. Plano em `melhorias/plano-v3.79-codigo-da-task-no-commit-dela.md`.
+**Classificação:** instrumento (`run.ps1` `done`, `start`, `next` e a ação `leftover`; `lib.ps1` `Get-TaskArea`, `Get-TaskCommitFiles`, `Invoke-ScopedCommit`, `Resolve-PendingOwners`, `Get-OpenGap`, `Get-DecisionCommandGaps`; `plan.ps1` regras 15 e 32; `close.ps1` R4; `hooks/pre-tool.ps1` G9; `quality-phases.ps1`) · regra (modelo `implementation-plan.md` regra 15; `agents/task-runner.md`). Papéis movidos: 1 (SM: decide o dono da sobra na área de uma Task, pelo `run.ps1 leftover`).
+
+| Contrato | O que o script confere |
+|---|---|
+| 1 · saída da Task | O ✅ gravado pelo `close.ps1 -Apply` leva o commit logo em seguida, também quando o `-Post` não confirma. O commit leva a área do plano e, na Task em construção, tudo o que ela mudou desde o início (o retrato `alheios.json` separa o que já estava lá). Commit que falha fica em `handoff/<ID>-uncommitted.json` e o `next` tenta de novo antes de qualquer outra Task. Checkpoint, fechamento e complemento seguem uma regra só. |
+| 2 · entrada da Task | Ao entrar na construção, o pendente vai ao dono: a Task aberta **que já começou** → checkpoint dela; a fechada → `<ID> (complemento)`. Task em 🟦 nunca começada não é dona de nada. Sem dono, ou com dois, na área da Task: o dev não começa, o `next` leva ao SM; se seguir, 🔴 com causa `outside` (degrau 1, depois o stakeholder). Fora da área: aviso. |
+| 3 · saída do Arquiteto | A decisão que o dev segue (bloco `**Decisão do GAP …:**` do plano e a `## D-<k>` que vale para a Task) passa pela mesma leitura de destrutivo, instalação, rede e push da lista de comandos; `git restore` e `git stash` entram como destrutivo. O `plan.ps1` reprova e o `start` recusa. |
+| 4 · entrada do done | Vale a seção mais recente do relatório do dev: `-Result ok` com 🔺 GAP aberto ali segue como GAP. |
+| régua | As linhas da Task vêm só dos commits com o id dela feitos depois do primeiro start. |
+
+**Por quê:** no S9 do garden, a T-142a e a T-142b fecharam ✅ pelo ramo do R24 sem commit; o código delas acabou nos commits "checkpoint" da T-207, da T-187 e da T-204, que nem tinham começado. A T-146 moveu dezenas de telas por script e o commit dela levou 2 arquivos. A D-18 mandava `git checkout --` para devolver o trabalho alheio, a G14 negava e a T-147 parou; o executor rodou `done -Result ok` sem ler o GAP do dev e o operator mediu 32 min de suíte numa árvore intocada.
+
+**Quem passa a ser cobrado de forma diferente:** o SM decide o dono da sobra (`run.ps1 leftover -Task <ID> -Owner <T-ID | chore> -By sm`), sem apagar nem desfazer nada. O Arquiteto declara `**Movimento:**` e não escreve decisão que descarte trabalho.
+
+**Conflitos:** a v3.64.0 (checkpoint de outra Task aberta no start) segue, só para Task que já começou. A v3.73.0 (régua pelo git blame) segue, com a data do início. A matriz de impasses não muda: a sobra sobe pela causa `outside`.
+
+**Como saberemos que funcionou (no próximo sprint do garden):** nenhuma Task ✅ sem commit com o id dela; nenhum commit "checkpoint" de Task em 🟦; nenhuma decisão com `git checkout --`; nenhum done `ok` medido com 🔺 GAP aberto.
+
+**Projeto antigo:** a sobra que já está no disco aparece no próximo start de cada Task. A D-18 do garden precisa ser reescrita (o `plan.ps1` da T-147 reprova até lá).
+
+**Evidência (R19):** o `plan.ps1` novo no plano da T-147 do garden → `comandos | falhou` pela decisão do GAP (`git checkout --`) e pela D-18 (`git checkout -- <arq>`); `run-all-tests.ps1 -Only 'v3\.79\.0|v3\.65\.0 A2-06'` → 82 casos · 0 falharam · `-Full` → 1669 casos · 0 falharam · FIM exit=0 · C3 ok
+
+**Pendente do stakeholder:** nada.
+
+---
+
 ## v3.78 — O quadro para quem acompanha: o Agora dentro do Resumo, o burndown pelo Registro e as decisões pendentes pela mesma lista do aviso (SM) — 15/12/2026
 
 **Instrução:** (stakeholder, 15/12/2026) "Preciso conseguir ler o avanço do sprint, e agora está bem confuso": remover do `kanban.md` a Série e o Registro de transições; corrigir o gráfico do Burndown e remover a tabela abaixo dele; o Resumo e o Agora "melhor explicitados e atualizados para de maneira simples indicar o que está sendo trabalhado"; e o "Precisa de você: 15 decisões" com a seção "Decisões pendentes do stakeholder" vazia. No formulário: "Todas, com a tabela" e "Resumo com o agora".

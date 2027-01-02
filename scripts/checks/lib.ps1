@@ -5464,7 +5464,31 @@ function Get-GitSetting([string]$Root, [string]$Name, $Default) {
     if (-not $j.PSObject.Properties['git'] -or $null -eq $j.git -or -not $j.git.PSObject.Properties[$Name] -or $null -eq $j.git.$Name) { return $Default }
     return $j.git.$Name
 }
-function Get-RunBranchName([string]$Track, [string]$Id) {
+. (Join-Path $PSScriptRoot 'package-lib.ps1')   # v3.82.0: a versão da entrega
+# A trilha e o ID do run: os dados, o .active-run e, no sprint, o "Sprint corrente" do README.
+function Resolve-RunTarget([string]$Root, [string]$Track, [string]$Id) {
+    $tp = Join-Path $Root '.team-project'; $ar = Join-Path $tp '.active-run'
+    if ((-not $Track -or -not $Id) -and (Test-Path -LiteralPath $ar)) { try { $j = Read-Text $ar | ConvertFrom-Json; if (-not $Track) { $Track = [string]$j.trilha }; if (-not $Id -and $Track -eq [string]$j.trilha) { $Id = [string]$j.id } } catch { } }
+    if (-not $Track) { $Track = 'sprint' }
+    if (-not $Id -and $Track -eq 'sprint') {
+        $rp = Join-Path $tp 'README.md'
+        if (Test-Path -LiteralPath $rp) { $m = [regex]::Match((Read-Text $rp), $script:SprintLineRe); if ($m.Success) { $Id = $m.Groups[1].Value } }
+    }
+    return [pscustomobject]@{ Track = $Track; Id = $Id }
+}
+# A branch do nome antigo (feat/sprint-<n>, fix/<id>) quando ela já existe: o trabalho em curso segue nela.
+function Get-LegacyRunBranch([string]$Root, [string]$Track, [string]$Id) {
+    if (-not (Test-GitRepo $Root)) { return '' }
+    $b = Get-RunBranchName $Track $Id
+    if ((Test-GitRef $Root "refs/heads/$b") -or (Test-GitRef $Root "refs/remotes/origin/$b")) { return $b }
+    return ''
+}
+# v3.82.0: com guards.json → release, a branch leva a versão da entrega (feat/v1.07.00, fix/v1.07.01), a da linha do releases.md.
+function Get-RunBranchName([string]$Track, [string]$Id, [string]$Root = '') {
+    if ($Root -and (Get-ReleaseConfig $Root)) {
+        $rr = Get-ReleaseRow $Root $Track $Id
+        if ($rr) { if ($rr.Branch) { return $rr.Branch }; return "$(if ($Track -eq 'fix') { 'fix' } else { 'feat' })/v$($rr.Version)" }
+    }
     if ($Track -eq 'fix') { return 'fix/' + (([string]$Id).ToLowerInvariant() -replace '[^a-z0-9.]+', '-').Trim('-') }
     return "feat/sprint-$(([string]$Id).Trim())"
 }
@@ -5492,9 +5516,18 @@ function Get-GitPending([string]$Root) {
 # Abre (ou retoma) a branch do run. @{ Lines; Branch; Ok } — Ok falso só quando não trocou por alteração pendente.
 function Invoke-GitBegin([string]$Root, [string]$Track, [string]$Id) {
     $out = @{ Lines = @(); Branch = ''; Ok = $true }
+    # v3.82.0: a versão da entrega é reservada antes da branch, que leva o nome dela. Run já aberto segue na branch que tem.
+    if (Get-ReleaseConfig $Root) {
+        $rl = Invoke-ReleaseReserve $Root $Track $Id (Get-LegacyRunBranch $Root $Track $Id)
+        if ($rl.Error) { $out.Lines += "versão: não reservei — $($rl.Error). O SM acerta os arquivos ou guards.json → release; o run segue, e o fechamento confere" }
+        elseif ($rl.New) {
+            $rl.Row.Branch = Get-RunBranchName $Track $Id $Root; Set-ReleaseRow $Root $rl.Row
+            $out.Lines += "versão: $($rl.Row.Version)$(if ($rl.Row.Code) { " (código $($rl.Row.Code))" }) reservada para $($rl.Row.Owner)"
+        }
+    }
     if (-not (Test-GitRepo $Root)) { $out.Lines += 'git: projeto sem git — sem branch do run'; return $out }
     if (-not [bool](Get-GitSetting $Root 'branchPerRun' $true)) { $out.Lines += 'git: guards.json → git.branchPerRun = false — o run segue na branch atual'; return $out }
-    $want = Get-RunBranchName $Track $Id; $out.Branch = $want
+    $want = Get-RunBranchName $Track $Id $Root; $out.Branch = $want
     $cur = (Invoke-GitCmd $Root @('rev-parse', '--abbrev-ref', 'HEAD')).Out
     if ($cur -eq $want) { return $out }
     # v3.66.0 (projeto piloto, sprint 7: o gaps.md que o próprio time editou na preparação deixou o run na develop, e o aviso
@@ -5521,7 +5554,7 @@ function Invoke-GitBegin([string]$Root, [string]$Track, [string]$Id) {
     }
     $r = Invoke-GitCmd $Root @('switch', '--no-track', '-c', $want, $from)
     if ($r.Code -ne 0 -and $pend.Count) { & $refused $r.Out; return $out }
-    if ($r.Code -eq 0) { $out.Lines += "git: branch $want criada a partir de $from$(if ($pend.Count) { " — com as alterações pendentes ($pendTxt), que seguem sem commit" })" } else { $out.Ok = $false; $out.Lines += "git: não criei a branch $want — $($r.Out)" }
+    if ($r.Code -eq 0) { $out.Lines += "git: branch $want criada a partir de $from$(if ($pend.Count) { " — com as alterações pendentes ($pendTxt), que seguem sem commit" })"; if (Get-ReleaseConfig $Root) { foreach ($bl in (Invoke-ReleaseBump $Root $Track $Id).Lines) { $out.Lines += $bl } } } else { $out.Ok = $false; $out.Lines += "git: não criei a branch $want — $($r.Out)" }
     return $out
 }
 # O endereço de abrir o PR no GitHub ('' fora dele).
